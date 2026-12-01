@@ -1,6 +1,7 @@
 package cn.mcpl.core;
 
 import java.util.Map;
+import java.util.List;
 
 public final class CoreChecks {
     public static void main(String[] args) {
@@ -25,6 +26,36 @@ public final class CoreChecks {
         var group = new DeviceGroup(1, new DeviceGroup.Spec("pump", 0, 0, true, false), 2);
         group.changeCount(-1);
         check(group.count() == 1, "Device count was not reduced");
+        checkPartialBatch();
+        checkEnergyFairness();
+    }
+
+    private static void checkPartialBatch() {
+        Tank water = new Tank(100);
+        Tank gas = new Tank(20);
+        water.insert(100, false);
+        Process process = new Process(Map.of(water, 2L), Map.of(gas, 1L));
+        Batch batch = Batch.start(process, 10, 19, 10);
+        for (int tick = 0; tick < 10; tick++) batch.advance(10, 19);
+        batch.advance(6, 19);
+        check(batch.state().buckets().equals(Map.of(10, 4, 11, 6)), "Partial power moved the wrong number");
+        Tank restoredWater = new Tank(100);
+        Tank restoredGas = new Tank(20);
+        restoredWater.restore(water.amount());
+        Process restoredProcess = new Process(Map.of(restoredWater, 2L), Map.of(restoredGas, 1L));
+        Batch restored = Batch.restore(restoredProcess, batch.state());
+        for (int tick = 0; tick < 8; tick++) restored.advance(10, 19);
+        check(restoredGas.amount() == 6 && restored.remaining() == 4, "Partial completion did not settle independently");
+        check(restored.cancel() && restoredGas.amount() == 6 && restoredWater.amount() == 88,
+              "Cancellation must preserve delivered products and return only unfinished inputs");
+    }
+
+    private static void checkEnergyFairness() {
+        var scheduler = new EnergyScheduler();
+        var requests = List.of(new EnergyScheduler.Request(1, 5, 10), new EnergyScheduler.Request(2, 10, 10));
+        check(scheduler.allocate(requests, 5, 100)[0] == 1, "Affordable request should advance");
+        check(scheduler.allocate(requests, 5, 100)[0] == 0, "Expensive request must be able to accumulate one step");
+        check(scheduler.allocate(requests, 10, 100)[1] == 1, "Accumulated energy did not advance the expensive request");
     }
 
     static void check(boolean condition, String message) {
