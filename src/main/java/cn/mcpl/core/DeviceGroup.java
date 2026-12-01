@@ -1,0 +1,33 @@
+package cn.mcpl.core;
+
+/** A normalized group is an asset count. Devices admitted during a round do not join that round. */
+public final class DeviceGroup {
+    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling) {
+        public Spec {
+            if (type.isBlank() || speed < 0 || speed > 8 || energy < 0 || energy > 8) {
+                throw new IllegalArgumentException("Invalid device specification");
+            }
+        }
+    }
+
+    private final int id;
+    private final Spec spec;
+    private int count;
+
+    public DeviceGroup(int id, Spec spec, int count) {
+        if (id <= 0 || count <= 0) throw new IllegalArgumentException("Invalid device group");
+        this.id = id;
+        this.spec = spec;
+        this.count = count;
+    }
+
+    public int id() { return id; }
+    public Spec spec() { return spec; }
+    public int count() { return count; }
+
+    public void changeCount(int delta) {
+        int result = Math.addExact(count, delta);
+        if (result < 0) throw new IllegalArgumentException("Negative device count");
+        count = result;
+    }
+}

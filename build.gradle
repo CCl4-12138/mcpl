@@ -92,3 +92,11 @@ tasks.register('verifyRuntimeDependencies') {
 }
 
 idea.module.downloadSources = true
+
+def verifyCore = tasks.register('verifyCore', JavaExec) {
+    group = 'verification'
+    description = 'Run the deterministic production-line checks.'
+    classpath = sourceSets.test.output + sourceSets.main.output
+    mainClass = 'cn.mcpl.core.CoreChecks'
+}
+tasks.named('check') { dependsOn verifyCore }
