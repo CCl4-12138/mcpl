@@ -1,16 +1,17 @@
 package cn.mcpl.game;
 
 import cn.mcpl.core.Work;
+import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.integration.FusionRecipes.Catalog;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 
 final class LineTelemetry {
     static final int WINDOW = 100;
-    static final int PUMP = 0, BRINE = 1, DISTILL = 2, SEPARATE = 3, ROTARY = 4, ACTIVATE = 5, INFUSE = 6;
-    private static final int STAGES = 7;
+    private static final Node[] NODES = {Node.PUMP, Node.BRINE, Node.DISTILL, Node.SEPARATE, Node.ROTARY, Node.ACTIVATE, Node.INFUSE};
+    private static final int PUMP = 0, BRINE = 1, DISTILL = 2, SEPARATE = 3, ROTARY = 4, ACTIVATE = 5, INFUSE = 6;
+    private static final int STAGES = NODES.length;
     private final long[][] samples = new long[STAGES][WINDOW];
     private final long[] totals = new long[STAGES];
     private final long[] before = new long[STAGES];
@@ -115,17 +116,17 @@ final class LineTelemetry {
               true, "machine", "power");
     }
 
-    ListTag view() {
-        ListTag list = new ListTag();
+    CompoundTag view() {
+        CompoundTag stages = new CompoundTag();
         for (int i = 0; i < STAGES; i++) {
             CompoundTag entry = new CompoundTag();
             entry.putDouble("actual", length == 0 ? 0 : (double) totals[i] / length);
             entry.putDouble("possible", possible[i]);
             entry.putDouble("configured", configured[i]);
             entry.putString("reason", reason[i] == null ? "idle" : reason[i]);
-            list.add(entry);
+            stages.put(NODES[i].key(), entry);
         }
-        return list;
+        return stages;
     }
 
     private static long scaled(DeviceBay.Group group, long output) {

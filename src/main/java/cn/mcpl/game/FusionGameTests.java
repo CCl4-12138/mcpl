@@ -1,10 +1,13 @@
 package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices.Type;
 import mekanism.api.Action;
+import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismItems;
+import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -16,7 +19,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -36,9 +38,13 @@ public final class FusionGameTests {
         world.setDayTime(6000);
         world.setWeatherParameters(6000, 0, false, false);
 
+        line.devices.items.setStackInSlot(0, new ItemStack(Type.ROTARY.item()));
+        helper.assertTrue(line.devices.install(0, 1, 0, Type.PUMP).equals("mcpl.error.node_machine")
+              && line.devices.items.getStackInSlot(0).is(Type.ROTARY.item()) && line.devices.groups().isEmpty(),
+              "A mismatched machine must remain staged without creating a group");
         for (Type type : new Type[]{Type.PUMP, Type.SEPARATOR, Type.ROTARY, Type.ACTIVATOR, Type.INFUSER}) {
             line.devices.items.setStackInSlot(0, new ItemStack(type.item()));
-            helper.assertTrue(line.devices.install(0, 1, 0).equals("mcpl.ok.installed"), "Failed to install " + type);
+            helper.assertTrue(line.devices.install(0, 1, 0, type).equals("mcpl.ok.installed"), "Failed to install " + type);
         }
         var pump = line.devices.groups().iterator().next();
         line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.FILTER_UPGRADE.get()));
@@ -59,16 +65,19 @@ public final class FusionGameTests {
         }
         var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
         var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
-        var waterPort = world.getCapability(fluid, position, Direction.WEST);
+        var waterPort = world.getCapability(fluid, position, Direction.EAST);
         var energyPort = world.getCapability(energy, position, Direction.SOUTH);
-        helper.assertTrue(waterPort != null && energyPort != null && world.getCapability(fluid, position, Direction.NORTH) == null
-              && world.getCapability(energy, position, Direction.WEST) == null,
+        helper.assertTrue(waterPort != null && energyPort != null && world.getCapability(fluid, position, Direction.WEST) == null
+              && world.getCapability(energy, position, Direction.EAST) == null,
               "Input capabilities leaked onto the wrong sides");
+        BlockPos pipePos = origin.east();
+        helper.setBlock(pipePos, MekanismBlocks.BASIC_MECHANICAL_PIPE.get());
+        TileEntityMechanicalPipe pipe = helper.getBlockEntity(pipePos);
 
         var queued = new java.util.concurrent.atomic.AtomicBoolean();
         helper.onEachTick(() -> {
             energyPort.receiveEnergy(60_000, false);
-            waterPort.fill(new FluidStack(Fluids.WATER, 10_000), FluidAction.EXECUTE);
+            pipe.getTransmitter().takeFluid(new FluidStack(Fluids.WATER, 10_000), Action.EXECUTE);
             if (!queued.get() && filteredPump.batch != null) {
                 line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.SPEED_UPGRADE.get()));
                 helper.assertTrue(line.devices.maintain(filteredPump.id(), 1, Type.PUMP.spec(1, 0, true, false)).equals("mcpl.ok.queued"),
@@ -78,10 +87,15 @@ public final class FusionGameTests {
             }
         });
         helper.succeedWhen(() -> {
+            helper.assertTrue(pipe.getTransmitter().getConnectionType(Direction.WEST) != ConnectionType.NONE, "Mek pipe did not connect to the controller's left side");
             helper.assertTrue(line.fuel.amount() > 0 && line.oxygen.amount() > 0,
                   "Waiting for water-only fuel. Recipe flags=" + line.runtime.recipeFlags + ", solar=" + line.runtime.solarRate
                         + ", heavy water=" + line.runtime.heavyWater.amount() + ", brine=" + line.runtime.brine.amount()
                         + ", lithium=" + line.runtime.liquidLithium.amount());
+            var flows = line.runtime.flow.view();
+            for (Edge edge : Edge.values()) {
+                helper.assertTrue(flows.getCompound(edge.key()).getDouble("average") > 0, "Missing measured transfer for " + edge);
+            }
             helper.assertTrue(queued.get() && !line.devices.hasMaintenance() && line.devices.groups().stream()
                   .anyMatch(group -> group.spec().equals(Type.PUMP.spec(1, 0, true, false))),
                   "Queued upgrade did not apply on the batch boundary");
@@ -116,7 +130,7 @@ public final class FusionGameTests {
         var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
         var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
         var chemical = mekanism.common.capabilities.Capabilities.CHEMICAL.block();
-        helper.assertTrue(level.getCapability(fluid, position, Direction.NORTH) != null && level.getCapability(fluid, position, Direction.WEST) == null
+        helper.assertTrue(level.getCapability(fluid, position, Direction.SOUTH) != null && level.getCapability(fluid, position, Direction.NORTH) == null
               && level.getCapability(energy, position, Direction.WEST) != null && level.getCapability(energy, position, Direction.SOUTH) == null
               && level.getCapability(chemical, position, Direction.EAST) != null && level.getCapability(chemical, position, Direction.DOWN) != null,
               "Controller ports must match the side diagram after rotation");

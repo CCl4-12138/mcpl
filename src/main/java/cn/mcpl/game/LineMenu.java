@@ -1,6 +1,7 @@
 package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.integration.MekDevices;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -36,6 +37,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private int lastSequence;
     private int nextSequence;
     private int updateDelay;
+    private boolean slotsVisible = true;
     private final Player owner;
     private final long session;
 
@@ -54,14 +56,27 @@ public final class LineMenu extends AbstractContainerMenu {
                     return (line == null || !line.frozen()) && index < DeviceBay.INPUTS && super.mayPlace(stack);
                 }
                 @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
+                @Override public boolean isActive() { return slotsVisible; }
             });
         }
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
-                addSlot(new Slot(inventory, 9 + row * 9 + column, 9 + column * 18, 149 + row * 18));
+                addPlayerSlot(inventory, 9 + row * 9 + column, 9 + column * 18, 149 + row * 18);
             }
         }
-        for (int column = 0; column < 9; column++) addSlot(new Slot(inventory, column, 9 + column * 18, 207));
+        for (int column = 0; column < 9; column++) addPlayerSlot(inventory, column, 9 + column * 18, 207);
+    }
+
+    private void addPlayerSlot(Inventory inventory, int index, int x, int y) {
+        addSlot(new Slot(inventory, index, x, y) {
+            @Override public boolean isActive() { return slotsVisible; }
+        });
+    }
+
+    public void setSlotsVisible(boolean visible) { slotsVisible = visible; }
+
+    public LinePackets.Command requestInstall(Node node, int slot, int amount, int group) {
+        return request(INSTALL, node.ordinal() * DeviceBay.INPUTS + slot, amount, group);
     }
 
     public CompoundTag view() { return view; }
@@ -99,7 +114,13 @@ public final class LineMenu extends AbstractContainerMenu {
         result = switch (packet.action()) {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
-            case INSTALL -> line.devices.install(target, count, settings);
+            case INSTALL -> {
+                var nodes = Node.values();
+                if (target < 0 || target / DeviceBay.INPUTS >= nodes.length) yield "mcpl.error.selection";
+                var device = nodes[target / DeviceBay.INPUTS].device();
+                if (device == null) yield "mcpl.error.selection";
+                yield line.devices.install(target % DeviceBay.INPUTS, count, settings, device);
+            }
             case REMOVE -> line.devices.remove(target, count);
             case MAINTAIN -> {
                 var group = line.devices.groups.get(target);
@@ -185,6 +206,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.put("towers", towers);
         if (!line.frozen()) {
             data.put("stages", line.runtime.telemetry.view());
+            data.put("flows", line.runtime.flow.view());
             CompoundTag tanks = new CompoundTag();
             for (String key : LineRecovery.STORES) tanks.putLong(key, LineRecovery.store(line, key).amount());
             data.put("tanks", tanks);

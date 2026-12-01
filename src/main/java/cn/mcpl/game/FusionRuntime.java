@@ -7,6 +7,7 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.TowerHeat;
 import cn.mcpl.core.WaterRouter;
 import cn.mcpl.core.Work;
+import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.FusionRecipes;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
@@ -55,6 +56,7 @@ final class FusionRuntime {
     double solarPeak;
     int recipeFlags;
     final LineTelemetry telemetry = new LineTelemetry();
+    final FlowTelemetry flow = new FlowTelemetry();
 
     private record PoweredWork(long id, long unitCost, int maximum, IntConsumer apply) {}
 
@@ -85,10 +87,12 @@ final class FusionRuntime {
             tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
         }
 
+        flow.begin();
         if (enabled) {
             transportRear();
             transportFront();
         }
+        flow.end();
         telemetry.begin(host);
         workRemaining = WORK_LIMIT;
         if (enabled) {
@@ -126,9 +130,11 @@ final class FusionRuntime {
 
     private void transportRear() {
         // Downstream first. Output added to a different tank later in this phase will wait a tick.
-        long moved = Work.move(bufferFuel, host.fuel, MOVE_LIMIT) + Work.move(bufferOxygen, host.oxygen, MOVE_LIMIT)
-              + Work.move(deuterium, fuelDeuterium, MOVE_LIMIT) + Work.move(tritium, fuelTritium, MOVE_LIMIT)
-              + Work.move(lithium, activationInput, MOVE_LIMIT);
+        long moved = flow.moved(Edge.INFUSION_FUEL, Work.move(bufferFuel, host.fuel, MOVE_LIMIT))
+              + flow.moved(Edge.SEPARATION_OXYGEN, Work.move(bufferOxygen, host.oxygen, MOVE_LIMIT))
+              + flow.moved(Edge.SEPARATION_INFUSION, Work.move(deuterium, fuelDeuterium, MOVE_LIMIT))
+              + flow.moved(Edge.ACTIVATION_INFUSION, Work.move(tritium, fuelTritium, MOVE_LIMIT))
+              + flow.moved(Edge.ROTARY_ACTIVATION, Work.move(lithium, activationInput, MOVE_LIMIT));
         if (moved != 0) host.setChanged();
     }
 
@@ -138,9 +144,9 @@ final class FusionRuntime {
         var towers = new ArrayList<>(host.towers.towers.values());
         for (var tower : towers) (tower.stage == 0 ? cold : salt).add(tower.input);
 
-        long moved = Work.move(pumpOutput, heavyWater, MOVE_LIMIT);
-        moved += brineFeed.distribute(brine, salt, MOVE_LIMIT);
-        moved += waterFeed.distribute(towerWater, cold, MOVE_LIMIT);
+        long moved = flow.moved(Edge.PUMP_SEPARATION, Work.move(pumpOutput, heavyWater, MOVE_LIMIT));
+        moved += flow.moved(Edge.BRINE_DISTILL, brineFeed.distribute(brine, salt, MOVE_LIMIT));
+        moved += flow.moved(Edge.WATER_BRINE, waterFeed.distribute(towerWater, cold, MOVE_LIMIT));
         long firstBudget = MOVE_LIMIT;
         long secondBudget = MOVE_LIMIT;
         for (int i = 0; i < towers.size(); i++) {
@@ -151,12 +157,15 @@ final class FusionRuntime {
             else secondBudget -= transferred;
             moved += transferred;
         }
+        flow.moved(Edge.DISTILL_ROTARY, MOVE_LIMIT - secondBudget);
         if (!towers.isEmpty()) outputCursor = (outputCursor % towers.size() + 1) % towers.size();
         var branches = new ArrayList<Tank>(2);
         if (host.devices.groups().stream().anyMatch(group -> group.spec().filter() || group.batch != null
               && MekDevices.type(group.spec().type()) == Type.PUMP)) branches.add(pumpWater);
         if (!cold.isEmpty()) branches.add(towerWater);
+        long pumpBefore = pumpWater.amount();
         moved += waterSplit.distribute(host.water, branches, MOVE_LIMIT);
+        flow.moved(Edge.WATER_PUMP, pumpWater.amount() - pumpBefore);
         if (moved != 0 || towers.size() > 1) host.setChanged();
     }
 

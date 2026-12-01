@@ -63,13 +63,14 @@ final class DeviceBay {
     boolean waitingForMaintenance(Group group) { return pending != null && pending.group() == group.id() && group.batch == null; }
     String maintenanceStatus() { return maintenanceStatus; }
 
-    String install(int slot, int count, int targetId) {
+    String install(int slot, int count, int targetId, Type expected) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
         if (slot < 0 || slot >= INPUTS || count <= 0) return "mcpl.error.selection";
         ItemPlan plan = new ItemPlan(items);
         try {
             var admission = MekDevices.read(plan.stack(slot));
             if (admission.type() == Type.HEATER) return "mcpl.error.heater";
+            if (admission.type() != expected) return "mcpl.error.node_machine";
             Group chosen = groups.get(targetId);
             if (targetId != 0 && chosen == null) return "mcpl.error.selection";
             Spec target = chosen == null ? admission.spec() : chosen.spec();

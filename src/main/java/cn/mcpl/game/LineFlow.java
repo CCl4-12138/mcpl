@@ -1,0 +1,59 @@
+package cn.mcpl.game;
+
+import cn.mcpl.integration.MekDevices.Type;
+
+public final class LineFlow {
+    private LineFlow() {}
+
+    public enum Node {
+        PUMP("pump", Type.PUMP, -1),
+        BRINE("brine", null, 0),
+        DISTILL("distill", null, 1),
+        SEPARATE("separate", Type.SEPARATOR, -1),
+        ROTARY("rotary", Type.ROTARY, -1),
+        ACTIVATE("activate", Type.ACTIVATOR, -1),
+        INFUSE("infuse", Type.INFUSER, -1),
+        WATER("water", null, -1),
+        OXYGEN("oxygen", null, -1),
+        FUEL("fuel", null, -1);
+
+        private final String key;
+        private final Type device;
+        private final int towerStage;
+
+        Node(String key, Type device, int towerStage) {
+            this.key = key;
+            this.device = device;
+            this.towerStage = towerStage;
+        }
+
+        public String key() { return key; }
+        public Type device() { return device; }
+        public int towerStage() { return towerStage; }
+        public boolean isPort() { return device == null && towerStage < 0; }
+    }
+
+    public enum Edge {
+        WATER_PUMP("water_pump", "water"),
+        PUMP_SEPARATION("pump_separation", "heavy"),
+        SEPARATION_OXYGEN("separation_oxygen", "oxygen"),
+        SEPARATION_INFUSION("separation_infusion", "deuterium"),
+        WATER_BRINE("water_brine", "water"),
+        BRINE_DISTILL("brine_distill", "brine"),
+        DISTILL_ROTARY("distill_rotary", "liquid"),
+        ROTARY_ACTIVATION("rotary_activation", "lithium"),
+        ACTIVATION_INFUSION("activation_infusion", "tritium"),
+        INFUSION_FUEL("infusion_fuel", "fuel");
+
+        private final String key;
+        private final String material;
+
+        Edge(String key, String material) {
+            this.key = key;
+            this.material = material;
+        }
+
+        public String key() { return key; }
+        public String material() { return material; }
+    }
+}

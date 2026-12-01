@@ -1,11 +1,11 @@
 package cn.mcpl.client;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.LineSide;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -26,6 +26,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     private final List<Button> panel = new ArrayList<>();
     private final List<LineButton> tabs = new ArrayList<>();
     private int tab;
+    private Node node = Node.PUMP;
     private int groupIndex;
     private int stagingSlot;
     private int amount = 1;
@@ -37,22 +38,15 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     private int towerAmount = 1;
     private int drainIndex;
     private boolean drainTower;
-    private static final String[] STAGES = {"pump", "brine", "distill", "separate", "rotary", "activate", "infuse"};
     private static final String[] DRAINS = {"water", "pump_water", "tower_water", "pump_output", "heavy", "brine",
           "liquid", "lithium", "activation", "deuterium", "fuel_d", "tritium", "fuel_t", "fuel", "oxygen", "port_fuel", "port_oxygen"};
     private static final int[] POWERS = {0, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 100_000, 250_000};
     private static final int SIDE_TAB = 4;
+    private static final int[] MAIN_TABS = {0, 3, SIDE_TAB};
     private static final int PANEL_X = 178;
     private static final int INK = 0xff263a3e;
     private static final int SCREEN_INK = 0xffd0e9e5;
     private static final int ENERGY_COLOR = 0xff65d4a4;
-
-    private record Meter(String key, String capacityKey, int x, int color) {}
-
-    private static final List<Meter> METERS = List.of(
-          new Meter("water", "water_capacity", 178, 0xff62b9eb),
-          new Meter("fuel", "fuel_capacity", 222, 0xffcf9be9),
-          new Meter("oxygen", "oxygen_capacity", 266, 0xffa8dce1));
 
     private record FaceTile(LineSide side, int x, int y) {
         boolean contains(int mouseX, int mouseY) {
@@ -84,20 +78,20 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         super.init();
         panel.clear();
         tabs.clear();
-        String[] labels = {"overview", "devices", "towers", "recovery", "sides"};
+        String[] labels = {"overview", "recovery", "sides"};
         for (int i = 0; i < labels.length; i++) {
-            int target = i;
-            LineButton button = new LineButton(leftPos + 8 + i * 61, topPos + 25, 58,
+            int target = MAIN_TABS[i];
+            LineButton button = new LineButton(leftPos + 8 + i * 71, topPos + 25, 68,
                   Component.translatable("mcpl.tab." + labels[i]), ignored -> switchTab(target));
-            button.setSelected(i == tab);
             tabs.add(addRenderableWidget(button));
         }
-        buildPanel();
+        switchTab(tab);
     }
 
     private void switchTab(int target) {
         tab = target;
-        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(i == tab);
+        menu.setSlotsVisible(tab != 0);
+        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(MAIN_TABS[i] == tab || i == 0 && tab < 3);
         buildPanel();
     }
 
@@ -111,9 +105,9 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         for (Button button : panel) removeWidget(button);
         panel.clear();
         if (tab == 0) {
-            button("mcpl.control.pause", 178, 166, 130, () -> send(LineMenu.PAUSE, 0, 0, 0), true);
-            button("mcpl.control.redstone", 178, 185, 130, () -> send(LineMenu.REDSTONE, 0, 0, 0), true);
-            button("mcpl.control.pack", 178, 204, 130, () -> send(LineMenu.PACK, 0, 0, 0), true);
+            button("mcpl.control.pause", 8, 205, 96, () -> send(LineMenu.PAUSE, 0, 0, 0), true);
+            button("mcpl.control.redstone", 111, 205, 96, () -> send(LineMenu.REDSTONE, 0, 0, 0), true);
+            button("mcpl.control.pack", 214, 205, 96, () -> send(LineMenu.PACK, 0, 0, 0), true);
         } else if (tab == 1) {
             button("<", 178, 65, 28, () -> selectGroup(-1), true);
             button(">", 280, 65, 28, () -> selectGroup(1), true);
@@ -124,12 +118,10 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             button("mcpl.control.filter", 178, 123, 63, () -> settings ^= 256, true);
             button("mcpl.control.quiet", 244, 123, 64, () -> settings ^= 512, true);
             button("mcpl.control.destination", 178, 142, 130, () -> installedTarget = !installedTarget, true);
-            button("mcpl.control.install", 178, 161, 130, () -> send(LineMenu.INSTALL, stagingSlot, amount,
-                  installedTarget ? selected().getInt("id") : 0), true);
+            button("mcpl.control.install", 178, 161, 130, this::installAtNode, true);
             button("mcpl.control.maintain", 178, 180, 130, () -> send(LineMenu.MAINTAIN, selected().getInt("id"), amount, settings), true);
             button("mcpl.control.remove", 178, 199, 130, () -> send(LineMenu.REMOVE, selected().getInt("id"), amount, 0), true);
         } else if (tab == 2) {
-            button("mcpl.control.stage", 178, 45, 130, () -> { towerStage = 1 - towerStage; towerIndex = 0; }, true);
             button("H−", 178, 75, 29, () -> towerHeight = Math.max(3, towerHeight - 1), true);
             button("H+", 210, 75, 29, () -> towerHeight = Math.min(18, towerHeight + 1), true);
             button("N−", 246, 75, 29, () -> towerAmount = Math.max(1, towerAmount - 1), true);
@@ -150,6 +142,8 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             button("mcpl.control.cancel_batch", 178, 153, 130, () -> send(LineMenu.CANCEL_BATCH,
                   drainTower ? selectedTower().getInt("id") : selected().getInt("id"), 0, drainTower ? 1 : 0), true);
             button("mcpl.control.cancel_maintenance", 178, 174, 130, () -> send(LineMenu.CANCEL_MAINTENANCE, 0, 0, 0), true);
+            button("<", 178, 194, 25, () -> selectRecoveryTarget(-1), true);
+            button(">", 283, 194, 25, () -> selectRecoveryTarget(1), true);
         }
     }
 
@@ -161,8 +155,24 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     private int drainSelection() { return Math.floorMod(drainIndex, drainTower ? 2 : DRAINS.length); }
 
     private CompoundTag selected() {
-        var list = menu.view().getList("groups", Tag.TAG_COMPOUND);
-        return list.isEmpty() ? new CompoundTag() : list.getCompound(Math.floorMod(groupIndex, list.size()));
+        var matches = new ArrayList<CompoundTag>();
+        for (Tag entry : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
+            var group = (CompoundTag) entry;
+            if (tab == 3 || node.device().key().equals(group.getString("type"))) matches.add(group);
+        }
+        return matches.isEmpty() ? new CompoundTag() : matches.get(Math.floorMod(groupIndex, matches.size()));
+    }
+
+    private void installAtNode() {
+        int group = installedTarget ? selected().getInt("id") : 0;
+        if (menu.view().getLong("session") != 0 && (!installedTarget || group != 0)) {
+            PacketDistributor.sendToServer(menu.requestInstall(node, stagingSlot, amount, group));
+        }
+    }
+
+    private void selectRecoveryTarget(int direction) {
+        if (drainTower) towerIndex += direction;
+        else groupIndex += direction;
     }
 
     private CompoundTag selectedTower() {
@@ -170,7 +180,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         var list = menu.view().getList("towers", Tag.TAG_COMPOUND);
         for (Tag entry : list) {
             CompoundTag tower = (CompoundTag) entry;
-            if (tower.getInt("stage") == towerStage) selected.add(tower);
+            if (tab == 3 || tower.getInt("stage") == towerStage) selected.add(tower);
         }
         return selected.isEmpty() ? new CompoundTag() : selected.get(Math.floorMod(towerIndex, selected.size()));
     }
@@ -198,24 +208,39 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
+        if (tab == 0 && button == 0) {
+            Node clicked = LineGraph.nodeAt(x - leftPos, y - topPos);
+            if (clicked != null) {
+                if (clicked.isPort()) {
+                    switchTab(SIDE_TAB);
+                } else if (clicked.towerStage() >= 0) {
+                    towerStage = clicked.towerStage();
+                    towerIndex = 0;
+                    switchTab(2);
+                } else {
+                    node = clicked;
+                    groupIndex = 0;
+                    amount = 1;
+                    installedTarget = false;
+                    switchTab(1);
+                    selectGroup(0);
+                }
+                return true;
+            }
+        }
         var slot = getSlotUnderMouse();
-        if (slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
+        if (tab != 0 && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
         return super.mouseClicked(x, y, button);
     }
 
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
         super.render(graphics, x, y, delta);
         renderTooltip(graphics, x, y);
-        if (tab == 0) renderMeterTooltip(graphics, x, y);
+        if (tab == 0) LineGraph.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
         if (tab == SIDE_TAB) renderFaceTooltip(graphics, x, y);
-        if (tab == 0 && x >= leftPos + 178 && x < leftPos + 295 && y >= topPos + 81 && y < topPos + 158) {
-            int stage = (y - topPos - 81) / 11;
-            CompoundTag status = menu.view().getList("stages", Tag.TAG_COMPOUND).getCompound(stage);
-            if (!status.isEmpty()) graphics.renderTooltip(font, List.of(
-                  Component.translatable("mcpl.stage." + STAGES[stage]),
-                  Component.translatable("mcpl.flow." + STAGES[stage]),
-                  Component.translatable("mcpl.tip.rates", rate(status.getDouble("actual")), rate(status.getDouble("possible")), rate(status.getDouble("configured"))),
-                  Component.translatable("mcpl.reason." + status.getString("reason"))), Optional.empty(), x, y);
+        if (tab == 0 && x >= leftPos + 159 && x < leftPos + 232 && y >= topPos + 5 && y < topPos + 22) {
+            var view = menu.view();
+            graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", view.getLong("energy"), view.getLong("capacity")), x, y);
         }
         if (x >= leftPos + 178 && x < leftPos + 308 && tab == 1 && y >= topPos + 180 && y < topPos + 197) {
             CompoundTag group = selected();
@@ -245,6 +270,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         graphics.fillGradient(leftPos + 4, topPos + 4, right - 4, topPos + 22, 0xff304c51, 0xff233b42);
         graphics.fill(leftPos + 4, topPos + 22, right - 4, topPos + 23, 0xff74a89d);
 
+        if (tab == 0) return;
         well(graphics, 6, 61, 165, 39, 0xff9fbbb7);
         well(graphics, 6, 111, 165, 21, 0xffb0c6c4);
         well(graphics, 6, 146, 165, 80, 0xffbac9c7);
@@ -269,10 +295,12 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int x, int y) {
-        draw(graphics, title, 9, 9, 202, 0xffe5f5ec);
-        draw(graphics, Component.translatable("mcpl.slots.input", stagingSlot + 1), 9, 52, 162);
-        draw(graphics, Component.translatable("mcpl.slots.return"), 9, 101, 162);
-        draw(graphics, playerInventoryTitle, 9, 138, 160);
+        draw(graphics, title, 9, 9, 146, 0xffe5f5ec);
+        if (tab != 0) {
+            draw(graphics, Component.translatable("mcpl.slots.input", stagingSlot + 1), 9, 52, 162);
+            draw(graphics, Component.translatable("mcpl.slots.return"), 9, 101, 162);
+            draw(graphics, playerInventoryTitle, 9, 138, 160);
+        }
         CompoundTag view = menu.view();
         String result = view.getBoolean("frozen") ? "mcpl.error.frozen" : view.getString("result");
         if (view.getBoolean("maintenance_pending") && !view.getString("maintenance").isEmpty()) result = view.getString("maintenance");
@@ -280,12 +308,16 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         if (!result.isEmpty()) draw(graphics, Component.translatable(result), 9, 227, 300,
               result.startsWith("mcpl.error.") ? 0xff782c2b : 0xff23594a);
         if (tab == 0) {
-            drawOverview(graphics, view);
+            boolean enabled = view.getBoolean("enabled");
+            draw(graphics, Component.literal(LineGraph.compact(view.getLong("energy")) + " J"), 162, 9, 68, ENERGY_COLOR);
+            graphics.fill(232, 11, 236, 15, enabled ? ENERGY_COLOR : 0xffecc488);
+            draw(graphics, Component.translatable(enabled ? "mcpl.status.enabled" : "mcpl.status.paused")
+                  .append(view.getBoolean("redstone") ? " · R" : ""), 241, 9, 68, 0xffe5f5ec);
+            LineGraph.draw(graphics, font, view, x - leftPos, y - topPos);
         } else if (tab == 1) {
             CompoundTag group = selected();
-            String type = group.getString("type");
-            if (!type.isEmpty()) {
-                draw(graphics, Component.translatable("block.mekanism." + type).append(" × " + group.getInt("count")), 178, 47, 132);
+            draw(graphics, Component.translatable("block.mekanism." + node.device().key()).append(" × " + group.getInt("count")), 178, 47, 132);
+            if (!group.isEmpty()) {
                 if (group.getInt("participants") > 0) draw(graphics, Component.translatable("mcpl.field.progress",
                       group.getInt("remaining"), group.getInt("progress_min"), group.getInt("progress_max"),
                       group.getInt("idle")), 178, 56, 132);
@@ -296,8 +328,8 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
                   + ((settings & 256) != 0 ? " F" : "") + ((settings & 512) != 0 ? " M" : "")), 212, 90, 63);
             draw(graphics, Component.translatable(installedTarget ? "mcpl.target.group" : "mcpl.target.keep"), 178, 218, 130);
         } else if (tab == 2) {
-            draw(graphics, Component.translatable(towerStage == 0 ? "mcpl.tower.brine" : "mcpl.tower.lithium")
-                  .append(" · H" + towerHeight + " × " + towerAmount), 178, 65, 132);
+            draw(graphics, Component.translatable(towerStage == 0 ? "mcpl.tower.brine" : "mcpl.tower.lithium"), 178, 49, 132);
+            draw(graphics, Component.literal("H" + towerHeight + " × " + towerAmount), 178, 65, 132);
             draw(graphics, Component.translatable("mcpl.tower.parts", (12 * towerHeight - 3) * towerAmount, towerAmount, 2 * towerAmount), 178, 94, 132);
             CompoundTag tower = selectedTower();
             int id = tower.getInt("id");
@@ -318,71 +350,13 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             draw(graphics, Component.translatable(drainTower ? "mcpl.recover.tank_" + selection : "mcpl.tank." + DRAINS[selection]), 206, 103, 73);
             draw(graphics, Component.literal(value + " mB"), 178, 64, 132);
             draw(graphics, Component.translatable("mcpl.recover.needs_pause"), 178, 141, 132);
+            var group = selected();
+            draw(graphics, drainTower ? Component.translatable(tower.getInt("stage") == 0 ? "mcpl.graph.node.brine" : "mcpl.graph.node.distill")
+                        .append(" #" + tower.getInt("id"))
+                  : group.isEmpty() ? Component.literal("–") : Component.translatable("block.mekanism." + group.getString("type"))
+                        .append(" #" + group.getInt("id")), 206, 199, 74);
         } else {
             drawSides(graphics, view);
-        }
-    }
-
-    private void drawOverview(GuiGraphics graphics, CompoundTag view) {
-        boolean enabled = view.getBoolean("enabled");
-        graphics.fill(223, 11, 227, 15, enabled ? ENERGY_COLOR : 0xffecc488);
-        draw(graphics, Component.translatable(enabled ? "mcpl.status.enabled" : "mcpl.status.paused")
-              .append(view.getBoolean("redstone") ? " · R" : ""), 231, 9, 78, 0xffe5f5ec);
-
-        for (Meter meter : METERS) {
-            int x = meter.x();
-            long value = view.getLong(meter.key());
-            graphics.fill(x, 46, x + 41, 77, 0xff243d46);
-            graphics.renderOutline(x, 46, 41, 31, 0xff607e80);
-            draw(graphics, Component.translatable("mcpl.gauge." + meter.key()), x + 3, 49, 35, SCREEN_INK);
-            graphics.fill(x + 3, 60, x + 38, 64, 0xff152b32);
-            int width = fillPixels(value, view.getLong(meter.capacityKey()), 35);
-            if (width > 0) graphics.fill(x + 3, 60, x + 3 + width, 64, meter.color());
-            draw(graphics, Component.literal(compact(value)), x + 3, 66, 35, SCREEN_INK);
-        }
-        graphics.fill(178, 79, 294, 159, 0xff253f47);
-        graphics.renderOutline(178, 79, 116, 80, 0xff607e80);
-        var stages = view.getList("stages", Tag.TAG_COMPOUND);
-        for (int i = 0; i < STAGES.length; i++) {
-            CompoundTag info = stages.getCompound(i);
-            int y = 81 + i * 11;
-            if (i % 2 == 0) graphics.fill(179, y - 1, 293, y + 9, 0xff2f4b53);
-            double actual = info.getDouble("actual");
-            String reason = info.getString("reason");
-            int indicator = actual > 0 ? ENERGY_COLOR : reason.isEmpty() || "ready".equals(reason)
-                  || "paused".equals(reason) ? 0xff7d9a9e : 0xfff1bd79;
-            graphics.fill(182, y + 2, 185, y + 5, indicator);
-            draw(graphics, Component.translatable("mcpl.stage." + STAGES[i]), 188, y, 65, SCREEN_INK);
-            String value = rate(actual);
-            draw(graphics, Component.literal(value), 290 - font.width(value), y, 38, indicator);
-        }
-        graphics.fill(297, 79, 307, 159, 0xff203943);
-        graphics.renderOutline(297, 79, 10, 80, 0xff607e80);
-        int height = fillPixels(view.getLong("energy"), view.getLong("capacity"), 76);
-        if (height > 0) graphics.fillGradient(299, 157 - height, 305, 157, 0xff88e5b7, 0xff389f89);
-    }
-
-    private static int fillPixels(long value, long capacity, int length) {
-        if (value <= 0 || capacity <= 0) return 0;
-        return Math.max(1, (int) Math.ceil(length * Math.min(1, (double) value / capacity)));
-    }
-
-    private void renderMeterTooltip(GuiGraphics graphics, int x, int y) {
-        CompoundTag view = menu.view();
-        int localX = x - leftPos;
-        int localY = y - topPos;
-        if (localY >= 46 && localY < 77) {
-            for (Meter meter : METERS) {
-                if (localX >= meter.x() && localX < meter.x() + 41) {
-                    graphics.renderTooltip(font, List.of(Component.translatable("mcpl.gauge." + meter.key()),
-                          Component.translatable("mcpl.gauge.amount", view.getLong(meter.key()), view.getLong(meter.capacityKey()))),
-                          Optional.empty(), x, y);
-                    return;
-                }
-            }
-        }
-        if (localX >= 297 && localX < 307 && localY >= 79 && localY < 159) {
-            graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", view.getLong("energy"), view.getLong("capacity")), x, y);
         }
     }
 
@@ -435,14 +409,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         };
     }
 
-    private static String rate(double value) { return value >= 1_000 ? compact(Math.round(value)) : String.format(Locale.ROOT, "%.2f", value); }
     private static String signed(int value) { return value > 0 ? "+" + value : Integer.toString(value); }
-
-    private static String compact(long value) {
-        if (value >= 1_000_000) return String.format(Locale.ROOT, "%.1fM", value / 1_000_000.0);
-        if (value >= 1_000) return String.format(Locale.ROOT, "%.1fk", value / 1_000.0);
-        return Long.toString(value);
-    }
 
     private void draw(GuiGraphics graphics, Component label, int x, int y, int width) {
         draw(graphics, label, x, y, width, INK);

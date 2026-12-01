@@ -24,8 +24,8 @@ public enum LineSide {
         return switch (this) {
             case TOP -> Direction.UP;
             case BOTTOM -> Direction.DOWN;
-            case LEFT -> front.getCounterClockWise();
-            case RIGHT -> front.getClockWise();
+            case LEFT -> front.getClockWise();
+            case RIGHT -> front.getCounterClockWise();
             case FRONT -> front;
             case BACK -> front.getOpposite();
         };
