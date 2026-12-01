@@ -8,7 +8,7 @@
 
 - JDK 21
 - Gradle 8.14.8，由项目 Wrapper 提供
-- NeoForge 21.1.200
+- NeoForge 21.1.238
 - ModDevGradle 2.0.140
 - Mekanism 和 Mekanism Generators 1.21.1-10.7.19.85
 - 技术模组 ID：`mcpl`；Java 包名：`cn.mcpl`
@@ -47,7 +47,7 @@ Linux 或 macOS 使用 JDK 21 后执行 `sh gradlew build`。
 
 ## 游戏内验收
 
-将 `build/libs/mcpl-neoforge-1.21.1-0.1.0-dev.jar` 与匹配的 Mekanism 和 Generators 发布文件放入 NeoForge 1.21.1 实例。控制器可从创意物品栏取得，也可用 4 钢锭、4 高级控制电路和 1 钢制机壳合成。建议先在可直视天空的白天地面测试。
+将 `build/libs/mcpl-neoforge-1.21.1-0.1.0-dev.jar` 与匹配的 Mekanism 和 Generators 发布文件放入 Minecraft 1.21.1、NeoForge 21.1.238 实例。控制器可从创意物品栏取得，也可用 4 钢锭、4 高级控制电路和 1 钢制机壳合成。建议先在可直视天空的白天地面测试。
 
 1. 放置控制器，在「侧面」页查看接口和实际朝向。左侧进普通水，背面进电，正面用加压管抽取 D-T，底面用另一条加压管抽取氧气。两种化学品使用独立管网。正面朝北时，水从西侧进，电从南侧进。
 2. 在「机器」页把电动泵、电解分离器、回转式气液转换机、太阳能中子活化器和化学灌注机放到上方暂存槽。点击对应槽选择物品，再点「安装所选物品」。选中泵组，在暂存槽放一个过滤升级，切换过滤目标并应用。按住 Shift 点击数量按钮，每次调整 16 台。
