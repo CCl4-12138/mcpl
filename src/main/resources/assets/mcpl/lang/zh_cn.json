@@ -1,0 +1,11 @@
+{
+  "block.mcpl.fusion_line": "聚变燃料产线",
+  "mcpl.control.pause": "暂停 / 恢复",
+  "mcpl.control.redstone": "红石控制",
+  "mcpl.field.water": "普通水：%s mB",
+  "mcpl.field.energy": "储能：%s J",
+  "mcpl.field.fuel": "D-T 燃料：%s mB",
+  "mcpl.field.oxygen": "氧气：%s mB",
+  "mcpl.status.paused": "已暂停",
+  "mcpl.status.enabled": "已启用"
+}

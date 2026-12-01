@@ -1,0 +1,11 @@
+{
+  "block.mcpl.fusion_line": "Fusion Fuel Production Line",
+  "mcpl.control.pause": "Pause / resume",
+  "mcpl.control.redstone": "Redstone control",
+  "mcpl.field.water": "Water: %s mB",
+  "mcpl.field.energy": "Energy: %s J",
+  "mcpl.field.fuel": "D-T fuel: %s mB",
+  "mcpl.field.oxygen": "Oxygen: %s mB",
+  "mcpl.status.paused": "Paused",
+  "mcpl.status.enabled": "Enabled"
+}
