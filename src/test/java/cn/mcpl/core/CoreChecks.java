@@ -28,6 +28,7 @@ public final class CoreChecks {
         check(group.count() == 1, "Device count was not reduced");
         checkPartialBatch();
         checkEnergyFairness();
+        checkFusionRear();
     }
 
     private static void checkPartialBatch() {
@@ -56,6 +57,29 @@ public final class CoreChecks {
         check(scheduler.allocate(requests, 5, 100)[0] == 1, "Affordable request should advance");
         check(scheduler.allocate(requests, 5, 100)[0] == 0, "Expensive request must be able to accumulate one step");
         check(scheduler.allocate(requests, 10, 100)[1] == 1, "Accumulated energy did not advance the expensive request");
+    }
+
+    private static void checkFusionRear() {
+        Tank heavy = new Tank(2);
+        Tank liquid = new Tank(2);
+        Tank lithium = new Tank(2);
+        Tank d = new Tank(2);
+        Tank t = new Tank(2);
+        Tank oxygen = new Tank(1);
+        Tank fuel = new Tank(4);
+        Battery battery = new Battery(5_000);
+        battery.add(5_000, false);
+        heavy.insert(2, false);
+        liquid.insert(2, false);
+        check(new Process(Map.of(heavy, 2L), Map.of(d, 2L, oxygen, 1L)).execute(1, 800, battery), "Separate heavy water");
+        check(Work.pair(liquid, 1, lithium, 1).execute(2, 100, battery), "Decondensentrate lithium");
+        Batch lowSolar = Batch.start(Work.pair(lithium, 1, t, 1), 2, Work.ticks(0.25), 0);
+        lowSolar.advance(2, 4);
+        lowSolar.advance(2, Work.ticks(0));
+        check(t.amount() == 0 && lowSolar.state().buckets().equals(Map.of(1, 2)), "Darkness must preserve process progress");
+        check(lowSolar.advance(2, Work.ticks(5)) == 2 && t.amount() == 2, "Switch to the high rate should complete only reserved operations");
+        check(new Process(Map.of(d, 1L, t, 1L), Map.of(fuel, 2L)).execute(2, 400, battery), "Infuse fusion fuel");
+        check(fuel.amount() == 4 && oxygen.amount() == 1 && battery.stored() == 3_700, "Rear chain total is incorrect");
     }
 
     static void check(boolean condition, String message) {
