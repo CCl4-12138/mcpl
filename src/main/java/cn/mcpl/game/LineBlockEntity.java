@@ -38,6 +38,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     final Tank oxygen = new Tank(128_000);
     final Battery battery = new Battery(BASE_CAPACITY);
     final DeviceBay devices = new DeviceBay(this);
+    final TowerBay towers = new TowerBay(this);
     final FusionRuntime runtime = new FusionRuntime(this);
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
@@ -176,6 +177,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         long stored = state.getLong("energy");
         if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
         devices.load(registries, state.getCompound("devices"));
+        towers.load(state.getCompound("towers"));
         runtime.load(state.getCompound("runtime"));
         battery.spend(battery.stored());
         battery.setCapacity(Math.max(devices.capacity(), stored));
@@ -198,6 +200,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);
         state.put("devices", devices.save(registries));
+        state.put("towers", towers.save());
         state.put("runtime", runtime.save());
         tag.put("mcpl_state", state);
     }

@@ -21,6 +21,11 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int INSTALL = 2;
     public static final int REMOVE = 3;
     public static final int MAINTAIN = 4;
+    public static final int ASSEMBLE = 5;
+    public static final int DISMANTLE = 6;
+    public static final int HEATER = 7;
+    public static final int DETACH = 8;
+    public static final int POWER = 9;
     @Nullable final LineBlockEntity line;
     private CompoundTag view = new CompoundTag();
     private String result = "";
@@ -71,6 +76,7 @@ public final class LineMenu extends AbstractContainerMenu {
         if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
         else slot.setChanged();
         slot.onTake(player, stack);
+        if (line != null) line.setChanged();
         return previous;
     }
 
@@ -93,6 +99,11 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield line.devices.maintain(target, count, MekDevices.type(group.spec().type())
                       .spec(settings & 15, (settings >> 4) & 15, (settings & 256) != 0, (settings & 512) != 0));
             }
+            case ASSEMBLE -> line.towers.assemble(target, settings, count);
+            case DISMANTLE -> line.towers.dismantle(target);
+            case HEATER -> line.towers.attach(target, settings);
+            case DETACH -> line.towers.detach(target);
+            case POWER -> line.towers.power(target, settings);
             default -> "mcpl.error.selection";
         };
         updateDelay = 0;
@@ -123,6 +134,25 @@ public final class LineMenu extends AbstractContainerMenu {
             groups.add(entry);
         }
         data.put("groups", groups);
+        ListTag towers = new ListTag();
+        for (var tower : line.towers.towers.values()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("id", tower.id);
+            entry.putInt("height", tower.height);
+            entry.putInt("stage", tower.stage);
+            entry.putLong("input", tower.input.amount());
+            entry.putLong("output", tower.output.amount());
+            entry.putDouble("temperature", tower.temperature());
+            entry.putLong("power", tower.power);
+            entry.putLong("supplied", tower.supplied);
+            entry.putBoolean("heater", tower.heater != null);
+            entry.putDouble("transfer", tower.transfer);
+            entry.putDouble("loss", tower.loss);
+            entry.putDouble("rate", tower.rate);
+            entry.putLong("produced", tower.produced);
+            towers.add(entry);
+        }
+        data.put("towers", towers);
         if (!data.equals(view)) {
             view = data;
             PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));

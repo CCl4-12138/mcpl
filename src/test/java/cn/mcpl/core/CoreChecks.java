@@ -29,6 +29,7 @@ public final class CoreChecks {
         checkPartialBatch();
         checkEnergyFairness();
         checkFusionRear();
+        checkWaterAndHeat();
     }
 
     private static void checkPartialBatch() {
@@ -80,6 +81,27 @@ public final class CoreChecks {
         check(lowSolar.advance(2, Work.ticks(5)) == 2 && t.amount() == 2, "Switch to the high rate should complete only reserved operations");
         check(new Process(Map.of(d, 1L, t, 1L), Map.of(fuel, 2L)).execute(2, 400, battery), "Infuse fusion fuel");
         check(fuel.amount() == 4 && oxygen.amount() == 1 && battery.stored() == 3_700, "Rear chain total is incorrect");
+    }
+
+    private static void checkWaterAndHeat() {
+        Tank water = new Tank(100);
+        Tank pump = new Tank(100);
+        Tank tower = new Tank(100);
+        var routes = new WaterRouter();
+        water.insert(1, false);
+        routes.distribute(water, List.of(pump, tower), 1);
+        water.insert(1, false);
+        routes.distribute(water, List.of(pump, tower), 1);
+        check(pump.amount() == 1 && tower.amount() == 1, "Low-flow water split must rotate");
+        pump.insert(99, false);
+        water.insert(10, false);
+        routes.distribute(water, List.of(pump, tower), 10);
+        check(tower.amount() == 11 && water.amount() == 0, "A full branch must not block the other branch");
+        var initial = TowerHeat.delta(300 * 1_800, 1_800, 300, 0.02, true, 300 * 100, 5_000, 0.6);
+        check(initial.tower() == 0 && initial.heater() == 3_000, "Heat was delivered before the tick snapshot advanced");
+        var followUp = TowerHeat.delta(300 * 1_800, 1_800, 300, 0.02, true, 330 * 100, 0, 0.6);
+        check(followUp.tower() == 500 && followUp.heater() < -500, "Residual heat transfer after power loss");
+        check(TowerHeat.rate(18, 3_000, 0.4) == 1080, "Full-height maximum tower operation count");
     }
 
     static void check(boolean condition, String message) {

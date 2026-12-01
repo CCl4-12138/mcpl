@@ -4,6 +4,8 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
+import cn.mcpl.core.TowerHeat;
+import cn.mcpl.core.WaterRouter;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.FusionRecipes;
 import cn.mcpl.integration.MekDevices;
@@ -39,7 +41,15 @@ final class FusionRuntime {
     final Tank fuelTritium = new Tank(128_000);
     final Tank bufferFuel = new Tank(128_000);
     final Tank bufferOxygen = new Tank(128_000);
+    final Tank pumpWater = new Tank(512_000);
+    final Tank pumpOutput = new Tank(128_000);
+    final Tank towerWater = new Tank(512_000);
+    final Tank brine = new Tank(512_000);
     private final Map<String, Tank> stores;
+    private final WaterRouter waterSplit = new WaterRouter();
+    private final WaterRouter brineFeed = new WaterRouter();
+    private final WaterRouter waterFeed = new WaterRouter();
+    private int outputCursor;
     private int workRemaining;
     double solarRate;
     int recipeFlags;
@@ -48,9 +58,11 @@ final class FusionRuntime {
 
     FusionRuntime(LineBlockEntity host) {
         this.host = host;
-        stores = Map.of("heavy", heavyWater, "liquid", liquidLithium, "lithium", lithium,
-              "activation", activationInput, "deuterium", deuterium, "tritium", tritium, "fuel_d", fuelDeuterium,
-              "fuel_t", fuelTritium, "fuel", bufferFuel, "oxygen", bufferOxygen);
+        stores = Map.ofEntries(Map.entry("heavy", heavyWater), Map.entry("liquid", liquidLithium), Map.entry("lithium", lithium),
+              Map.entry("activation", activationInput), Map.entry("deuterium", deuterium), Map.entry("tritium", tritium),
+              Map.entry("fuel_d", fuelDeuterium), Map.entry("fuel_t", fuelTritium), Map.entry("fuel", bufferFuel),
+              Map.entry("oxygen", bufferOxygen), Map.entry("pump_water", pumpWater), Map.entry("pump_output", pumpOutput),
+              Map.entry("tower_water", towerWater), Map.entry("brine", brine));
     }
 
     void tick(Level level) {
@@ -59,22 +71,47 @@ final class FusionRuntime {
               | (catalog.activation() == null ? 4 : 0) | (catalog.infusion() == null ? 8 : 0)
               | (catalog.brine() == null ? 16 : 0) | (catalog.lithium() == null ? 32 : 0);
         solarRate = solarRate(level);
-        if (!host.canRun()) return;
-
-        transportRear();
-        workRemaining = WORK_LIMIT;
-        var requests = new ArrayList<PoweredWork>();
-        for (var group : host.devices.groups()) {
-            var type = MekDevices.type(group.spec().type());
-            switch (type) {
-                case SEPARATOR -> prepareSeparator(group, catalog.separation(), requests);
-                case ROTARY -> preparePair(group, catalog.rotary(), liquidLithium, lithium, requests);
-                case ACTIVATOR -> runActivation(group, catalog.activation());
-                case INFUSER -> prepareInfuser(group, catalog.infusion(), requests);
-                default -> { }
-            }
+        double ambient = HeatAPI.getAmbientTemp(level, host.getBlockPos());
+        var general = MekanismConfig.general;
+        boolean enabled = host.canRun();
+        for (var tower : host.towers.towers.values()) {
+            tower.supplied = 0;
+            tower.produced = 0;
+            tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
         }
-        runPowered(requests);
+
+        if (enabled) {
+            transportRear();
+            transportFront();
+            workRemaining = WORK_LIMIT;
+            var requests = new ArrayList<PoweredWork>();
+            for (var group : host.devices.groups()) {
+                var type = MekDevices.type(group.spec().type());
+                switch (type) {
+                    case PUMP -> preparePump(group, requests);
+                    case SEPARATOR -> prepareSeparator(group, catalog.separation(), requests);
+                    case ROTARY -> preparePair(group, catalog.rotary(), liquidLithium, lithium, requests);
+                    case ACTIVATOR -> runActivation(group, catalog.activation());
+                    case INFUSER -> prepareInfuser(group, catalog.infusion(), requests);
+                    default -> { }
+                }
+            }
+            for (var tower : host.towers.towers.values()) {
+                runTower(tower, tower.stage == 0 ? catalog.brine() : catalog.lithium());
+                if (tower.heater != null && tower.power > 0) {
+                    requests.add(new PoweredWork((long) Integer.MAX_VALUE + tower.id, 1, (int) tower.power, grant -> {
+                        if (host.battery.spend(grant)) tower.supplied = grant;
+                    }));
+                }
+            }
+            runPowered(requests);
+        }
+        for (var tower : host.towers.towers.values()) {
+            double oldTower = tower.heat;
+            double oldHeater = tower.heaterHeat;
+            tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
+            if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
+        }
     }
 
     private void transportRear() {
@@ -83,6 +120,92 @@ final class FusionRuntime {
               + Work.move(deuterium, fuelDeuterium, MOVE_LIMIT) + Work.move(tritium, fuelTritium, MOVE_LIMIT)
               + Work.move(lithium, activationInput, MOVE_LIMIT);
         if (moved != 0) host.setChanged();
+    }
+
+    private void transportFront() {
+        var cold = new ArrayList<Tank>();
+        var salt = new ArrayList<Tank>();
+        var towers = new ArrayList<>(host.towers.towers.values());
+        for (var tower : towers) (tower.stage == 0 ? cold : salt).add(tower.input);
+
+        long moved = Work.move(pumpOutput, heavyWater, MOVE_LIMIT);
+        moved += brineFeed.distribute(brine, salt, MOVE_LIMIT);
+        moved += waterFeed.distribute(towerWater, cold, MOVE_LIMIT);
+        long firstBudget = MOVE_LIMIT;
+        long secondBudget = MOVE_LIMIT;
+        for (int i = 0; i < towers.size(); i++) {
+            var tower = towers.get((outputCursor % towers.size() + i) % towers.size());
+            long transferred = tower.stage == 0 ? Work.move(tower.output, brine, firstBudget)
+                  : Work.move(tower.output, liquidLithium, secondBudget);
+            if (tower.stage == 0) firstBudget -= transferred;
+            else secondBudget -= transferred;
+            moved += transferred;
+        }
+        if (!towers.isEmpty()) outputCursor = (outputCursor % towers.size() + 1) % towers.size();
+        var branches = new ArrayList<Tank>(2);
+        if (host.devices.groups().stream().anyMatch(group -> group.spec().filter() || group.batch != null
+              && MekDevices.type(group.spec().type()) == Type.PUMP)) branches.add(pumpWater);
+        if (!cold.isEmpty()) branches.add(towerWater);
+        moved += waterSplit.distribute(host.water, branches, MOVE_LIMIT);
+        if (moved != 0 || towers.size() > 1) host.setChanged();
+    }
+
+    private void preparePump(DeviceBay.Group group, List<PoweredWork> requests) {
+        if (!group.spec().filter()) return;
+        if (group.batch != null) {
+            long cost = group.batch.stepCost();
+            int maximum = Math.min(workRemaining, group.batch.remaining());
+            queuePump(group, null, maximum, group.batch.period(), cost, requests);
+            return;
+        }
+        long output = MekanismConfig.general.pumpHeavyWaterAmount.get();
+        Process process = Work.pair(pumpWater, 1_000, pumpOutput, output);
+        int maximum = (int) process.limit(Math.min(workRemaining, group.idle()));
+        queuePump(group, process, maximum, MekDevices.pumpPeriod(group.spec()), MekDevices.stepCost(Type.PUMP, group.spec()), requests);
+    }
+
+    private void queuePump(DeviceBay.Group group, Process process, int maximum, int period, long cost, List<PoweredWork> requests) {
+        if (maximum <= 0) return;
+        IntConsumer apply = grant -> {
+            int count = Math.min(grant, workRemaining);
+            if (process != null) {
+                int held = (int) process.limit(Math.min(maximum, workRemaining));
+                count = Math.min(count, held);
+                if (count <= 0) return;
+                group.batch = Batch.start(process, held, period, cost);
+            }
+            if (count > 0 && host.battery.spend(Math.multiplyExact(count, cost))) {
+                group.batch.advance(count, period);
+                workRemaining -= count;
+                if (group.batch.finished()) group.batch = null;
+                host.setChanged();
+            }
+        };
+        if (cost == 0) apply.accept(maximum);
+        else requests.add(new PoweredWork(group.id(), cost, maximum, apply));
+    }
+
+    private void runTower(TowerBay.Tower tower, FusionRecipes.Pair recipe) {
+        if (tower.rate <= 0 || workRemaining <= 0) return;
+        long previousOutput = tower.output.amount();
+        if (tower.batch != null) {
+            tower.batch.advance(1, Work.ticks(tower.rate));
+            workRemaining--;
+            if (tower.batch.finished()) tower.batch = null;
+            host.setChanged();
+        } else if (recipe != null) {
+            Process process = Work.pair(tower.input, recipe.input(), tower.output, recipe.output());
+            if (tower.rate >= 1) {
+                execute(process, Work.operations(tower.rate, 1, workRemaining), 0);
+            } else if (process.limit(1) > 0) {
+                int period = Work.ticks(tower.rate);
+                tower.batch = Batch.start(process, 1, period, 0);
+                tower.batch.advance(1, period);
+                workRemaining--;
+                host.setChanged();
+            }
+        }
+        tower.produced = tower.output.amount() - previousOutput;
     }
 
     private void prepareSeparator(DeviceBay.Group group, FusionRecipes.Separation recipe, List<PoweredWork> requests) {
@@ -181,10 +304,15 @@ final class FusionRuntime {
         stores.forEach((name, tank) -> data.putLong(name, tank.amount()));
         data.putLong("power_cursor", power.cursor());
         data.putLong("power_waiting", power.waiting());
+        data.putInt("water_split", waterSplit.cursor());
+        data.putInt("tower_water_split", waterFeed.cursor());
+        data.putInt("brine_split", brineFeed.cursor());
+        data.putInt("tower_merge", outputCursor);
         ListTag batches = new ListTag();
         for (var group : host.devices.groups()) {
             if (group.batch == null) continue;
-            CompoundTag entry = BatchSaves.save(group.batch, activationInput, tritium);
+            boolean pump = MekDevices.type(group.spec().type()) == Type.PUMP;
+            CompoundTag entry = BatchSaves.save(group.batch, pump ? pumpWater : activationInput, pump ? pumpOutput : tritium);
             entry.putInt("group", group.id());
             batches.add(entry);
         }
@@ -195,15 +323,23 @@ final class FusionRuntime {
     void load(CompoundTag data) {
         stores.forEach((name, tank) -> tank.restore(data.getLong(name)));
         power.restore(data.getLong("power_cursor"), data.contains("power_waiting") ? data.getLong("power_waiting") : -1);
+        waterSplit.restore(data.getInt("water_split"));
+        waterFeed.restore(data.getInt("tower_water_split"));
+        brineFeed.restore(data.getInt("brine_split"));
+        outputCursor = Math.max(0, data.getInt("tower_merge"));
         ListTag batches = data.getList("batches", Tag.TAG_COMPOUND);
         if (batches.size() > DeviceBay.MAX_GROUPS) throw new IllegalArgumentException("Too many saved batches");
         for (Tag serialized : batches) {
             CompoundTag entry = (CompoundTag) serialized;
             var group = host.devices.groups.get(entry.getInt("group"));
-            if (group == null || group.batch != null || MekDevices.type(group.spec().type()) != Type.ACTIVATOR) {
+            if (group == null || group.batch != null) {
                 throw new IllegalArgumentException("Invalid saved batch group");
             }
-            group.batch = BatchSaves.load(entry, activationInput, tritium, group.count());
+            group.batch = switch (MekDevices.type(group.spec().type())) {
+                case PUMP -> BatchSaves.load(entry, pumpWater, pumpOutput, group.count());
+                case ACTIVATOR -> BatchSaves.load(entry, activationInput, tritium, group.count());
+                default -> throw new IllegalArgumentException("Invalid saved batch type");
+            };
         }
     }
 }
