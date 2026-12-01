@@ -78,20 +78,20 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     @Override public Component getDisplayName() { return Component.translatable("block.mcpl.fusion_line"); }
     @Override public LineMenu createMenu(int id, Inventory inventory, Player player) { return new LineMenu(id, inventory, this); }
 
-    private Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
+    Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
     private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }
 
     public IEnergyStorage energyPort(Direction side) {
-        if (side != facing().getOpposite()) return null;
+        if (side != LineSide.BACK.direction(facing())) return null;
         return new IEnergyStorage() {
             @Override public int receiveEnergy(int limit, boolean simulate) {
-                return available() && side == facing().getOpposite() ? receiveFe(limit, simulate) : 0;
+                return available() && side == LineSide.BACK.direction(facing()) ? receiveFe(limit, simulate) : 0;
             }
             @Override public int extractEnergy(int max, boolean simulate) { return 0; }
             @Override public int getEnergyStored() { return inFe(battery.stored()); }
             @Override public int getMaxEnergyStored() { return inFe(battery.capacity()); }
             @Override public boolean canExtract() { return false; }
-            @Override public boolean canReceive() { return available() && side == facing().getOpposite(); }
+            @Override public boolean canReceive() { return available() && side == LineSide.BACK.direction(facing()); }
         };
     }
 
@@ -122,7 +122,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IFluidHandler waterPort(Direction side) {
-        if (side != facing().getCounterClockWise()) return null;
+        if (side != LineSide.LEFT.direction(facing())) return null;
         return new IFluidHandler() {
             @Override public int getTanks() { return 1; }
             @Override public FluidStack getFluidInTank(int tank) {
@@ -131,7 +131,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             @Override public int getTankCapacity(int tank) { return tank == 0 ? (int) water.capacity() : 0; }
             @Override public boolean isFluidValid(int tank, FluidStack stack) { return tank == 0 && stack.getFluid() == Fluids.WATER && stack.getComponentsPatch().isEmpty(); }
             @Override public int fill(FluidStack stack, FluidAction action) {
-                if (!available() || side != facing().getCounterClockWise() || !isFluidValid(0, stack)) return 0;
+                if (!available() || side != LineSide.LEFT.direction(facing()) || !isFluidValid(0, stack)) return 0;
                 int inserted = (int) water.insert(stack.getAmount(), action.simulate());
                 if (inserted != 0 && action.execute()) setChanged();
                 return inserted;
@@ -142,18 +142,20 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
-        if (side == facing()) return new OutputPort(side, fuel, GeneratorsChemicals.FUSION_FUEL);
-        if (side == Direction.DOWN) return new OutputPort(side, oxygen, MekanismChemicals.OXYGEN);
+        if (side == LineSide.FRONT.direction(facing())) return new OutputPort(side, LineSide.FRONT, fuel, GeneratorsChemicals.FUSION_FUEL);
+        if (side == LineSide.BOTTOM.direction(facing())) return new OutputPort(side, LineSide.BOTTOM, oxygen, MekanismChemicals.OXYGEN);
         return null;
     }
 
     private final class OutputPort implements IChemicalHandler {
         private final Direction side;
+        private final LineSide face;
         private final Tank output;
         private final Holder<Chemical> chemical;
 
-        private OutputPort(Direction side, Tank output, Holder<Chemical> chemical) {
+        private OutputPort(Direction side, LineSide face, Tank output, Holder<Chemical> chemical) {
             this.side = side;
+            this.face = face;
             this.output = output;
             this.chemical = chemical;
         }
@@ -167,7 +169,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         @Override public boolean isValid(int tank, ChemicalStack stack) { return false; }
         @Override public ChemicalStack insertChemical(int tank, ChemicalStack stack, Action action) { return stack; }
         @Override public ChemicalStack extractChemical(int tank, long amount, Action action) {
-            if (tank != 0 || !available() || (side != Direction.DOWN && side != facing())) return ChemicalStack.EMPTY;
+            if (tank != 0 || !available() || side != face.direction(facing())) return ChemicalStack.EMPTY;
             long taken = output.extract(amount, action.simulate());
             if (taken == 0) return ChemicalStack.EMPTY;
             if (action.execute()) setChanged();

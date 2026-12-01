@@ -111,5 +111,14 @@ public final class FusionGameTests {
               && restored.towers.towers.size() == 3, "Packed controller lost stored state");
         helper.assertTrue(restored.towers.towers.firstEntry().getValue().heat == line.towers.towers.firstEntry().getValue().heat,
               "Restored tower reinitialized stored heat");
+        helper.setBlock(destination, restored.getBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
+        BlockPos position = helper.absolutePos(destination);
+        var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
+        var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
+        var chemical = mekanism.common.capabilities.Capabilities.CHEMICAL.block();
+        helper.assertTrue(level.getCapability(fluid, position, Direction.NORTH) != null && level.getCapability(fluid, position, Direction.WEST) == null
+              && level.getCapability(energy, position, Direction.WEST) != null && level.getCapability(energy, position, Direction.SOUTH) == null
+              && level.getCapability(chemical, position, Direction.EAST) != null && level.getCapability(chemical, position, Direction.DOWN) != null,
+              "Controller ports must match the side diagram after rotation");
     }
 }

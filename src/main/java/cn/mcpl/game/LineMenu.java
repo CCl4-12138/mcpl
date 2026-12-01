@@ -133,10 +133,14 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putLong("session", session);
         data.putBoolean("frozen", line.frozen());
         data.putLong("water", line.water.amount());
+        data.putLong("water_capacity", line.water.capacity());
         data.putLong("energy", line.battery.stored());
         data.putLong("capacity", line.battery.capacity());
         data.putLong("fuel", line.fuel.amount());
+        data.putLong("fuel_capacity", line.fuel.capacity());
         data.putLong("oxygen", line.oxygen.amount());
+        data.putLong("oxygen_capacity", line.oxygen.capacity());
+        data.putString("facing", line.facing().getSerializedName());
         data.putBoolean("paused", line.paused());
         data.putBoolean("redstone", line.redstoneControl());
         data.putBoolean("enabled", line.canRun());
