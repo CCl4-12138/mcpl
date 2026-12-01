@@ -41,6 +41,7 @@ public final class McplMod {
         MENUS.register(bus);
         bus.addListener(this::registerCapabilities);
         bus.addListener(this::creativeTab);
+        bus.addListener(cn.mcpl.game.LinePackets::register);
     }
 
     private void registerCapabilities(RegisterCapabilitiesEvent event) {

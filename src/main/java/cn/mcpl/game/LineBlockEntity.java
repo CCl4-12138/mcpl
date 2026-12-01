@@ -37,6 +37,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     final Tank fuel = new Tank(128_000);
     final Tank oxygen = new Tank(128_000);
     final Battery battery = new Battery(BASE_CAPACITY);
+    final DeviceBay devices = new DeviceBay(this);
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
     private int receivedThisTick;
@@ -50,6 +51,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private void runTick(Level level) {}
+
+    boolean energyFits(long capacity, long added) {
+        return added >= 0 && capacity >= battery.stored() && added <= capacity - battery.stored()
+              && (added < capacity - battery.stored() || jouleRemainder.signum() == 0);
+    }
 
     boolean paused() { return paused; }
     boolean redstoneControl() { return redstoneControl; }
@@ -168,8 +174,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         oxygen.restore(state.getLong("oxygen"));
         long stored = state.getLong("energy");
         if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
+        devices.load(registries, state.getCompound("devices"));
         battery.spend(battery.stored());
-        battery.setCapacity(Math.max(BASE_CAPACITY, stored));
+        battery.setCapacity(Math.max(devices.capacity(), stored));
         battery.add(stored, false);
         jouleRemainder = new BigDecimal(state.getString("energy_fraction").isEmpty() ? "0" : state.getString("energy_fraction"));
         paused = state.getBoolean("paused");
@@ -188,6 +195,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.putString("energy_fraction", jouleRemainder.toPlainString());
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);
+        state.put("devices", devices.save(registries));
         tag.put("mcpl_state", state);
     }
 }
