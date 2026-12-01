@@ -11,17 +11,18 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 public final class LinePackets {
     private LinePackets() {}
 
-    public record Command(int menu, int sequence, int action, int target, int amount, int options) implements CustomPacketPayload {
+    public record Command(int menu, long session, int sequence, int action, int target, int amount, int options) implements CustomPacketPayload {
         static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "command"));
         static final StreamCodec<RegistryFriendlyByteBuf, Command> CODEC = StreamCodec.of(
               (buf, data) -> {
                   buf.writeVarInt(data.menu);
+                  buf.writeLong(data.session);
                   buf.writeVarInt(data.sequence);
                   buf.writeVarInt(data.action);
                   buf.writeVarInt(data.target);
                   buf.writeVarInt(data.amount);
                   buf.writeVarInt(data.options);
-              }, buf -> new Command(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
+              }, buf -> new Command(buf.readVarInt(), buf.readLong(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
         @Override public Type<Command> type() { return TYPE; }
     }
 

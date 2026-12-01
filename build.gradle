@@ -32,6 +32,11 @@ neoForge {
             server()
             programArgument '--nogui'
         }
+        gameTestServer {
+            type = 'gameTestServer'
+            gameDirectory = layout.buildDirectory.dir('game-test-run')
+            systemProperty 'neoforge.enabledGameTestNamespaces', 'mcpl'
+        }
     }
     mods {
         "${mod_id}" { sourceSet sourceSets.main }
@@ -70,15 +75,20 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('wrapper', Wrapper).configure {
-    gradleVersion = '8.8'
+    gradleVersion = '8.14.8'
     distributionType = Wrapper.DistributionType.BIN
 }
 
 tasks.named('jar') {
+    exclude '**/FusionGameTests.class', 'data/mcpl/structure/internal_test.nbt'
     manifest.attributes(
         'Implementation-Title': mod_name,
         'Implementation-Version': project.version
     )
+}
+
+tasks.named('sourcesJar') {
+    exclude '**/FusionGameTests.java', 'data/mcpl/structure/internal_test.nbt'
 }
 
 tasks.register('verifyRuntimeDependencies') {

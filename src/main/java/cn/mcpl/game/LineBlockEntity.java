@@ -19,8 +19,11 @@ import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,6 +48,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private int receivedThisTick;
     private boolean paused;
     private boolean redstoneControl;
+    private CompoundTag frozenState;
 
     public LineBlockEntity(BlockPos pos, BlockState state) { super(McplMod.LINE_ENTITY.get(), pos, state); }
 
@@ -52,7 +56,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         line.runTick(level);
     }
 
-    private void runTick(Level level) { runtime.tick(level); }
+    private void runTick(Level level) {
+        if (frozenState != null) return;
+        devices.finishMaintenance();
+        runtime.tick(level);
+    }
 
     boolean energyFits(long capacity, long added) {
         return added >= 0 && capacity >= battery.stored() && added <= capacity - battery.stored()
@@ -61,7 +69,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     boolean paused() { return paused; }
     boolean redstoneControl() { return redstoneControl; }
-    boolean canRun() { return !paused && level != null && (!redstoneControl || level.hasNeighborSignal(worldPosition)); }
+    boolean frozen() { return frozenState != null; }
+    boolean canRun() { return !paused && !frozen() && level != null && (!redstoneControl || level.hasNeighborSignal(worldPosition)); }
     void togglePause() { paused = !paused; setChanged(); }
     void toggleRedstone() { redstoneControl = !redstoneControl; setChanged(); }
     boolean contains(Player player) { return !isRemoved() && level == player.level()
@@ -70,7 +79,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     @Override public LineMenu createMenu(int id, Inventory inventory, Player player) { return new LineMenu(id, inventory, this); }
 
     private Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
-    private boolean available() { return level != null && !level.isClientSide && !isRemoved(); }
+    private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }
 
     public IEnergyStorage energyPort(Direction side) {
         if (side != facing().getOpposite()) return null;
@@ -171,6 +180,17 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         super.loadAdditional(tag, registries);
         if (!tag.contains("mcpl_state")) return;
         CompoundTag state = tag.getCompound("mcpl_state");
+        try {
+            restore(state, registries);
+            frozenState = null;
+        } catch (IllegalArgumentException | ArithmeticException error) {
+            frozenState = state.copy();
+            com.mojang.logging.LogUtils.getLogger().warn("Preserving invalid MCPL state at {}", worldPosition, error);
+        }
+    }
+
+    private void restore(CompoundTag state, HolderLookup.Provider registries) {
+        if (state.getInt("version") != 1) throw new IllegalArgumentException("Unsupported controller state version");
         water.restore(state.getLong("water"));
         fuel.restore(state.getLong("fuel"));
         oxygen.restore(state.getLong("oxygen"));
@@ -183,6 +203,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         battery.setCapacity(Math.max(devices.capacity(), stored));
         battery.add(stored, false);
         jouleRemainder = new BigDecimal(state.getString("energy_fraction").isEmpty() ? "0" : state.getString("energy_fraction"));
+        if (jouleRemainder.signum() < 0 || jouleRemainder.compareTo(BigDecimal.ONE) >= 0) throw new IllegalArgumentException("Invalid fractional energy");
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");
     }
@@ -190,6 +211,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        if (frozen()) {
+            tag.put("mcpl_state", frozenState.copy());
+            return;
+        }
         CompoundTag state = new CompoundTag();
         state.putInt("version", 1);
         state.putLong("water", water.amount());
@@ -203,5 +228,22 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.put("towers", towers.save());
         state.put("runtime", runtime.save());
         tag.put("mcpl_state", state);
+    }
+
+    ItemStack packed(HolderLookup.Provider registries) {
+        ItemStack stack = new ItemStack(McplMod.LINE_ITEM.get());
+        stack.set(DataComponents.MAX_STACK_SIZE, 1);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(saveCustomOnly(registries)));
+        return stack;
+    }
+
+    String pack(Player player) {
+        int slot = player.getInventory().getFreeSlot();
+        if (slot < 0 || level == null || !player.containerMenu.getCarried().isEmpty()) return "mcpl.error.return";
+        ItemStack snapshot = packed(level.registryAccess());
+        if (!level.removeBlock(worldPosition, false)) return "mcpl.error.selection";
+        player.getInventory().setItem(slot, snapshot);
+        player.closeContainer();
+        return "mcpl.ok.packed";
     }
 }

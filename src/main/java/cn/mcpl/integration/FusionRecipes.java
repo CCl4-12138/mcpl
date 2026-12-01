@@ -108,11 +108,13 @@ public final class FusionRecipes {
     }
 
     private static FluidStack fluid(FluidStackIngredient ingredient, Fluid type) {
-        return ingredient.getMatchingInstance(new FluidStack(type, 1));
+        long needed = ingredient.getNeededAmount(new FluidStack(type, 1));
+        return needed > 0 && needed <= Integer.MAX_VALUE ? new FluidStack(type, (int) needed) : FluidStack.EMPTY;
     }
 
     private static ChemicalStack chemical(ChemicalStackIngredient ingredient, Holder<Chemical> type) {
-        return ingredient.getMatchingInstance(new ChemicalStack(type, 1));
+        long needed = ingredient.getNeededAmount(new ChemicalStack(type, 1));
+        return needed > 0 ? new ChemicalStack(type, needed) : ChemicalStack.EMPTY;
     }
 
     private static ResourceLocation id(String namespace, String path) {

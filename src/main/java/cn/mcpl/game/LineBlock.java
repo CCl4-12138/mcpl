@@ -2,11 +2,15 @@ package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
 import com.mojang.serialization.MapCodec;
+import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
@@ -17,6 +21,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 
 public final class LineBlock extends BaseEntityBlock {
     public static final MapCodec<LineBlock> CODEC = simpleCodec(LineBlock::new);
@@ -41,6 +47,23 @@ public final class LineBlock extends BaseEntityBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         return level.isClientSide ? null : createTickerHelper(type, McplMod.LINE_ENTITY.get(), LineBlockEntity::tick);
+    }
+
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
+        BlockEntity entity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
+        return List.of(entity instanceof LineBlockEntity line ? line.packed(builder.getLevel().registryAccess())
+              : new ItemStack(McplMod.LINE_ITEM.get()));
+    }
+
+    @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        var data = stack.get(DataComponents.CUSTOM_DATA);
+        if (!level.isClientSide && data != null && level.getBlockEntity(pos) instanceof LineBlockEntity line) {
+            line.loadWithComponents(data.copyTag(), level.registryAccess());
+            line.setChanged();
+        }
     }
 
     @Override

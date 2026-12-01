@@ -52,7 +52,9 @@ final class FusionRuntime {
     private int outputCursor;
     private int workRemaining;
     double solarRate;
+    double solarPeak;
     int recipeFlags;
+    final LineTelemetry telemetry = new LineTelemetry();
 
     private record PoweredWork(long id, long unitCost, int maximum, IntConsumer apply) {}
 
@@ -64,6 +66,9 @@ final class FusionRuntime {
               Map.entry("oxygen", bufferOxygen), Map.entry("pump_water", pumpWater), Map.entry("pump_output", pumpOutput),
               Map.entry("tower_water", towerWater), Map.entry("brine", brine));
     }
+
+    Tank store(String key) { return stores.get(key); }
+    boolean budgetSpent() { return workRemaining <= 0; }
 
     void tick(Level level) {
         var catalog = recipes.resolve(level.getRecipeManager());
@@ -83,9 +88,13 @@ final class FusionRuntime {
         if (enabled) {
             transportRear();
             transportFront();
-            workRemaining = WORK_LIMIT;
+        }
+        telemetry.begin(host);
+        workRemaining = WORK_LIMIT;
+        if (enabled) {
             var requests = new ArrayList<PoweredWork>();
             for (var group : host.devices.groups()) {
+                if (host.devices.waitingForMaintenance(group)) continue;
                 var type = MekDevices.type(group.spec().type());
                 switch (type) {
                     case PUMP -> preparePump(group, requests);
@@ -112,6 +121,7 @@ final class FusionRuntime {
             tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
             if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
         }
+        telemetry.end(host, catalog);
     }
 
     private void transportRear() {
@@ -280,7 +290,10 @@ final class FusionRuntime {
         long previousCursor = power.cursor();
         long previousWaiting = power.waiting();
         int[] grants = power.allocate(demand, host.battery.stored(), host.battery.capacity());
-        for (int i = 0; i < requests.size(); i++) {
+        int start = 0;
+        while (start < requests.size() && requests.get(start).id() < previousCursor) start++;
+        for (int offset = 0; offset < requests.size(); offset++) {
+            int i = (start + offset) % requests.size();
             if (grants[i] > 0) requests.get(i).apply().accept(grants[i]);
         }
         if (power.cursor() != previousCursor || power.waiting() != previousWaiting) host.setChanged();
@@ -288,14 +301,15 @@ final class FusionRuntime {
 
     private double solarRate(Level level) {
         var pos = host.getBlockPos();
-        if (!WorldUtils.canSeeSun(level, pos.above())) return 0;
         Biome biome = level.getBiomeManager().getBiome(pos).value();
         boolean precipitation = biome.getPrecipitationAt(pos) != Biome.Precipitation.NONE;
         // The public Mek heat API applies the position adjustment and clamps extreme modded biomes.
         float temperatureOffset = (float) ((HeatAPI.AMBIENT_TEMP - HeatAPI.getAmbientTemp(level, pos)) / 25);
         float climate = 1.0F + 0.3F * temperatureOffset
               + (precipitation ? -0.3F * biome.getModifiedClimateSettings().downfall() : 0);
-        float rate = MekanismConfig.general.maxSolarNeutronActivatorRate.get() * climate * WorldUtils.getSunBrightness(level, 1.0F);
+        solarPeak = Math.max(0, MekanismConfig.general.maxSolarNeutronActivatorRate.get() * climate);
+        if (!WorldUtils.canSeeSun(level, pos.above())) return 0;
+        float rate = (float) solarPeak * WorldUtils.getSunBrightness(level, 1.0F);
         return Math.max(0, precipitation && (level.isRaining() || level.isThundering()) ? rate * 0.2F : rate);
     }
 

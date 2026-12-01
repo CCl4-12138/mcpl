@@ -26,6 +26,10 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int HEATER = 7;
     public static final int DETACH = 8;
     public static final int POWER = 9;
+    public static final int DRAIN = 10;
+    public static final int CANCEL_BATCH = 11;
+    public static final int CANCEL_MAINTENANCE = 12;
+    public static final int PACK = 13;
     @Nullable final LineBlockEntity line;
     private CompoundTag view = new CompoundTag();
     private String result = "";
@@ -33,6 +37,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private int nextSequence;
     private int updateDelay;
     private final Player owner;
+    private final long session;
 
     public LineMenu(int id, Inventory inventory) { this(id, inventory, null); }
 
@@ -40,11 +45,15 @@ public final class LineMenu extends AbstractContainerMenu {
         super(McplMod.LINE_MENU.get(), id);
         this.line = line;
         owner = inventory.player;
+        session = line == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
         ItemStackHandler items = line == null ? new ItemStackHandler(DeviceBay.SLOTS) : line.devices.items;
         for (int i = 0; i < DeviceBay.SLOTS; i++) {
             int index = i;
             addSlot(new SlotItemHandler(items, i, 9 + i % 9 * 18, 64 + i / 9 * 18 + (i >= DeviceBay.INPUTS ? 14 : 0)) {
-                @Override public boolean mayPlace(ItemStack stack) { return index < DeviceBay.INPUTS && super.mayPlace(stack); }
+                @Override public boolean mayPlace(ItemStack stack) {
+                    return (line == null || !line.frozen()) && index < DeviceBay.INPUTS && super.mayPlace(stack);
+                }
+                @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
             });
         }
         for (int row = 0; row < 3; row++) {
@@ -58,14 +67,14 @@ public final class LineMenu extends AbstractContainerMenu {
     public CompoundTag view() { return view; }
     void acceptView(CompoundTag state) { if (state != null) view = state; }
     public LinePackets.Command request(int action, int target, int amount, int options) {
-        return new LinePackets.Command(containerId, ++nextSequence, action, target, amount, options);
+        return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
     }
 
     @Override public boolean stillValid(Player player) { return line == null || line.contains(player); }
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
-        if (index < 0 || index >= slots.size()) return ItemStack.EMPTY;
+        if (index < 0 || index >= slots.size() || line != null && line.frozen()) return ItemStack.EMPTY;
         Slot slot = slots.get(index);
         if (!slot.hasItem()) return ItemStack.EMPTY;
         ItemStack stack = slot.getItem();
@@ -81,7 +90,8 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     void command(Player player, LinePackets.Command packet) {
-        if (line == null || !stillValid(player) || packet.sequence() <= lastSequence) return;
+        if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
+        if (line.frozen() && packet.action() != PACK) return;
         lastSequence = packet.sequence();
         int target = packet.target();
         int count = packet.amount();
@@ -104,6 +114,10 @@ public final class LineMenu extends AbstractContainerMenu {
             case HEATER -> line.towers.attach(target, settings);
             case DETACH -> line.towers.detach(target);
             case POWER -> line.towers.power(target, settings);
+            case DRAIN -> LineRecovery.drain(line, count, target, settings);
+            case CANCEL_BATCH -> LineRecovery.cancelBatch(line, target, settings != 0);
+            case CANCEL_MAINTENANCE -> line.devices.cancelMaintenance();
+            case PACK -> line.pack(player);
             default -> "mcpl.error.selection";
         };
         updateDelay = 0;
@@ -116,6 +130,8 @@ public final class LineMenu extends AbstractContainerMenu {
         if (!(owner instanceof ServerPlayer player)) return;
         updateDelay = 5;
         CompoundTag data = new CompoundTag();
+        data.putLong("session", session);
+        data.putBoolean("frozen", line.frozen());
         data.putLong("water", line.water.amount());
         data.putLong("energy", line.battery.stored());
         data.putLong("capacity", line.battery.capacity());
@@ -125,12 +141,22 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putBoolean("redstone", line.redstoneControl());
         data.putBoolean("enabled", line.canRun());
         data.putString("result", result);
+        data.putString("maintenance", line.devices.maintenanceStatus());
+        data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
         ListTag groups = new ListTag();
         for (var group : line.devices.groups()) {
             CompoundTag entry = DeviceBay.writeSpec(group.spec());
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entry.putInt("idle", group.idle());
+            if (group.batch != null) {
+                entry.putInt("participants", group.batch.participants());
+                entry.putInt("remaining", group.batch.remaining());
+                var progress = group.batch.state().buckets().keySet();
+                entry.putInt("progress_min", progress.stream().mapToInt(Integer::intValue).min().orElse(0));
+                entry.putInt("progress_max", progress.stream().mapToInt(Integer::intValue).max().orElse(0));
+                entry.putInt("period", group.batch.period());
+            }
             groups.add(entry);
         }
         data.put("groups", groups);
@@ -153,6 +179,12 @@ public final class LineMenu extends AbstractContainerMenu {
             towers.add(entry);
         }
         data.put("towers", towers);
+        if (!line.frozen()) {
+            data.put("stages", line.runtime.telemetry.view());
+            CompoundTag tanks = new CompoundTag();
+            for (String key : LineRecovery.STORES) tanks.putLong(key, LineRecovery.store(line, key).amount());
+            data.put("tanks", tanks);
+        }
         if (!data.equals(view)) {
             view = data;
             PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));

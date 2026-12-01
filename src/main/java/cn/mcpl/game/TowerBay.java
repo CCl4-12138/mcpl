@@ -90,6 +90,7 @@ final class TowerBay {
     }
 
     String dismantle(int id) {
+        if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
         if (tower.batch != null || tower.input.amount() != 0 || tower.output.amount() != 0) return "mcpl.error.tower_full";
@@ -130,6 +131,7 @@ final class TowerBay {
     }
 
     String detach(int id) {
+        if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
         Tower tower = towers.get(id);
         if (tower == null || tower.heater == null) return "mcpl.error.selection";
         ItemPlan plan = new ItemPlan(host.devices.items);

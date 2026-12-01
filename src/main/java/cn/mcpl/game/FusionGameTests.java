@@ -1,0 +1,115 @@
+package cn.mcpl.game;
+
+import cn.mcpl.McplMod;
+import cn.mcpl.integration.MekDevices.Type;
+import mekanism.api.Action;
+import mekanism.common.registries.MekanismBlocks;
+import mekanism.common.registries.MekanismItems;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(McplMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class FusionGameTests {
+    private FusionGameTests() {}
+
+    @GameTest(template = "internal_test", timeoutTicks = 360)
+    public static void waterToFusionAndRestore(GameTestHelper helper) {
+        BlockPos origin = new BlockPos(1, 1, 1);
+        var block = McplMod.LINE.get();
+        helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var world = helper.getLevel();
+        BlockPos position = helper.absolutePos(origin);
+        world.setDayTime(6000);
+        world.setWeatherParameters(6000, 0, false, false);
+
+        for (Type type : new Type[]{Type.PUMP, Type.SEPARATOR, Type.ROTARY, Type.ACTIVATOR, Type.INFUSER}) {
+            line.devices.items.setStackInSlot(0, new ItemStack(type.item()));
+            helper.assertTrue(line.devices.install(0, 1, 0).equals("mcpl.ok.installed"), "Failed to install " + type);
+        }
+        var pump = line.devices.groups().iterator().next();
+        line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.FILTER_UPGRADE.get()));
+        helper.assertTrue(line.devices.maintain(pump.id(), 1, Type.PUMP.spec(0, 0, true, false)).equals("mcpl.ok.maintained"),
+              "Pump filter was not installed");
+        var filteredPump = line.devices.groups().stream().filter(group -> group.spec().filter()).findFirst().orElseThrow();
+        line.devices.items.setStackInSlot(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
+        line.devices.items.setStackInSlot(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 35));
+        line.devices.items.setStackInSlot(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 3));
+        line.devices.items.setStackInSlot(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 6));
+        helper.assertTrue(line.towers.assemble(0, 3, 2).equals("mcpl.ok.assembled"), "Failed to build brine towers");
+        helper.assertTrue(line.towers.assemble(1, 3, 1).equals("mcpl.ok.assembled"), "Failed to build lithium tower");
+
+        for (var tower : line.towers.towers.values()) {
+            line.devices.items.setStackInSlot(0, new ItemStack(Type.HEATER.item()));
+            helper.assertTrue(line.towers.attach(tower.id, 0).equals("mcpl.ok.heater"), "Failed to attach heater");
+            helper.assertTrue(line.towers.power(tower.id, 5_000).equals("mcpl.ok.power"), "Failed to set power");
+        }
+        var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
+        var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
+        var waterPort = world.getCapability(fluid, position, Direction.WEST);
+        var energyPort = world.getCapability(energy, position, Direction.SOUTH);
+        helper.assertTrue(waterPort != null && energyPort != null && world.getCapability(fluid, position, Direction.NORTH) == null
+              && world.getCapability(energy, position, Direction.WEST) == null,
+              "Input capabilities leaked onto the wrong sides");
+
+        var queued = new java.util.concurrent.atomic.AtomicBoolean();
+        helper.onEachTick(() -> {
+            energyPort.receiveEnergy(60_000, false);
+            waterPort.fill(new FluidStack(Fluids.WATER, 10_000), FluidAction.EXECUTE);
+            if (!queued.get() && filteredPump.batch != null) {
+                line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.SPEED_UPGRADE.get()));
+                helper.assertTrue(line.devices.maintain(filteredPump.id(), 1, Type.PUMP.spec(1, 0, true, false)).equals("mcpl.ok.queued"),
+                      "Upgrade request must wait for a running batch");
+                helper.assertTrue(line.devices.items.getStackInSlot(1).isEmpty(), "Upgrade payment was not reserved");
+                queued.set(true);
+            }
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(line.fuel.amount() > 0 && line.oxygen.amount() > 0,
+                  "Waiting for water-only fuel. Recipe flags=" + line.runtime.recipeFlags + ", solar=" + line.runtime.solarRate
+                        + ", heavy water=" + line.runtime.heavyWater.amount() + ", brine=" + line.runtime.brine.amount()
+                        + ", lithium=" + line.runtime.liquidLithium.amount());
+            helper.assertTrue(queued.get() && !line.devices.hasMaintenance() && line.devices.groups().stream()
+                  .anyMatch(group -> group.spec().equals(Type.PUMP.spec(1, 0, true, false))),
+                  "Queued upgrade did not apply on the batch boundary");
+            verifyRestore(helper, line);
+        });
+    }
+
+    private static void verifyRestore(GameTestHelper helper, LineBlockEntity line) {
+        var level = helper.getLevel();
+        var front = level.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.block(), line.getBlockPos(), Direction.NORTH);
+        helper.assertTrue(front != null, "D-T output capability is missing");
+        long amount = line.fuel.amount();
+        helper.assertTrue(front.extractChemical(0, 1, Action.SIMULATE).getAmount() == 1 && line.fuel.amount() == amount,
+              "Simulated output mutated stored fuel");
+        var drops = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line);
+        helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.LINE_ITEM.get()), "Controller must drop exactly one packed item");
+        ItemStack packed = drops.getFirst();
+        BlockPos destination = new BlockPos(3, 1, 1);
+        helper.setBlock(destination, Blocks.AIR);
+        helper.setBlock(destination, McplMod.LINE.get());
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        helper.assertTrue(packed.has(DataComponents.CUSTOM_DATA), "Controller dropped without its saved state");
+        McplMod.LINE.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(!restored.frozen(), "Packed controller did not restore");
+        helper.assertTrue(restored.fuel.amount() == amount && restored.oxygen.amount() == line.oxygen.amount()
+              && restored.battery.stored() == line.battery.stored() && restored.devices.groups().size() == 5
+              && restored.towers.towers.size() == 3, "Packed controller lost stored state");
+        helper.assertTrue(restored.towers.towers.firstEntry().getValue().heat == line.towers.towers.firstEntry().getValue().heat,
+              "Restored tower reinitialized stored heat");
+    }
+}

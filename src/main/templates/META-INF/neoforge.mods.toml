@@ -8,7 +8,7 @@ version="${mod_version}"
 displayName="${mod_name}"
 description='''
 通用机械：紧凑产线
-Compact production lines for Mekanism. Initial development scaffold.
+Compact fusion fuel production lines for Mekanism.
 '''
 
 [[dependencies.${mod_id}]]
