@@ -1,0 +1,94 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version "${moddev_version}"
+    id 'idea'
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = "${mod_id}-neoforge-${minecraft_version}"
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+repositories {
+    maven {
+        url = 'https://maven.neoforged.net/releases'
+        content { excludeGroup 'mekanism' }
+    }
+    maven {
+        url = 'https://modmaven.dev'
+        content { includeGroup 'mekanism' }
+    }
+}
+
+neoForge {
+    version = project.neo_version
+    runs {
+        client { client() }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+    }
+    mods {
+        "${mod_id}" { sourceSet sourceSets.main }
+    }
+}
+
+dependencies {
+    implementation "mekanism:Mekanism:${mekanism_version}"
+    implementation "mekanism:Mekanism:${mekanism_version}:generators"
+}
+
+// Follow the MDK's generated metadata layout so Gradle and IDE builds agree.
+def generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    def properties = [
+        minecraft_version_range: minecraft_version_range,
+        neo_version: neo_version,
+        loader_version_range: loader_version_range,
+        mekanism_version_range: mekanism_version_range,
+        mod_id: mod_id,
+        mod_name: mod_name,
+        mod_license: mod_license,
+        mod_version: mod_version
+    ]
+    inputs.properties properties
+    filteringCharset = 'UTF-8'
+    expand properties
+    from 'src/main/templates'
+    into layout.buildDirectory.dir('generated/sources/modMetadata')
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+tasks.named('wrapper', Wrapper).configure {
+    gradleVersion = '8.8'
+    distributionType = Wrapper.DistributionType.BIN
+}
+
+tasks.named('jar') {
+    manifest.attributes(
+        'Implementation-Title': mod_name,
+        'Implementation-Version': project.version
+    )
+}
+
+tasks.register('verifyRuntimeDependencies') {
+    group = 'verification'
+    description = 'Resolve mod dependencies without launching the game or downloading its assets.'
+    doLast {
+        configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+            .findAll { it.moduleVersion.id.group == 'mekanism' }
+            .each { logger.lifecycle("Runtime dependency: ${it.file.name}") }
+    }
+}
+
+idea.module.downloadSources = true
