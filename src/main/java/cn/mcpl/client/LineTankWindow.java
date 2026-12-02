@@ -92,7 +92,7 @@ final class LineTankWindow extends GuiWindow {
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderForeground(graphics, mouseX, mouseY);
         String title = node != null && node.machine() == GraphDefinition.Machine.EVAPORATING
-              ? towerId == 0 ? "mcpl.tower.node_buffers" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";
+              ? towerId == 0 ? "mcpl.tower.node_tanks" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";
         line(graphics, Component.translatable(title), 9);
         line(graphics, label(), 29);
         line(graphics, Component.literal(amount() + " mB"), 46);

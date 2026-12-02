@@ -149,7 +149,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
-            String tankLabel = selectedGraphTower == null ? "mcpl.buffer.title" : "mcpl.tower.node_buffers";
+            String tankLabel = selectedGraphTower == null ? "mcpl.buffer.title" : "mcpl.tower.node_tanks";
             addNativeControl(tankLabel, tankLabel, 103, 21, 61, () -> {
                 if (selectedGraphTower != null) openGraphTanks(selectedGraphTower, 0);
                 else openTanks(0, selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid"));

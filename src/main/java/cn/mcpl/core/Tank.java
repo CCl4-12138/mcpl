@@ -5,6 +5,10 @@ public class Tank {
     private long amount;
     private long reserved;
 
+    protected Tank() {
+        capacity = 0;
+    }
+
     public Tank(long capacity) {
         if (capacity <= 0) throw new IllegalArgumentException("Tank capacity");
         this.capacity = capacity;

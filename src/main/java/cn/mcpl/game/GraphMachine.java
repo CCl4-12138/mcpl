@@ -156,10 +156,8 @@ final class GraphMachine {
     private void collectTowers(Node node, Map<String, Tank> tanks, GraphRecipes.Operation operation, LinePower power) {
         var general = MekanismConfig.general;
         var inlet = tanks.get(GraphDefinition.IN);
-        var outlet = tanks.get(GraphDefinition.OUT);
         if (host.canRun() && operation != null && towerFeed.distribute(inlet,
               towers.towers.values().stream().map(tower -> tower.input).toList(), GraphRuntime.MOVE_LIMIT) > 0) host.setChanged();
-        long remaining = GraphRuntime.MOVE_LIMIT;
         for (var tower : towers.towers.values()) {
             tower.supplied = 0;
             tower.produced = 0;
@@ -168,9 +166,6 @@ final class GraphMachine {
             long before = tower.output.amount();
             runTower(tower, operation, power);
             tower.produced = tower.output.amount() - before;
-            long moved = Work.move(tower.output, outlet, remaining);
-            remaining -= moved;
-            if (moved != 0) host.setChanged();
             if (tower.heater != null && tower.power > 0) {
                 power.request(node.id(), tower.id, 1, (int) tower.power, grant -> {
                     if (host.battery.spend(grant)) tower.supplied = grant;

@@ -137,8 +137,8 @@ final class LineTowerPanel {
                 var name = new FluidStack(fluid(isInput), 1).getHoverName();
                 var amount = Component.translatable("mcpl.gauge.amount", tankView().getLong(key), capacity(isInput));
                 if (graphNode == null) return List.of(name, amount);
-                return List.of(Component.translatable(isInput ? "mcpl.graph.buffer_input" : "mcpl.graph.buffer_output", name), amount,
-                      GraphPanel.bufferFlow(menu, graphNode, graphNode.port(key)));
+                return List.of(Component.translatable(isInput ? "mcpl.graph.buffer_input" : "mcpl.tower.total_output", name),
+                      amount, GraphPanel.bufferFlow(menu, graphNode, graphNode.port(key)));
             }
             @Override public void onClick(double x, double y, int button) {
                 if (graphNode != null) screen.openGraphTanks(graphNode, 0, key);

@@ -529,7 +529,7 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void graphTowerOutputStaysInNodeBufferUntilDownstreamCanReceive(GameTestHelper helper) {
+    public static void graphTowerOutputStaysInTowerUntilDownstreamCanReceive(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -543,6 +543,8 @@ public final class FusionGameTests {
         var graph = line.graph;
         var upper = graph.nodes.get(2);
         var lower = graph.nodes.get(3);
+        helper.assertTrue(upper.output().capacity() == 0 && upper.output().insert(1, false) == 0,
+              "The tower node must not have a separate product buffer");
         var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
         inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
         inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 2));
@@ -556,8 +558,9 @@ public final class FusionGameTests {
         graph.tick(line, level);
         graph.tick(line, level);
         long held = upper.output().amount();
-        helper.assertTrue(held > 0 && hot.output.amount() == 0 && lower.input().amount() == 0 && graph.moved(1) == 0,
-              "Brine must accumulate in the producing node while the next tower is missing");
+        helper.assertTrue(held > 0 && hot.output.amount() == held && upper.output().capacity() == hot.output.capacity()
+              && lower.input().amount() == 0 && graph.moved(1) == 0,
+              "Brine must stay in the producing tower while the next tower is missing");
 
         helper.assertTrue(lower.towers().assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble downstream tower");
         var cold = lower.towers().towers.firstEntry().getValue();
@@ -569,8 +572,70 @@ public final class FusionGameTests {
         lower.input().insert(lower.input().capacity(), false);
         held = upper.output().amount();
         graph.tick(line, level);
-        helper.assertTrue(graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == 0,
-              "A full downstream buffer must stop transfer while upstream production fills its own buffer");
+        helper.assertTrue(graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == upper.output().amount(),
+              "A full downstream buffer must stop transfer while upstream production fills the tower tank");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphTowerFanoutSharesOneOutputBudget(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
+        var nodes = List.of(graphMachine(1, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40),
+              external(2, false, brine, "left", 160, 40), external(3, false, brine, "right", 160, 80));
+        line.replaceGraph(new GraphDefinition("Split tower output", nodes, List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(1, 3))));
+        var graph = line.graph;
+        var source = graph.nodes.get(1);
+        for (int id = 1; id <= 2; id++) {
+            var tower = new TowerBay.Tower(id, 3, 0, 1_000, 10_000, 50_000);
+            tower.heat = tower.heatCapacity * 295;
+            tower.output.insert(50_000, false);
+            source.towers().towers.put(id, tower);
+        }
+        helper.assertTrue(source.output().extract(10_000, true) == 10_000 && source.output().amount() == 100_000,
+              "Simulating aggregate extraction must not touch either tower");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 32_000 && graph.moved(1) == 32_000 && source.output().amount() == 36_000
+              && source.towers().towers.values().stream().allMatch(tower -> tower.output.amount() == 18_000),
+              "Both links must share one output cap and draw directly from the two towers");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(source.output().amount() == 0 && graph.nodes.get(2).input().amount() == 50_000
+              && graph.nodes.get(3).input().amount() == 50_000, "The rest of the output did not reach both destinations");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphTowerOutputPersistsInPhysicalTanks(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
+        var node = graphMachine(1, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40);
+        line.replaceGraph(new GraphDefinition("Tower output", List.of(node), List.of()));
+        var tower = new TowerBay.Tower(1, 3, 0, 1_000, 10_000, 10_000);
+        tower.heat = tower.heatCapacity * 295;
+        tower.output.insert(2_000, false);
+        line.graph.nodes.get(1).towers().towers.put(1, tower);
+        var registries = helper.getLevel().registryAccess();
+        var snapshot = line.saveCustomOnly(registries).getCompound("mcpl_state");
+        var inventory = snapshot.getCompound("graph").getCompound("nodes").getCompound("1").getCompound("inventory");
+        helper.assertTrue(!inventory.contains("output"), "New production must be saved only in the tower instead of being duplicated");
+        restored.restore(snapshot, registries);
+        var found = restored.graph.nodes.get(1);
+        var output = found.output();
+        helper.assertTrue(found.towers().towers.firstEntry().getValue().output.amount() == 2_000
+              && output.amount() == 2_000 && output.capacity() == 10_000,
+              "The node outlet must reflect the restored physical tank");
+        restored.togglePause();
+        helper.assertTrue(LineRecovery.graphDump(restored, 17, 0, 2_000).equals("mcpl.ok.dumped") && output.amount() == 0,
+              "Aggregate recovery must act on the physical tank");
         helper.succeed();
     }
 

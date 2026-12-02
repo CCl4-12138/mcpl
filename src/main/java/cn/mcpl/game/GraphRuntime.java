@@ -59,13 +59,15 @@ final class GraphRuntime {
             boolean enrichment = node.kind() == Kind.MACHINE && node.machine() == GraphDefinition.Machine.ENRICHING;
             var machine = enrichment ? new EnrichmentRuntime(host, new DeviceBay(host, Type.ENRICHER),
                   node.id(), ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
+            var processor = node.kind() == Kind.MACHINE && !enrichment ? new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
-                Tank tank = machine == null ? port.material().newTank(GraphDefinition.bufferCapacity(port.material()))
-                      : port.input() ? machine.input : machine.output;
+                Tank tank;
+                if (machine != null) tank = port.input() ? machine.input : machine.output;
+                else if (processor != null && processor.towers != null && !port.input()) tank = new TowerOutputs(processor.towers);
+                else tank = port.material().newTank(GraphDefinition.bufferCapacity(port.material()));
                 tanks.put(port.id(), tank);
             }
-            var processor = node.kind() == Kind.MACHINE && !enrichment ? new GraphMachine(host, node) : null;
             nodes.put(node.id(), new NodeState(node, tanks, machine, processor));
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
@@ -179,7 +181,9 @@ final class GraphRuntime {
                 entry.put("devices", node.machine().devices.save(registries));
             } else if (node.processor() != null) {
                 var inventory = new CompoundTag();
-                node.tanks().forEach((key, tank) -> inventory.putLong(key, tank.amount()));
+                node.tanks().forEach((key, tank) -> {
+                    if (!(tank instanceof TowerOutputs)) inventory.putLong(key, tank.amount());
+                });
                 entry.put("inventory", inventory);
                 entry.put("processor", node.processor().save(registries, node.tanks()));
             } else if (node.input() != null) entry.putLong("amount", node.input().amount());
@@ -217,7 +221,9 @@ final class GraphRuntime {
                 node.machine().load(entry.getCompound("machine"));
             } else if (node.processor() != null) {
                 var inventory = entry.getCompound("inventory");
-                node.tanks().forEach((key, tank) -> tank.restore(inventory.getLong(key)));
+                node.tanks().forEach((key, tank) -> {
+                    if (!(tank instanceof TowerOutputs)) tank.restore(inventory.getLong(key));
+                });
                 node.processor().load(registries, node.tanks(), entry.getCompound("processor"));
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
