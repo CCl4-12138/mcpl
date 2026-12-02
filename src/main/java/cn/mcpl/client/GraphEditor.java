@@ -39,6 +39,9 @@ final class GraphEditor {
     private String name;
     private String energyFace;
     private GuiTextField nameField;
+    private MekanismButton configureButton;
+    private MekanismButton portButton;
+    private MekanismButton removeButton;
     private int selected;
     private String portKey;
     private GraphPanel.PortPin source;
@@ -69,6 +72,7 @@ final class GraphEditor {
         portKey = null;
         source = null;
         submitted = false;
+        refreshNodeButtons();
     }
 
     void addWidgets(Consumer<GuiElement> add, Runnable back) {
@@ -83,15 +87,15 @@ final class GraphEditor {
         add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> addNode(Kind.OUTPUT, Machine.ENRICHING)));
         add.accept(button(238, 8, 33, "mcpl.graph.apply", this::apply));
         add.accept(button(274, 8, 37, "mcpl.graph.back", back));
-        add.accept(button(7, 218, 48, "mcpl.graph.configure", this::configure));
-        add.accept(button(58, 218, 37, "mcpl.graph.remove", this::remove));
-        add.accept(button(98, 218, 37, "mcpl.graph.face", this::chooseFace));
-        add.accept(button(138, 218, 40, "mcpl.graph.discard", this::toggleDiscard));
-        add.accept(button(181, 218, 46, "mcpl.graph.energy_face", this::cycleEnergy));
-        add.accept(button(230, 218, 39, "mcpl.blueprint.copy", this::copy));
-        add.accept(button(272, 218, 39, "mcpl.blueprint.paste", this::paste));
-        add.accept(button(7, 235, 48, "mcpl.blueprint.iron", () -> builtin("enrichment")));
-        add.accept(button(58, 235, 48, "mcpl.blueprint.fusion", () -> builtin("fusion_fuel")));
+        configureButton = button(7, 218, 54, "mcpl.graph.action_material", this::configure);
+        removeButton = button(64, 218, 66, "mcpl.graph.remove", this::remove);
+        portButton = button(133, 218, 62, "mcpl.graph.face", this::editSelectedPort);
+        add.accept(configureButton);
+        add.accept(removeButton);
+        add.accept(portButton);
+        add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::cycleEnergy));
+        add.accept(button(255, 218, 56, "mcpl.blueprint.menu", this::openBlueprints));
+        refreshNodeButtons();
     }
 
     private MekanismButton button(int x, int y, int width, String title, Runnable action) {
@@ -134,6 +138,24 @@ final class GraphEditor {
         selected = node == null ? 0 : node.id();
         portKey = port;
         status = Component.empty();
+        refreshNodeButtons();
+    }
+
+    private void refreshNodeButtons() {
+        if (configureButton == null) return;
+        var node = selectedNode();
+        configureButton.visible = configureButton.active = node != null;
+        removeButton.visible = removeButton.active = node != null;
+        boolean hasFace = node != null && node.external() && !node.ports().isEmpty();
+        var byproduct = selectedByproduct(node);
+        portButton.visible = portButton.active = hasFace || byproduct != null;
+        if (node != null) {
+            configureButton.setMessage(Component.translatable(node.external() ? "mcpl.graph.action_material" : "mcpl.graph.action_recipe"));
+        }
+        if (hasFace) portButton.setMessage(Component.translatable("mcpl.graph.face"));
+        else if (byproduct != null) {
+            portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep" : "mcpl.graph.discard"));
+        }
     }
 
     Node selectedNode() { return find(selected); }
@@ -239,7 +261,7 @@ final class GraphEditor {
 
     private void configure() {
         var node = find(selected);
-        if (node == null) { message("mcpl.graph.select_node"); return; }
+        if (node == null) return;
         if (node.external()) {
             var choices = materialChoices();
             showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> bindMaterial(node.id(), material));
@@ -327,9 +349,18 @@ final class GraphEditor {
         return Component.literal(in + " → " + out);
     }
 
-    private void chooseFace() {
-        var node = find(selected);
-        if (node == null || !node.external() || node.ports().isEmpty()) { message("mcpl.graph.choose_external"); return; }
+    private void editSelectedPort() {
+        var node = selectedNode();
+        if (node == null) return;
+        if (node.external() && !node.ports().isEmpty()) {
+            chooseFace(node);
+        } else {
+            var byproduct = selectedByproduct(node);
+            if (byproduct != null) toggleDiscard(node, byproduct);
+        }
+    }
+
+    private void chooseFace(Node node) {
         screen.addWindow(new LineSideWindow(screen, node, energyFace,
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
@@ -368,16 +399,19 @@ final class GraphEditor {
         }
     }
 
-    private void toggleDiscard() {
-        var node = find(selected);
-        if (node == null || node.machine() != Machine.SEPARATING || !GraphRecipes.SECONDARY.equals(portKey)) {
-            message("mcpl.graph.choose_byproduct");
-            return;
-        }
-        var byproduct = node.port(portKey);
+    private Port selectedByproduct(Node node) {
+        return node != null && isByproduct(node, portKey) ? node.port(portKey) : null;
+    }
+
+    private static boolean isByproduct(Node node, String port) {
+        return !node.external() && node.machine() == Machine.SEPARATING && GraphRecipes.SECONDARY.equals(port);
+    }
+
+    private void toggleDiscard(Node node, Port byproduct) {
         try {
             var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), !port.discard()) : port).toList();
             replace(new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine()));
+            refreshNodeButtons();
             message(byproduct.discard() ? "mcpl.graph.retain_byproduct" : "mcpl.graph.discard_byproduct");
         } catch (IllegalArgumentException error) {
             message("mcpl.error.protected_material");
@@ -404,6 +438,12 @@ final class GraphEditor {
             message("mcpl.blueprint.copied");
         } catch (IllegalArgumentException error) {
             message("mcpl.graph.invalid_draft");
+        }
+    }
+
+    private void openBlueprints() {
+        if (screen.getWindows().isEmpty()) {
+            screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::paste, this::builtin));
         }
     }
 
@@ -458,15 +498,21 @@ final class GraphEditor {
                   ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
                   : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine());
         }
-        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), 198), 111, 238, 0xff333333, false);
+        if (note.getString().isEmpty()) note = Component.translatable("mcpl.graph.energy_at", LineDashboard.faceLabel(energyFace));
+        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), screen.getXSize() - 16), 8, 238, 0xff333333, false);
     }
 
     void tooltip(GuiGraphics graphics, int x, int y) {
         var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
         if (pin == null) return;
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
-        graphics.renderTooltip(screen.font(), Component.translatable(key).append(" · ").append(pin.port().material().name())
-              .append(pin.port().discard() ? " ×" : ""), x, y);
+        var label = Component.translatable(key).append(" · ").append(pin.port().material().name())
+              .append(pin.port().discard() ? " ×" : "");
+        if (isByproduct(pin.node(), pin.port().id())) {
+            graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.graph.byproduct_hint")), x, y);
+        } else {
+            graphics.renderTooltip(screen.font(), label, x, y);
+        }
     }
 
     static Component machineTitle(Machine type) {
