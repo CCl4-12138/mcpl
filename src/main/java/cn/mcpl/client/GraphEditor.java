@@ -102,7 +102,7 @@ final class GraphEditor {
     private void chooseMachine() {
         var choices = java.util.Arrays.stream(Machine.values()).map(type ->
               new GraphPickerWindow.Option<>(type, machineTitle(type), type.name())).toList();
-        showPicker("mcpl.graph.machine_type", choices, type -> addNode(Kind.MACHINE, type));
+        showPicker("mcpl.graph.machine_type", "mcpl.graph.search_machine", choices, type -> addNode(Kind.MACHINE, type));
     }
 
     private void addNode(Kind kind, Machine type) {
@@ -239,7 +239,7 @@ final class GraphEditor {
         if (node == null) { message("mcpl.graph.select_node"); return; }
         if (node.external()) {
             var choices = materialChoices();
-            showPicker("mcpl.graph.material", choices, material -> bindMaterial(node.id(), material));
+            showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> bindMaterial(node.id(), material));
             return;
         }
         var level = Minecraft.getInstance().level;
@@ -250,11 +250,11 @@ final class GraphEditor {
         if (GraphRecipeBrowser.open(screen, node)) return;
         var choices = GraphRecipes.choices(level, node.machine()).stream().map(recipe ->
               new GraphPickerWindow.Option<>(recipe, recipeLabel(recipe), recipe.id())).toList();
-        showPicker("mcpl.graph.configure", choices, recipe -> bindRecipe(node.id(), recipe));
+        showPicker("mcpl.graph.configure", "mcpl.graph.search_recipe", choices, recipe -> bindRecipe(node.id(), recipe));
     }
 
-    private <T> void showPicker(String title, List<GraphPickerWindow.Option<T>> choices, Consumer<T> accept) {
-        if (screen.getWindows().isEmpty()) screen.addWindow(new GraphPickerWindow<>(screen, title, choices, accept));
+    private <T> void showPicker(String title, String searchHint, List<GraphPickerWindow.Option<T>> choices, Consumer<T> accept) {
+        if (screen.getWindows().isEmpty()) screen.addWindow(new GraphPickerWindow<>(screen, title, searchHint, choices, accept));
     }
 
     private static List<GraphPickerWindow.Option<GraphMaterial>> materialChoices() {

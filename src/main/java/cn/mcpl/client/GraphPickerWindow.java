@@ -29,7 +29,7 @@ final class GraphPickerWindow<T> extends GuiWindow {
     private final MekanismButton next;
     private int page;
 
-    GraphPickerWindow(LineScreen screen, String title, List<Option<T>> options, Consumer<T> accept) {
+    GraphPickerWindow(LineScreen screen, String title, String searchHint, List<Option<T>> options, Consumer<T> accept) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 35, WIDTH, 192, WindowType.UNSPECIFIED);
         this.screen = screen;
         this.title = title;
@@ -37,7 +37,7 @@ final class GraphPickerWindow<T> extends GuiWindow {
         filtered = choices;
         var filter = new GuiTextField(screen, relativeX + 9, relativeY + 22, WIDTH - 18, 15);
         filter.setMaxLength(96);
-        filter.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.filter")));
+        filter.setTooltip(Tooltip.create(Component.translatable(searchHint)));
         addChild(filter);
         for (int row = 0; row < ROWS; row++) {
             int index = row;
