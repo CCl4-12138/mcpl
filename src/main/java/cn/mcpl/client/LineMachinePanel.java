@@ -146,7 +146,8 @@ final class LineMachinePanel {
             String capacity = key + "_capacity";
             if (port.material().medium() == Medium.FLUID) {
                 var tank = VariableCapacityFluidTank.input(() -> (int) state().getLong(capacity), stack -> true, null);
-                tankUpdates.add(current -> tank.setStack(new FluidStack(port.material().fluid(), (int) current.getLong(key))));
+                tankUpdates.add(current -> tank.setStack(new FluidStack(port.material().fluid(),
+                      (int) Math.min(current.getLong(key), current.getLong(capacity)))));
                 var gauge = new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
                     @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                     @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
@@ -154,7 +155,8 @@ final class LineMachinePanel {
                 addWidget.accept(gauge.setLabel(port.material().name()));
             } else {
                 var tank = VariableCapacityChemicalTank.createAllValid(() -> state().getLong(capacity), null);
-                tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(), current.getLong(key))));
+                tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(),
+                      Math.min(current.getLong(key), current.getLong(capacity)))));
                 var gauge = new GuiChemicalGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
                     @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                     @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }

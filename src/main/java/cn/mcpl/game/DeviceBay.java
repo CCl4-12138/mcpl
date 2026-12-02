@@ -643,6 +643,11 @@ final class DeviceBay {
 
     int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
 
+    long bufferCapacity(long perChannel) {
+        long channels = groups.values().stream().mapToLong(group -> (long) group.count() * group.channels()).sum();
+        return perChannel * Math.max(1, channels);
+    }
+
     long capacity() { return host.deviceCapacity(); }
 
     long addedCapacity() {

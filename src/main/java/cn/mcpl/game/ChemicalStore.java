@@ -1,6 +1,7 @@
 package cn.mcpl.game;
 
 import cn.mcpl.core.Tank;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
@@ -11,6 +12,11 @@ final class ChemicalStore extends Tank {
 
     ChemicalStore(long capacity, Supplier<Holder<Chemical>> chemical) {
         super(capacity);
+        this.chemical = chemical;
+    }
+
+    ChemicalStore(LongSupplier capacity, long restoreLimit, Supplier<Holder<Chemical>> chemical) {
+        super(capacity, restoreLimit);
         this.chemical = chemical;
     }
 

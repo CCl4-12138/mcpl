@@ -578,7 +578,7 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void graphTowerFanoutSharesOneOutputBudget(GameTestHelper helper) {
+    public static void graphTowerTransfersRedistributeByFreeSpace(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -590,20 +590,79 @@ public final class FusionGameTests {
         var graph = line.graph;
         var source = graph.nodes.get(1);
         for (int id = 1; id <= 2; id++) {
-            var tower = new TowerBay.Tower(id, 3, 0, 1_000, 10_000, 50_000);
+            var tower = new TowerBay.Tower(id, 3, 0, 1_000, 50_000, 50_000);
             tower.heat = tower.heatCapacity * 295;
             tower.output.insert(50_000, false);
             source.towers().towers.put(id, tower);
         }
         helper.assertTrue(source.output().extract(10_000, true) == 10_000 && source.output().amount() == 100_000,
               "Simulating aggregate extraction must not touch either tower");
+        var almostFull = graph.nodes.get(2).input();
+        almostFull.insert(almostFull.capacity() - 20_000, false);
+        source.input().insert(90_000, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.moved(0) == 32_000 && graph.moved(1) == 32_000 && source.output().amount() == 36_000
-              && source.towers().towers.values().stream().allMatch(tower -> tower.output.amount() == 18_000),
-              "Both links must share one output cap and draw directly from the two towers");
+        helper.assertTrue(graph.moved(0) == 20_000 && graph.moved(1) == 80_000
+              && almostFull.space() == 0 && graph.nodes.get(3).input().amount() == 80_000 && source.output().amount() == 0,
+              "The unblocked output must receive the remaining stock in the same tick");
+        helper.assertTrue(source.input().amount() == 0 && source.towers().towers.values().stream()
+              .allMatch(tower -> tower.input.amount() == 45_000), "Both towers must receive their share of the full feed batch");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphMachineBuffersScaleWithInstalledDevices(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
+        var graph = line.graph;
+        var pump = graph.nodes.get(2);
+        var separator = graph.nodes.get(3);
+        helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 2), 2, Type.PUMP).equals("mcpl.ok.installed")
+              && separator.devices().installShared(new ItemStack(Type.SEPARATOR.item(), 2), 2, Type.SEPARATOR).equals("mcpl.ok.installed"),
+              "Could not install the devices");
+        helper.assertTrue(pump.output().capacity() == 2_000_000 && separator.input().capacity() == 2_000_000
+              && separator.output().capacity() == 2_000_000 && separator.tanks().get("secondary").capacity() == 2_000_000,
+              "Both fluid and chemical machine buffers must scale with the installed devices");
+        helper.assertTrue(pump.output().insert(1_300_000, false) == 1_300_000, "The old machine buffer size still limits stock");
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(source.output().amount() == 0 && graph.nodes.get(2).input().amount() == 50_000
-              && graph.nodes.get(3).input().amount() == 50_000, "The rest of the output did not reach both destinations");
+        helper.assertTrue(graph.moved(1) == 1_300_000 && pump.output().amount() == 0 && separator.input().amount() == 1_300_000,
+              "The link must transfer all available stock beyond the previous rate and capacity limits");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void factoryBuffersKeepOverflowAndReservationsAfterRemoval(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        var machine = line.graph.nodes.get(2).machine();
+        var type = Type.ENRICHER;
+        long base = EnrichmentRuntime.BUFFER_CAPACITY;
+        helper.assertTrue(machine.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && machine.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed")
+              && machine.input.capacity() == 5 * base && machine.output.capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
+        machine.input.insert(4 * base, false);
+        machine.output.insert(4 * base, false);
+        var factory = machine.devices.groups().stream().filter(group -> group.spec().tier() == 1).findFirst().orElseThrow();
+        factory.batch = Batch.start(Work.pair(machine.input, 3, machine.output, 4), 3, 200, 1);
+        helper.assertTrue(factory.batch != null, "Could not reserve a running factory batch");
+        helper.assertTrue(machine.devices.forceStack(type, 0, 2, stack -> {}).equals("mcpl.ok.force_removed")
+              && machine.input.capacity() == 3 * base && machine.output.insert(1, false) == 0,
+              "Removing ordinary machines must lower capacity and block further insertion");
+        var registries = helper.getLevel().registryAccess();
+        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        var loaded = restored.graph.nodes.get(2).machine();
+        helper.assertTrue(loaded.input.amount() == 4 * base - 9 && loaded.output.amount() == 4 * base
+              && loaded.output.capacity() == 3 * base && loaded.output.reserved() == 12 && loaded.output.space() == 0,
+              "Reloading a reduced buffer must preserve stock and active output reservations");
+        loaded.output.extract(base + 13, false);
+        helper.assertTrue(loaded.output.space() == 1 && loaded.output.insert(2, false) == 1,
+              "The buffer must accept new stock when space opens after accounting for reservations");
         helper.succeed();
     }
 

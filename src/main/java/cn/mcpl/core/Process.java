@@ -31,17 +31,21 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
 
     public boolean hold(long count) {
         if (count <= 0 || count > limit(count)) return false;
-        reserve(count);
+        reserveOutputs(count);
         inputs.forEach((tank, amount) -> tank.extract(amount * count, false));
         return true;
     }
 
-    public void reserve(long count) {
+    void restoreReservation(long count) {
         for (var entry : outputs.entrySet()) {
-            if (count < 0 || count > entry.getKey().space() / entry.getValue()) {
+            if (count < 0 || count > entry.getKey().restoreSpace() / entry.getValue()) {
                 throw new IllegalArgumentException("Invalid restored output reservation");
             }
         }
+        reserveOutputs(count);
+    }
+
+    private void reserveOutputs(long count) {
         outputs.forEach((tank, amount) -> tank.reserve(amount * count));
     }
 

@@ -200,6 +200,7 @@ final class LineTowerPanel {
             tank.setStack(FluidStack.EMPTY);
             return;
         }
+        amount = Math.min(amount, capacity);
         int displayAmount = capacity <= Integer.MAX_VALUE ? (int) amount
               : Math.max(1, (int) Math.round(amount / (double) capacity * Integer.MAX_VALUE));
         tank.setStack(new FluidStack(fluid(isInput), displayAmount));

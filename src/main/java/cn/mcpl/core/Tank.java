@@ -1,23 +1,32 @@
 package cn.mcpl.core;
 
+import java.util.function.LongSupplier;
+
 public class Tank {
-    private final long capacity;
+    private final LongSupplier capacity;
+    private final long restoreLimit;
     private long amount;
     private long reserved;
 
     protected Tank() {
-        capacity = 0;
+        capacity = () -> 0;
+        restoreLimit = 0;
     }
 
     public Tank(long capacity) {
-        if (capacity <= 0) throw new IllegalArgumentException("Tank capacity");
-        this.capacity = capacity;
+        this(() -> capacity, capacity);
     }
 
-    public long capacity() { return capacity; }
+    public Tank(LongSupplier capacity, long restoreLimit) {
+        if (restoreLimit <= 0) throw new IllegalArgumentException("Tank capacity");
+        this.capacity = capacity;
+        this.restoreLimit = restoreLimit;
+    }
+
+    public long capacity() { return Math.clamp(capacity.getAsLong(), 0, restoreLimit); }
     public long amount() { return amount; }
     public long reserved() { return reserved; }
-    public long space() { return capacity - amount - reserved; }
+    public long space() { return Math.max(0, capacity() - amount - reserved); }
 
     public long insert(long limit, boolean simulate) {
         long inserted = Math.min(Math.max(0, limit), space());
@@ -32,12 +41,15 @@ public class Tank {
     }
 
     public void restore(long value) {
-        if (value < 0 || value > capacity || reserved != 0) throw new IllegalArgumentException("Invalid tank balance");
+        if (value < 0 || value > restoreLimit || reserved != 0) throw new IllegalArgumentException("Invalid tank balance");
         amount = value;
     }
 
+    // A machine removed since a batch began may have lowered the current insertion capacity.
+    long restoreSpace() { return restoreLimit - amount - reserved; }
+
     void reserve(long value) {
-        if (value < 0 || value > space()) throw new IllegalArgumentException("Invalid reservation");
+        if (value < 0 || value > restoreSpace()) throw new IllegalArgumentException("Invalid reservation");
         reserved += value;
     }
 

@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.core.Tank;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.function.LongSupplier;
 import mekanism.api.MekanismAPI;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
@@ -59,5 +60,9 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
 
     Tank newTank(long capacity) {
         return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, this::chemical) : new Tank(capacity);
+    }
+
+    Tank newTank(LongSupplier capacity, long restoreLimit) {
+        return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, restoreLimit, this::chemical) : new Tank(capacity, restoreLimit);
     }
 }

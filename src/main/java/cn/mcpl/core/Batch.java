@@ -38,7 +38,7 @@ public final class Batch {
 
     public static Batch restore(Process process, State state) {
         Batch batch = new Batch(process, state);
-        process.reserve(batch.remaining());
+        process.restoreReservation(batch.remaining());
         return batch;
     }
 

@@ -7,8 +7,10 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.MekDevices;
 import java.util.List;
+import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import mekanism.common.recipe.MekanismRecipeType;
+import mekanism.common.tier.FactoryTier;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -23,8 +25,8 @@ final class EnrichmentRuntime {
     static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
     private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
     static final int BUFFER_CAPACITY = 4096;
-    final Tank input = new Tank(BUFFER_CAPACITY);
-    final Tank output = new Tank(BUFFER_CAPACITY);
+    final Tank input;
+    final Tank output;
     final FactoryInstallers installers;
     final DeviceBay devices;
     private final LineBlockEntity host;
@@ -47,6 +49,10 @@ final class EnrichmentRuntime {
         this.recipeId = recipeId;
         this.inputItem = inputItem;
         this.outputItem = outputItem;
+        LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
+        long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
+        input = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
+        output = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
         installers = new FactoryInstallers(host, devices);
     }
 

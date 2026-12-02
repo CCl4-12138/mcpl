@@ -39,6 +39,10 @@ final class GraphMachine {
         return devices.groups().stream().anyMatch(group -> MekDevices.type(group.spec().type()) != Type.PUMP || group.spec().filter());
     }
 
+    long bufferCapacity(long perUnit) {
+        return towers == null ? devices.bufferCapacity(perUnit) : perUnit * Math.max(1, towers.towers.size());
+    }
+
     String reason() { return reason; }
 
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
@@ -157,7 +161,7 @@ final class GraphMachine {
         var general = MekanismConfig.general;
         var inlet = tanks.get(GraphDefinition.IN);
         if (host.canRun() && operation != null && towerFeed.distribute(inlet,
-              towers.towers.values().stream().map(tower -> tower.input).toList(), GraphRuntime.MOVE_LIMIT) > 0) host.setChanged();
+              towers.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
         for (var tower : towers.towers.values()) {
             tower.supplied = 0;
             tower.produced = 0;
