@@ -5,13 +5,13 @@ import cn.mcpl.core.Battery;
 import cn.mcpl.core.Tank;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.EnumMap;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
 import mekanism.common.config.MekanismConfig;
-import mekanism.common.registries.MekanismChemicals;
-import mekanism.generators.common.registries.GeneratorsChemicals;
+import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -28,17 +28,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
-    public static final long BASE_CAPACITY = 1_000_000;
+    public static final long BASE_CAPACITY = FusionPort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
-    final Tank water = new Tank(1_000_000);
-    final Tank fuel = new Tank(128_000);
-    final Tank oxygen = new Tank(128_000);
+    private final EnumMap<FusionPort, Tank> portTanks = new EnumMap<>(FusionPort.class);
     final Battery battery = new Battery(BASE_CAPACITY);
     final DeviceBay devices = new DeviceBay(this);
     final TowerBay towers = new TowerBay(this);
@@ -50,7 +47,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private boolean redstoneControl;
     private CompoundTag frozenState;
 
-    public LineBlockEntity(BlockPos pos, BlockState state) { super(McplMod.LINE_ENTITY.get(), pos, state); }
+    public LineBlockEntity(BlockPos pos, BlockState state) {
+        super(McplMod.LINE_ENTITY.get(), pos, state);
+        for (FusionPort port : FusionPort.MATERIALS) portTanks.put(port, new Tank(port.initialCapacity()));
+    }
+
+    Tank tank(FusionPort port) { return portTanks.get(port); }
 
     public static void tick(Level level, BlockPos pos, BlockState state, LineBlockEntity line) {
         line.runTick(level);
@@ -82,16 +84,16 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }
 
     public IEnergyStorage energyPort(Direction side) {
-        if (side != LineSide.BACK.direction(facing())) return null;
+        if (!FusionPort.ENERGY.isOn(facing(), side)) return null;
         return new IEnergyStorage() {
             @Override public int receiveEnergy(int limit, boolean simulate) {
-                return available() && side == LineSide.BACK.direction(facing()) ? receiveFe(limit, simulate) : 0;
+                return canReceive() ? receiveFe(limit, simulate) : 0;
             }
             @Override public int extractEnergy(int max, boolean simulate) { return 0; }
             @Override public int getEnergyStored() { return inFe(battery.stored()); }
             @Override public int getMaxEnergyStored() { return inFe(battery.capacity()); }
             @Override public boolean canExtract() { return false; }
-            @Override public boolean canReceive() { return available() && side == LineSide.BACK.direction(facing()); }
+            @Override public boolean canReceive() { return available() && FusionPort.ENERGY.isOn(facing(), side); }
         };
     }
 
@@ -122,16 +124,18 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IFluidHandler waterPort(Direction side) {
-        if (side != LineSide.LEFT.direction(facing())) return null;
+        var port = FusionPort.forSide(TransmissionType.FLUID, facing(), side);
+        if (port == null || !port.input()) return null;
+        Tank water = tank(port);
         return new IFluidHandler() {
             @Override public int getTanks() { return 1; }
             @Override public FluidStack getFluidInTank(int tank) {
-                return tank == 0 && water.amount() > 0 ? new FluidStack(Fluids.WATER, (int) water.amount()) : FluidStack.EMPTY;
+                return tank == 0 && water.amount() > 0 ? new FluidStack(port.fluid(), (int) water.amount()) : FluidStack.EMPTY;
             }
             @Override public int getTankCapacity(int tank) { return tank == 0 ? (int) water.capacity() : 0; }
-            @Override public boolean isFluidValid(int tank, FluidStack stack) { return tank == 0 && stack.getFluid() == Fluids.WATER && stack.getComponentsPatch().isEmpty(); }
+            @Override public boolean isFluidValid(int tank, FluidStack stack) { return tank == 0 && stack.getFluid() == port.fluid() && stack.getComponentsPatch().isEmpty(); }
             @Override public int fill(FluidStack stack, FluidAction action) {
-                if (!available() || side != LineSide.LEFT.direction(facing()) || !isFluidValid(0, stack)) return 0;
+                if (!available() || !port.isOn(facing(), side) || !isFluidValid(0, stack)) return 0;
                 int inserted = (int) water.insert(stack.getAmount(), action.simulate());
                 if (inserted != 0 && action.execute()) setChanged();
                 return inserted;
@@ -142,22 +146,21 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
-        if (side == LineSide.FRONT.direction(facing())) return new OutputPort(side, LineSide.FRONT, fuel, GeneratorsChemicals.FUSION_FUEL);
-        if (side == LineSide.BOTTOM.direction(facing())) return new OutputPort(side, LineSide.BOTTOM, oxygen, MekanismChemicals.OXYGEN);
-        return null;
+        var port = FusionPort.forSide(TransmissionType.CHEMICAL, facing(), side);
+        return port == null || port.input() ? null : new OutputPort(side, port);
     }
 
     private final class OutputPort implements IChemicalHandler {
         private final Direction side;
-        private final LineSide face;
+        private final FusionPort port;
         private final Tank output;
         private final Holder<Chemical> chemical;
 
-        private OutputPort(Direction side, LineSide face, Tank output, Holder<Chemical> chemical) {
+        private OutputPort(Direction side, FusionPort port) {
             this.side = side;
-            this.face = face;
-            this.output = output;
-            this.chemical = chemical;
+            this.port = port;
+            this.output = tank(port);
+            this.chemical = port.chemical();
         }
 
         @Override public int getChemicalTanks() { return 1; }
@@ -169,7 +172,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         @Override public boolean isValid(int tank, ChemicalStack stack) { return false; }
         @Override public ChemicalStack insertChemical(int tank, ChemicalStack stack, Action action) { return stack; }
         @Override public ChemicalStack extractChemical(int tank, long amount, Action action) {
-            if (tank != 0 || !available() || side != face.direction(facing())) return ChemicalStack.EMPTY;
+            if (tank != 0 || !available() || !port.isOn(facing(), side)) return ChemicalStack.EMPTY;
             long taken = output.extract(amount, action.simulate());
             if (taken == 0) return ChemicalStack.EMPTY;
             if (action.execute()) setChanged();
@@ -193,10 +196,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     private void restore(CompoundTag state, HolderLookup.Provider registries) {
         if (state.getInt("version") != 1) throw new IllegalArgumentException("Unsupported controller state version");
-        water.restore(state.getLong("water"));
-        fuel.restore(state.getLong("fuel"));
-        oxygen.restore(state.getLong("oxygen"));
-        long stored = state.getLong("energy");
+        for (FusionPort port : FusionPort.MATERIALS) tank(port).restore(state.getLong(port.key()));
+        long stored = state.getLong(FusionPort.ENERGY.key());
         if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
         devices.load(registries, state.getCompound("devices"));
         towers.load(state.getCompound("towers"));
@@ -219,10 +220,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         }
         CompoundTag state = new CompoundTag();
         state.putInt("version", 1);
-        state.putLong("water", water.amount());
-        state.putLong("fuel", fuel.amount());
-        state.putLong("oxygen", oxygen.amount());
-        state.putLong("energy", battery.stored());
+        for (FusionPort port : FusionPort.MATERIALS) state.putLong(port.key(), tank(port).amount());
+        state.putLong(FusionPort.ENERGY.key(), battery.stored());
         state.putString("energy_fraction", jouleRemainder.toPlainString());
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);

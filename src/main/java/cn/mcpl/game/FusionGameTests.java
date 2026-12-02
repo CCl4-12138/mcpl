@@ -6,13 +6,17 @@ import cn.mcpl.integration.MekDevices.Type;
 import mekanism.api.Action;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
+import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismItems;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
+import mekanism.common.tile.transmitter.TileEntityPressurizedTube;
+import mekanism.generators.common.registries.GeneratorsChemicals;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
@@ -88,7 +92,7 @@ public final class FusionGameTests {
         });
         helper.succeedWhen(() -> {
             helper.assertTrue(pipe.getTransmitter().getConnectionType(Direction.WEST) != ConnectionType.NONE, "Mek pipe did not connect to the controller's left side");
-            helper.assertTrue(line.fuel.amount() > 0 && line.oxygen.amount() > 0,
+            helper.assertTrue(line.tank(FusionPort.FUEL).amount() > 0 && line.tank(FusionPort.OXYGEN).amount() > 0,
                   "Waiting for water-only fuel. Recipe flags=" + line.runtime.recipeFlags + ", solar=" + line.runtime.solarRate
                         + ", heavy water=" + line.runtime.heavyWater.amount() + ", brine=" + line.runtime.brine.amount()
                         + ", lithium=" + line.runtime.liquidLithium.amount());
@@ -107,8 +111,8 @@ public final class FusionGameTests {
         var level = helper.getLevel();
         var front = level.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.block(), line.getBlockPos(), Direction.NORTH);
         helper.assertTrue(front != null, "D-T output capability is missing");
-        long amount = line.fuel.amount();
-        helper.assertTrue(front.extractChemical(0, 1, Action.SIMULATE).getAmount() == 1 && line.fuel.amount() == amount,
+        long amount = line.tank(FusionPort.FUEL).amount();
+        helper.assertTrue(front.extractChemical(0, 1, Action.SIMULATE).getAmount() == 1 && line.tank(FusionPort.FUEL).amount() == amount,
               "Simulated output mutated stored fuel");
         var drops = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line);
         helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.LINE_ITEM.get()), "Controller must drop exactly one packed item");
@@ -120,7 +124,9 @@ public final class FusionGameTests {
         helper.assertTrue(packed.has(DataComponents.CUSTOM_DATA), "Controller dropped without its saved state");
         McplMod.LINE.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
         helper.assertTrue(!restored.frozen(), "Packed controller did not restore");
-        helper.assertTrue(restored.fuel.amount() == amount && restored.oxygen.amount() == line.oxygen.amount()
+        helper.assertTrue(restored.tank(FusionPort.FUEL).amount() == amount
+              && restored.tank(FusionPort.OXYGEN).amount() == line.tank(FusionPort.OXYGEN).amount()
+              && restored.tank(FusionPort.WATER).amount() == line.tank(FusionPort.WATER).amount()
               && restored.battery.stored() == line.battery.stored() && restored.devices.groups().size() == 5
               && restored.towers.towers.size() == 3, "Packed controller lost stored state");
         helper.assertTrue(restored.towers.towers.firstEntry().getValue().heat == line.towers.towers.firstEntry().getValue().heat,
@@ -134,5 +140,51 @@ public final class FusionGameTests {
               && level.getCapability(energy, position, Direction.WEST) != null && level.getCapability(energy, position, Direction.SOUTH) == null
               && level.getCapability(chemical, position, Direction.EAST) != null && level.getCapability(chemical, position, Direction.DOWN) != null,
               "Controller ports must match the side diagram after rotation");
+    }
+
+    @GameTest(template = "internal_test", timeoutTicks = 60)
+    public static void versionOnePortsAndTubeExtraction(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var block = McplMod.LINE.get();
+        helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        CompoundTag state = new CompoundTag();
+        state.putInt("version", 1);
+        state.putLong("water", 7_001);
+        state.putLong("fuel", 918);
+        state.putLong("oxygen", 459);
+        state.putLong("energy", 804);
+        state.putString("energy_fraction", "0.25");
+        state.putBoolean("paused", true);
+        CompoundTag saved = new CompoundTag();
+        saved.put("mcpl_state", state);
+        var registries = helper.getLevel().registryAccess();
+        line.loadWithComponents(saved, registries);
+
+        var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 1
+              && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
+              && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
+              && roundTrip.getString("energy_fraction").equals("0.25"), "Version 1 port contents did not round-trip");
+
+        var fuelTube = placePullTube(helper, origin.north(), Direction.SOUTH);
+        var oxygenTube = placePullTube(helper, origin.below(), Direction.UP);
+        helper.succeedWhen(() -> {
+            var fuel = fuelTube.getTransmitter().getBufferWithFallback();
+            var oxygen = oxygenTube.getTransmitter().getBufferWithFallback();
+            helper.assertTrue(fuel.is(GeneratorsChemicals.FUSION_FUEL) && fuel.getAmount() > 0
+                  && oxygen.is(MekanismChemicals.OXYGEN) && oxygen.getAmount() > 0,
+                  "The Mek tubes must pull the corresponding chemical from each output face");
+            helper.assertTrue(fuel.getAmount() + line.tank(FusionPort.FUEL).amount() == 918
+                  && oxygen.getAmount() + line.tank(FusionPort.OXYGEN).amount() == 459,
+                  "Chemical extraction did not conserve saved port contents");
+        });
+    }
+
+    private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
+        helper.setBlock(pos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
+        TileEntityPressurizedTube tube = helper.getBlockEntity(pos);
+        tube.getTransmitter().setConnectionTypeRaw(pullFrom, ConnectionType.PULL);
+        return tube;
     }
 }

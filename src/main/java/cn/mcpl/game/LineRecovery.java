@@ -14,6 +14,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
+import org.jetbrains.annotations.Nullable;
 
 final class LineRecovery {
     static final String[] STORES = {"water", "pump_water", "tower_water", "pump_output", "heavy", "brine",
@@ -37,27 +38,34 @@ final class LineRecovery {
         }
         if (selection < 0 || selection >= STORES.length) return "mcpl.error.selection";
         String key = STORES[selection];
+        var port = recoveryPort(key);
+        if (port != null) return drainToContainer(host, host.tank(port), port.fluid(), port.chemical(), slot);
         Tank tank = store(host, key);
         return switch (key) {
-            case "water", "pump_water", "tower_water" -> drainToContainer(host, tank, Fluids.WATER, null, slot);
+            case "pump_water", "tower_water" -> drainToContainer(host, tank, Fluids.WATER, null, slot);
             case "pump_output", "heavy" -> drainToContainer(host, tank, MekanismFluids.HEAVY_WATER.get(), null, slot);
             case "brine" -> drainToContainer(host, tank, MekanismFluids.BRINE.get(), null, slot);
             case "liquid" -> drainToContainer(host, tank, MekanismFluids.LITHIUM.get(), null, slot);
             case "lithium", "activation" -> drainToContainer(host, tank, null, MekanismChemicals.LITHIUM, slot);
             case "deuterium", "fuel_d" -> drainToContainer(host, tank, null, GeneratorsChemicals.DEUTERIUM, slot);
             case "tritium", "fuel_t" -> drainToContainer(host, tank, null, GeneratorsChemicals.TRITIUM, slot);
-            case "fuel", "port_fuel" -> drainToContainer(host, tank, null, GeneratorsChemicals.FUSION_FUEL, slot);
-            case "oxygen", "port_oxygen" -> drainToContainer(host, tank, null, MekanismChemicals.OXYGEN, slot);
+            case "fuel" -> drainToContainer(host, tank, null, GeneratorsChemicals.FUSION_FUEL, slot);
+            case "oxygen" -> drainToContainer(host, tank, null, MekanismChemicals.OXYGEN, slot);
             default -> "mcpl.error.selection";
         };
     }
 
     static Tank store(LineBlockEntity host, String key) {
+        var port = recoveryPort(key);
+        return port == null ? host.runtime.store(key) : host.tank(port);
+    }
+
+    private static @Nullable FusionPort recoveryPort(String key) {
         return switch (key) {
-            case "water" -> host.water;
-            case "port_fuel" -> host.fuel;
-            case "port_oxygen" -> host.oxygen;
-            default -> host.runtime.store(key);
+            case "water" -> FusionPort.WATER;
+            case "port_fuel" -> FusionPort.FUEL;
+            case "port_oxygen" -> FusionPort.OXYGEN;
+            default -> null;
         };
     }
 

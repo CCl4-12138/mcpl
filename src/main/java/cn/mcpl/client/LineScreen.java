@@ -1,12 +1,13 @@
 package cn.mcpl.client;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.FusionPort;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
-import cn.mcpl.game.LineSide;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import mekanism.api.RelativeSide;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -48,19 +49,19 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     private static final int SCREEN_INK = 0xffd0e9e5;
     private static final int ENERGY_COLOR = 0xff65d4a4;
 
-    private record FaceTile(LineSide side, int x, int y) {
+    private record FaceTile(RelativeSide side, int x, int y) {
         boolean contains(int mouseX, int mouseY) {
             return mouseX >= x && mouseX < x + 39 && mouseY >= y && mouseY < y + 26;
         }
     }
 
     private static final List<FaceTile> FACE_TILES = List.of(
-          new FaceTile(LineSide.TOP, 223, 78),
-          new FaceTile(LineSide.LEFT, 180, 108),
-          new FaceTile(LineSide.FRONT, 223, 108),
-          new FaceTile(LineSide.RIGHT, 266, 108),
-          new FaceTile(LineSide.BOTTOM, 223, 138),
-          new FaceTile(LineSide.BACK, 223, 168));
+          new FaceTile(RelativeSide.TOP, 223, 78),
+          new FaceTile(RelativeSide.LEFT, 180, 108),
+          new FaceTile(RelativeSide.FRONT, 223, 108),
+          new FaceTile(RelativeSide.RIGHT, 266, 108),
+          new FaceTile(RelativeSide.BOTTOM, 223, 138),
+          new FaceTile(RelativeSide.BACK, 223, 168));
 
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -240,7 +241,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         if (tab == SIDE_TAB) renderFaceTooltip(graphics, x, y);
         if (tab == 0 && x >= leftPos + 159 && x < leftPos + 232 && y >= topPos + 5 && y < topPos + 22) {
             var view = menu.view();
-            graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", view.getLong("energy"), view.getLong("capacity")), x, y);
+            graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", FusionPort.ENERGY.amount(view), FusionPort.ENERGY.capacity(view)), x, y);
         }
         if (x >= leftPos + 178 && x < leftPos + 308 && tab == 1 && y >= topPos + 180 && y < topPos + 197) {
             CompoundTag group = selected();
@@ -309,7 +310,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
               result.startsWith("mcpl.error.") ? 0xff782c2b : 0xff23594a);
         if (tab == 0) {
             boolean enabled = view.getBoolean("enabled");
-            draw(graphics, Component.literal(LineGraph.compact(view.getLong("energy")) + " J"), 162, 9, 68, ENERGY_COLOR);
+            draw(graphics, Component.literal(LineGraph.compact(FusionPort.ENERGY.amount(view)) + " J"), 162, 9, 68, ENERGY_COLOR);
             graphics.fill(232, 11, 236, 15, enabled ? ENERGY_COLOR : 0xffecc488);
             draw(graphics, Component.translatable(enabled ? "mcpl.status.enabled" : "mcpl.status.paused")
                   .append(view.getBoolean("redstone") ? " · R" : ""), 241, 9, 68, 0xffe5f5ec);
@@ -369,14 +370,15 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         graphics.fill(241, 89, 243, 181, 0xff90a9a8);
         graphics.fill(199, 119, 285, 121, 0xff90a9a8);
         for (FaceTile tile : FACE_TILES) {
-            LineSide face = tile.side();
+            RelativeSide face = tile.side();
             int x = tile.x();
             int y = tile.y();
-            graphics.fill(x, y, x + 39, y + 26, face == LineSide.FRONT ? 0xff335b61 : 0xff2a424a);
-            graphics.renderOutline(x, y, 39, 26, face == LineSide.FRONT ? 0xff548d84 : 0xff779594);
-            graphics.fill(x + 3, y + 2, x + 36, y + 4, portColor(face));
-            draw(graphics, Component.translatable("mcpl.side.face." + face.key()), x + 3, y + 6, 33, SCREEN_INK);
-            draw(graphics, Component.translatable("mcpl.side.badge." + face.role()), x + 3, y + 15, 33, portColor(face));
+            int color = portColor(face);
+            graphics.fill(x, y, x + 39, y + 26, face == RelativeSide.FRONT ? 0xff335b61 : 0xff2a424a);
+            graphics.renderOutline(x, y, 39, 26, face == RelativeSide.FRONT ? 0xff548d84 : 0xff779594);
+            graphics.fill(x + 3, y + 2, x + 36, y + 4, color);
+            draw(graphics, Component.translatable("mcpl.side.face." + face.getSerializedName()), x + 3, y + 6, 33, SCREEN_INK);
+            draw(graphics, Component.translatable("mcpl.side.badge." + sideRole(face)), x + 3, y + 15, 33, color);
         }
         draw(graphics, Component.translatable("mcpl.side.fixed"), PANEL_X + 2, 204, 125);
     }
@@ -386,10 +388,10 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         if (facing == null) return;
         for (FaceTile tile : FACE_TILES) {
             if (!tile.contains(x - leftPos, y - topPos)) continue;
-            LineSide face = tile.side();
+            RelativeSide face = tile.side();
             graphics.renderTooltip(font, List.of(
-                  Component.translatable("mcpl.side.face." + face.key()).append(" · ").append(directionLabel(face.direction(facing))),
-                  Component.translatable("mcpl.side.role." + face.role())), Optional.empty(), x, y);
+                  Component.translatable("mcpl.side.face." + face.getSerializedName()).append(" · ").append(directionLabel(face.getDirection(facing))),
+                  Component.translatable("mcpl.side.role." + sideRole(face))), Optional.empty(), x, y);
             return;
         }
     }
@@ -398,14 +400,18 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         return Component.translatable("mcpl.direction." + direction.getSerializedName());
     }
 
-    private static int portColor(LineSide side) {
-        return switch (side) {
-            case LEFT -> 0xff62b9eb;
-            case FRONT -> 0xffcf9be9;
-            case BOTTOM -> 0xffa8dce1;
-            case BACK -> ENERGY_COLOR;
-            case TOP -> 0xfff3d386;
-            case RIGHT -> 0xff92a7aa;
+    private static String sideRole(RelativeSide side) {
+        var port = FusionPort.forFace(side);
+        return port == null ? side == RelativeSide.TOP ? "sun" : "none" : port.key();
+    }
+
+    private static int portColor(RelativeSide side) {
+        return switch (FusionPort.forFace(side)) {
+            case WATER -> 0xff62b9eb;
+            case FUEL -> 0xffcf9be9;
+            case OXYGEN -> 0xffa8dce1;
+            case ENERGY -> ENERGY_COLOR;
+            case null -> side == RelativeSide.TOP ? 0xfff3d386 : 0xff92a7aa;
         };
     }
 

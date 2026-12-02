@@ -130,8 +130,8 @@ final class FusionRuntime {
 
     private void transportRear() {
         // Downstream first. Output added to a different tank later in this phase will wait a tick.
-        long moved = flow.moved(Edge.INFUSION_FUEL, Work.move(bufferFuel, host.fuel, MOVE_LIMIT))
-              + flow.moved(Edge.SEPARATION_OXYGEN, Work.move(bufferOxygen, host.oxygen, MOVE_LIMIT))
+        long moved = flow.moved(Edge.INFUSION_FUEL, Work.move(bufferFuel, host.tank(FusionPort.FUEL), MOVE_LIMIT))
+              + flow.moved(Edge.SEPARATION_OXYGEN, Work.move(bufferOxygen, host.tank(FusionPort.OXYGEN), MOVE_LIMIT))
               + flow.moved(Edge.SEPARATION_INFUSION, Work.move(deuterium, fuelDeuterium, MOVE_LIMIT))
               + flow.moved(Edge.ACTIVATION_INFUSION, Work.move(tritium, fuelTritium, MOVE_LIMIT))
               + flow.moved(Edge.ROTARY_ACTIVATION, Work.move(lithium, activationInput, MOVE_LIMIT));
@@ -164,7 +164,7 @@ final class FusionRuntime {
               && MekDevices.type(group.spec().type()) == Type.PUMP)) branches.add(pumpWater);
         if (!cold.isEmpty()) branches.add(towerWater);
         long pumpBefore = pumpWater.amount();
-        moved += waterSplit.distribute(host.water, branches, MOVE_LIMIT);
+        moved += waterSplit.distribute(host.tank(FusionPort.WATER), branches, MOVE_LIMIT);
         flow.moved(Edge.WATER_PUMP, pumpWater.amount() - pumpBefore);
         if (moved != 0 || towers.size() > 1) host.setChanged();
     }

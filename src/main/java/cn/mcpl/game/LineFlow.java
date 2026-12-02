@@ -13,24 +13,35 @@ public final class LineFlow {
         ROTARY("rotary", Type.ROTARY, -1),
         ACTIVATE("activate", Type.ACTIVATOR, -1),
         INFUSE("infuse", Type.INFUSER, -1),
-        WATER("water", null, -1),
-        OXYGEN("oxygen", null, -1),
-        FUEL("fuel", null, -1);
+        WATER(FusionPort.WATER),
+        OXYGEN(FusionPort.OXYGEN),
+        FUEL(FusionPort.FUEL);
 
         private final String key;
         private final Type device;
         private final int towerStage;
+        private final FusionPort port;
 
         Node(String key, Type device, int towerStage) {
+            this(key, device, towerStage, null);
+        }
+
+        Node(FusionPort port) {
+            this(port.key(), null, -1, port);
+        }
+
+        Node(String key, Type device, int towerStage, FusionPort port) {
             this.key = key;
             this.device = device;
             this.towerStage = towerStage;
+            this.port = port;
         }
 
         public String key() { return key; }
         public Type device() { return device; }
         public int towerStage() { return towerStage; }
-        public boolean isPort() { return device == null && towerStage < 0; }
+        public FusionPort port() { return port; }
+        public boolean isPort() { return port != null; }
     }
 
     public enum Edge {

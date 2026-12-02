@@ -77,7 +77,7 @@ final class LineGraph {
             graphics.renderOutline(card.x(), card.y(), CARD_WIDTH, CARD_HEIGHT, hovered ? TEXT : accent);
             String title = Component.translatable("mcpl.graph.node." + node.key()).getString();
             centered(graphics, font, font.plainSubstrByWidth(title, CARD_WIDTH - 4), card.x() + CARD_WIDTH / 2, card.y() + 4, TEXT);
-            String value = node.isPort() ? compact(view.getLong(node.key())) + " mB" : "×" + deviceCount(view, node);
+            String value = node.isPort() ? compact(node.port().amount(view)) + " mB" : "×" + deviceCount(view, node);
             centered(graphics, font, value, card.x() + CARD_WIDTH / 2, card.y() + 14, accent);
         }
         for (Link link : LINKS) {
@@ -126,7 +126,7 @@ final class LineGraph {
             String key = node.key();
             if (node.isPort()) {
                 graphics.renderTooltip(font, List.of(Component.translatable("mcpl.graph.node." + key),
-                      Component.translatable("mcpl.gauge.amount", view.getLong(key), view.getLong(key + "_capacity"))), Optional.empty(), x, y);
+                      Component.translatable("mcpl.gauge.amount", node.port().amount(view), node.port().capacity(view))), Optional.empty(), x, y);
             } else {
                 var status = view.getCompound("stages").getCompound(key);
                 String reason = status.getString("reason");
