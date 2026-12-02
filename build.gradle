@@ -16,7 +16,14 @@ java {
 repositories {
     maven {
         url = 'https://maven.neoforged.net/releases'
-        content { excludeGroup 'mekanism' }
+        content {
+            excludeGroup 'mekanism'
+            excludeGroup 'mezz.jei'
+        }
+    }
+    maven {
+        url = 'https://maven.blamejared.com'
+        content { includeGroup 'mezz.jei' }
     }
     maven {
         url = 'https://modmaven.dev'
@@ -46,6 +53,7 @@ neoForge {
 dependencies {
     implementation "mekanism:Mekanism:${mekanism_version}"
     implementation "mekanism:Mekanism:${mekanism_version}:generators"
+    compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
 }
 
 // Follow the MDK's generated metadata layout so Gradle and IDE builds agree.

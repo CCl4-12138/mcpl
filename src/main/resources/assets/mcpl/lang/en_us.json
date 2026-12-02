@@ -340,7 +340,7 @@
   "mcpl.graph.energy_at": "Power side · %s",
   "mcpl.side.edit_in_graph": "Edit in production graph",
   "mcpl.graph.back": "Back",
-  "mcpl.graph.configure": "Recipe / Material",
+  "mcpl.graph.configure": "Configure",
   "mcpl.graph.canvas_empty": "Add an input, machine, or output above.",
   "mcpl.graph.canvas_help": "Drag cards · Output → input · Right-click a wire to remove",
   "mcpl.graph.unbound": "Unconfigured",
@@ -352,5 +352,8 @@
   "mcpl.graph.retain_byproduct": "New byproduct is now retained.",
   "mcpl.graph.discard_byproduct": "New byproduct is now discarded.",
   "mcpl.graph.invalid_draft": "Configure every node before applying.",
-  "mcpl.graph.no_matches": "No matches"
+  "mcpl.graph.no_matches": "No matches",
+  "mcpl.graph.jei_select_machine": "Select a matching machine node in the production graph.",
+  "mcpl.graph.jei_unsupported": "This recipe cannot be bound to a production node.",
+  "mcpl.graph.recipe_bound": "Recipe bound. Apply to save."
 }

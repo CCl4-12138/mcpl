@@ -20,13 +20,11 @@ import mekanism.api.RelativeSide;
 import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.text.GuiTextField;
-import mekanism.common.recipe.MekanismRecipeType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluids;
 
@@ -137,6 +135,8 @@ final class GraphEditor {
         status = Component.empty();
     }
 
+    Node selectedNode() { return find(selected); }
+
     private Node find(int id) { return nodes.stream().filter(node -> node.id() == id).findFirst().orElse(null); }
 
     private void replace(Node node) {
@@ -242,7 +242,13 @@ final class GraphEditor {
             showPicker("mcpl.graph.material", choices, material -> bindMaterial(node.id(), material));
             return;
         }
-        var choices = recipes(Minecraft.getInstance().level, node.machine()).stream().map(recipe ->
+        var level = Minecraft.getInstance().level;
+        if (node.machine() == Machine.PUMP) {
+            GraphRecipes.choices(level, Machine.PUMP).stream().findFirst().ifPresent(recipe -> bindRecipe(node.id(), recipe));
+            return;
+        }
+        if (GraphRecipeBrowser.open(screen, node)) return;
+        var choices = GraphRecipes.choices(level, node.machine()).stream().map(recipe ->
               new GraphPickerWindow.Option<>(recipe, recipeLabel(recipe), recipe.id())).toList();
         showPicker("mcpl.graph.configure", choices, recipe -> bindRecipe(node.id(), recipe));
     }
@@ -288,8 +294,11 @@ final class GraphEditor {
     void bindRecipe(int id, Choice recipe) {
         var node = find(id);
         if (node == null || node.external() || node.machine() != recipe.machine()) return;
-        if (node.recipe().equals(recipe.id()) && node.ports().stream().map(port -> new Port(port.id(), port.input(), port.material())).toList().equals(recipe.ports())) return;
-        bind(new Node(id, node.kind(), recipe.ports(), recipe.id(), "", node.x(), node.y(), node.machine()));
+        if (!node.recipe().equals(recipe.id()) || !node.ports().stream()
+              .map(port -> new Port(port.id(), port.input(), port.material())).toList().equals(recipe.ports())) {
+            bind(new Node(id, node.kind(), recipe.ports(), recipe.id(), "", node.x(), node.y(), node.machine()));
+        }
+        if (status.getString().isEmpty()) message("mcpl.graph.recipe_bound");
     }
 
     private void bind(Node node) {
@@ -304,21 +313,6 @@ final class GraphEditor {
         startingWire = false;
         select(node, null);
         if (links.size() < before) status = Component.translatable("mcpl.graph.removed_links", before - links.size());
-    }
-
-    static List<Choice> recipes(Level level, Machine type) {
-        if (level == null) return List.of();
-        if (type != Machine.ENRICHING) return GraphRecipes.choices(level, type);
-        var options = new ArrayList<Choice>();
-        for (var holder : MekanismRecipeType.ENRICHING.getRecipes(level)) for (var in : holder.value().getInput().getRepresentations()) {
-            var out = holder.value().getOutput(in);
-            if (out.isEmpty() || !in.getComponentsPatch().isEmpty() || !out.getComponentsPatch().isEmpty()) continue;
-            var input = new GraphMaterial(GraphMaterial.Medium.ITEM, BuiltInRegistries.ITEM.getKey(in.getItem()));
-            var output = new GraphMaterial(GraphMaterial.Medium.ITEM, BuiltInRegistries.ITEM.getKey(out.getItem()));
-            options.add(new Choice(type, holder.id().toString(), List.of(new Port(GraphDefinition.IN, true, input),
-                  new Port(GraphDefinition.OUT, false, output))));
-        }
-        return options.stream().distinct().toList();
     }
 
     static Component recipeLabel(Choice recipe) {
