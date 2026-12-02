@@ -75,6 +75,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
               && (added < capacity - battery.stored() || jouleRemainder.signum() == 0);
     }
 
+    void discardEnergyAbove(long capacity) {
+        long excess = battery.stored() - capacity;
+        if (excess > 0) battery.spend(excess);
+        if (excess >= 0) jouleRemainder = BigDecimal.ZERO;
+    }
+
     boolean paused() { return paused; }
     boolean redstoneControl() { return redstoneControl; }
     boolean frozen() { return frozenState != null; }

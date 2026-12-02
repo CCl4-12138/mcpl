@@ -65,7 +65,7 @@
   "mcpl.error.energy": "剩余容量装不下电量",
   "mcpl.error.protected_material": "含有受保护的化学品，请先排出",
   "mcpl.machine.force_remove": "强制取回整组",
-  "mcpl.machine.force_confirm": "立即取回这组 %s 台机器？该组在途原料会销毁，待完成产物不会生成。",
+  "mcpl.machine.force_confirm": "立即取回这组 %s 台机器？该组在途原料会销毁，待完成产物不会生成。超过取回后容量的电量也会销毁。",
   "mcpl.tower.force_dismantle": "强制拆塔",
   "mcpl.tower.force_confirm": "立即拆除蒸馏塔 #%s？塔内储罐、在途原料和余热会清空。",
   "mcpl.ok.force_removed": "已强制取回机器，请从领取槽取出",

@@ -281,14 +281,20 @@ public final class FusionGameTests {
         group.batch = Batch.start(Work.pair(input, 50, output, 1), 2, 10, 1);
         helper.assertTrue(group.batch != null && line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued"),
               "Ordinary retrieval did not wait for the active batch");
-        line.battery.add(line.battery.capacity(), false);
-        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.error.energy")
-              && output.reserved() == 2 && line.devices.hasMaintenance(), "Rejected force action changed the queue or reservations");
-        line.battery.spend(line.battery.stored() - 700);
+        long oldCapacity = line.battery.capacity();
+        line.battery.add(oldCapacity, false);
+        var claims = line.devices.returns(Type.PUMP);
+        for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, new ItemStack(Type.PUMP.item(), 64));
+        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.error.return")
+              && output.reserved() == 2 && line.devices.hasMaintenance() && line.battery.stored() == oldCapacity,
+              "Failed return spent energy or changed the queue or reservations");
+        for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, ItemStack.EMPTY);
         helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.ok.force_removed")
               && line.devices.groups.isEmpty() && !line.devices.hasMaintenance()
-              && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0 && line.battery.stored() == 700,
-              "Force removal did not preserve shared reserves and power or release the abandoned reservations");
+              && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
+              && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
+              && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
+              "Force removal did not preserve shared stock and the energy that fits the new capacity");
         ItemStack returned = line.devices.returns(Type.PUMP).getStackInSlot(0);
         helper.assertTrue(returned.getCount() == 2 && MekDevices.read(returned).spec().filter(), "Returned machines lost their upgrades");
 
@@ -297,18 +303,49 @@ public final class FusionGameTests {
         var waste = new ChemicalStore(100, () -> MekanismChemicals.SPENT_NUCLEAR_WASTE);
         waste.insert(10, false);
         protectedGroup.batch = Batch.start(Work.pair(waste, 6, output, 1), 1, 10, 1);
+        line.battery.add(1, false);
+        long protectedEnergy = line.battery.stored();
         helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch != null
               && line.devices.forceRemove(protectedGroup.id(), 1).equals("mcpl.error.protected_material")
-              && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4,
-              "Force removal destroyed or changed a protected batch");
+              && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4
+              && protectedEnergy > LineBlockEntity.BASE_CAPACITY && line.battery.stored() == protectedEnergy,
+              "Rejected force removal changed a protected batch or drained energy");
         helper.assertTrue(protectedGroup.batch.cancel(), "Could not recover the protected batch inputs");
         protectedGroup.batch = null;
-        var claims = line.devices.returns(Type.PUMP);
+        line.battery.spend(protectedEnergy - LineBlockEntity.BASE_CAPACITY);
         for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, new ItemStack(Type.PUMP.item(), 64));
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(line.devices.removeToCursor(protectedGroup.id(), cursor::set).equals("mcpl.ok.removed")
               && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == 1 && claims.getStackInSlot(0).getCount() == 64,
               "Full claim slots blocked an immediate single-machine pickup into an empty cursor");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void forceRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        helper.assertTrue(line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
+              && line.devices.installDirect(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+              "Could not install two distinct pump groups");
+        var registries = helper.getLevel().registryAccess();
+        var saved = line.saveCustomOnly(registries);
+        var state = saved.getCompound("mcpl_state");
+        state.putLong("energy", LineBlockEntity.BASE_CAPACITY);
+        state.putString("energy_fraction", "0.25");
+        line.loadWithComponents(saved, registries);
+        int first = line.devices.groups.firstKey();
+        int second = line.devices.groups.lastKey();
+        helper.assertTrue(line.devices.forceRemove(first, 1).equals("mcpl.ok.force_removed")
+              && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0.25"),
+              "Force removal discarded fractional energy that fit");
+        helper.assertTrue(line.devices.remove(second, 1, true).equals("mcpl.error.energy") && line.devices.groups.containsKey(second),
+              "Ordinary removal accepted energy above the resulting capacity");
+        helper.assertTrue(line.devices.forceRemove(second, 1).equals("mcpl.ok.force_removed")
+              && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
+              && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
+              "Force removal failed to discard the fractional excess at capacity");
         helper.succeed();
     }
 

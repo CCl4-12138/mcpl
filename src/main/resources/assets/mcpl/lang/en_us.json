@@ -65,7 +65,7 @@
   "mcpl.error.energy": "Energy does not fit the resulting capacity",
   "mcpl.error.protected_material": "Drain the protected chemicals first",
   "mcpl.machine.force_remove": "Force retrieve",
-  "mcpl.machine.force_confirm": "Retrieve these %s machines now? Inputs already committed to this batch will be destroyed and pending products will be lost.",
+  "mcpl.machine.force_confirm": "Retrieve these %s machines now? Committed inputs and pending products will be lost. Energy above the remaining capacity will also be discarded.",
   "mcpl.tower.force_dismantle": "Force break",
   "mcpl.tower.force_confirm": "Dismantle tower #%s now? Its tanks, committed inputs and stored heat will be lost.",
   "mcpl.ok.force_removed": "Machines ready in the claim slots",

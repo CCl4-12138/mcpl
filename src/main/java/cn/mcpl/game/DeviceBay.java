@@ -141,7 +141,7 @@ final class DeviceBay {
         Group group = groups.get(id);
         if (group == null || count <= 0 || group.count() < count) return "mcpl.error.selection";
         if (group.idle() < count) return queue(group, count, null, local);
-        return removeReady(group, count, local, receive);
+        return removeReady(group, count, local, receive, false);
     }
 
     String forceRemove(int id, int count) {
@@ -149,7 +149,7 @@ final class DeviceBay {
         if (group == null || count != group.count()) return "mcpl.error.selection";
         if (pending != null && (pending.group() != id || pending.target() != null)) return "mcpl.error.maintenance";
         if (!ChemicalDisposal.canDiscard(group.batch)) return "mcpl.error.protected_material";
-        String result = removeReady(group, count, true, null);
+        String result = removeReady(group, count, true, null, true);
         if (!result.equals("mcpl.ok.removed")) return result;
         if (group.batch != null) {
             group.batch.discard();
@@ -166,13 +166,14 @@ final class DeviceBay {
         return local ? new ItemPlan(returns(MekDevices.type(group.spec().type())), 0) : new ItemPlan(items);
     }
 
-    private String removeReady(Group group, int count, boolean local, Consumer<ItemStack> receive) {
+    private String removeReady(Group group, int count, boolean local, Consumer<ItemStack> receive, boolean force) {
         try {
             long capacity = capacity() - Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), count);
-            if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
+            if (!force && !host.energyFits(capacity, 0)) return "mcpl.error.energy";
             ItemStack stack = MekDevices.make(group.spec(), 1);
             ItemPlan plan = receive == null ? returnsPlan(group, local) : null;
             if (plan != null && !plan.give(stack, count)) return "mcpl.error.return";
+            if (force) host.discardEnergyAbove(capacity);
             host.battery.setCapacity(capacity);
             decrease(group, count);
             if (plan != null) plan.commit();
@@ -283,7 +284,7 @@ final class DeviceBay {
         if (pending == null) return;
         Group group = groups.get(pending.group());
         if (group.batch != null) return;
-        maintenanceStatus = pending.target() == null ? removeReady(group, pending.count(), pending.local(), null)
+        maintenanceStatus = pending.target() == null ? removeReady(group, pending.count(), pending.local(), null, false)
               : maintainReady(group, pending.count(), pending.target(), true, pending.local());
         if (maintenanceStatus.startsWith("mcpl.ok.")) {
             pending = null;
