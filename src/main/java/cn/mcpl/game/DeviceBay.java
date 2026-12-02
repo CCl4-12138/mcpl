@@ -29,6 +29,7 @@ final class DeviceBay {
           .filter(java.util.Objects::nonNull).toList();
     private static final int MAX_STACK_BYTES = 4_096;
     final ItemStackHandler items;
+    final UpgradePool upgrades = new UpgradePool();
     private final EnumMap<Type, ItemStackHandler> nodeReturns = new EnumMap<>(Type.class);
     final TreeMap<Integer, Group> groups = new TreeMap<>();
     private final LineBlockEntity host;
@@ -69,6 +70,20 @@ final class DeviceBay {
     }
 
     Collection<Group> groups() { return groups.values(); }
+    int allocated(Type type, Upgrade upgrade) {
+        int total = 0;
+        for (Group group : groups()) {
+            if (group.spec().type().equals(type.key())) total += UpgradePool.count(group.spec(), upgrade) * group.count();
+        }
+        return total;
+    }
+
+    int prepaid(Type type, Upgrade upgrade) {
+        if (pending == null || pending.target() == null) return 0;
+        Group group = groups.get(pending.group());
+        return group.spec().type().equals(type.key())
+              ? Math.max(0, UpgradePool.delta(group.spec(), pending.target(), upgrade, pending.count())) : 0;
+    }
     boolean hasMaintenance() { return pending != null; }
     boolean waitingForMaintenance(Group group) { return pending != null && pending.group() == group.id() && group.batch == null; }
     String maintenanceStatus() { return maintenanceStatus; }
@@ -325,6 +340,8 @@ final class DeviceBay {
     CompoundTag save(HolderLookup.Provider registries) {
         CompoundTag data = new CompoundTag();
         data.put("items", items.serializeNBT(registries));
+        CompoundTag availableUpgrades = upgrades.save();
+        if (!availableUpgrades.isEmpty()) data.put("upgrade_pool", availableUpgrades);
         CompoundTag returns = new CompoundTag();
         nodeReturns.forEach((type, handler) -> {
             CompoundTag saved = handler.serializeNBT(registries);
@@ -352,6 +369,10 @@ final class DeviceBay {
     }
 
     void load(HolderLookup.Provider registries, CompoundTag data) {
+        if (data.contains("upgrade_pool") && !data.contains("upgrade_pool", Tag.TAG_COMPOUND)) {
+            throw new IllegalArgumentException("Invalid upgrade pool data");
+        }
+        upgrades.load(data.getCompound("upgrade_pool"));
         if (data.contains("items")) {
             CompoundTag inventory = data.getCompound("items");
             if (inventory.getInt("Size") != SLOTS) throw new IllegalArgumentException("Invalid item inventory size");

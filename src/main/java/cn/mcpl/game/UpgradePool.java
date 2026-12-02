@@ -1,0 +1,75 @@
+package cn.mcpl.game;
+
+import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.integration.MekDevices;
+import cn.mcpl.integration.MekDevices.Type;
+import java.util.EnumMap;
+import mekanism.api.Upgrade;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+
+/** Stores the unassigned items. Effective allocations are owned by the device groups. */
+final class UpgradePool {
+    static final int MAX_HELD = 4096;
+    private final EnumMap<Type, EnumMap<Upgrade, Integer>> free = new EnumMap<>(Type.class);
+
+    UpgradePool() {
+        for (Type type : DeviceBay.NODE_TYPES) free.put(type, new EnumMap<>(Upgrade.class));
+    }
+
+    int available(Type type, Upgrade upgrade) {
+        return free.get(type).getOrDefault(upgrade, 0);
+    }
+
+    void change(Type type, Upgrade upgrade, int delta) {
+        int count = available(type, upgrade) + delta;
+        if (count < 0 || count > MAX_HELD || !type.supports(upgrade)) throw new IllegalArgumentException("Invalid upgrade pool balance");
+        if (count == 0) free.get(type).remove(upgrade);
+        else free.get(type).put(upgrade, count);
+    }
+
+    static int delta(Spec from, Spec to, Upgrade upgrade, int count) {
+        return (count(to, upgrade) - count(from, upgrade)) * count;
+    }
+
+    static int count(Spec spec, Upgrade upgrade) {
+        return switch (upgrade) {
+            case SPEED -> spec.speed();
+            case ENERGY -> spec.energy();
+            case FILTER -> spec.filter() ? 1 : 0;
+            case MUFFLING -> spec.muffling() ? 1 : 0;
+            default -> 0;
+        };
+    }
+
+    CompoundTag save() {
+        CompoundTag data = new CompoundTag();
+        free.forEach((type, available) -> {
+            if (!available.isEmpty()) {
+                CompoundTag node = new CompoundTag();
+                available.forEach((upgrade, count) -> node.putInt(upgrade.getSerializedName(), count));
+                data.put(type.key(), node);
+            }
+        });
+        return data;
+    }
+
+    void load(CompoundTag data) {
+        free.values().forEach(EnumMap::clear);
+        for (String key : data.getAllKeys()) {
+            Type type = MekDevices.type(key);
+            if (!free.containsKey(type) || !data.contains(key, Tag.TAG_COMPOUND)) throw new IllegalArgumentException("Invalid upgrade pool node");
+            CompoundTag node = data.getCompound(key);
+            int entries = 0;
+            for (Upgrade upgrade : Upgrade.values()) {
+                String name = upgrade.getSerializedName();
+                if (!node.contains(name)) continue;
+                int count = node.getInt(name);
+                if (!node.contains(name, Tag.TAG_INT) || count <= 0) throw new IllegalArgumentException("Invalid upgrade pool item count");
+                change(type, upgrade, count);
+                entries++;
+            }
+            if (entries != node.size()) throw new IllegalArgumentException("Unknown upgrade in pool");
+        }
+    }
+}

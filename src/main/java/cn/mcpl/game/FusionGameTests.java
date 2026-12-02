@@ -8,6 +8,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Objects;
 import mekanism.api.Action;
+import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
@@ -388,6 +389,41 @@ public final class FusionGameTests {
               && after.devices.items.getStackInSlot(1).getCount() == 7 && after.tank(FusionPort.WATER).amount() == 37,
               "Broken controller duplicated waste or lost unrelated inventory");
         manager.removeRadiationSource(level, pos);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void sharedUpgradeBalancesSurviveLegacyMigration(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        helper.setBlock(destination, McplMod.LINE.get());
+        LineBlockEntity original = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var registries = helper.getLevel().registryAccess();
+        var legacy = original.saveCustomOnly(registries);
+        var devices = legacy.getCompound("mcpl_state").getCompound("devices");
+        var installed = DeviceBay.writeSpec(Type.PUMP.spec(0, 0, true, false));
+        installed.putInt("id", 4);
+        installed.putInt("count", 20);
+        devices.getList("groups", net.minecraft.nbt.Tag.TAG_COMPOUND).add(installed);
+        var maintenance = new CompoundTag();
+        maintenance.putInt("group", 4);
+        maintenance.putInt("count", 2);
+        maintenance.putBoolean("local", true);
+        maintenance.put("target", DeviceBay.writeSpec(Type.PUMP.spec(1, 0, true, false)));
+        devices.put("maintenance", maintenance);
+        original.loadWithComponents(legacy, registries);
+        helper.assertTrue(!original.frozen() && original.devices.allocated(Type.PUMP, Upgrade.FILTER) == 20
+              && original.devices.prepaid(Type.PUMP, Upgrade.SPEED) == 2
+              && original.devices.upgrades.available(Type.PUMP, Upgrade.FILTER) == 0,
+              "Legacy allocations and payments were not recovered");
+        original.devices.upgrades.change(Type.PUMP, Upgrade.FILTER, 4);
+        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
+        helper.assertTrue(!restored.frozen() && restored.devices.allocated(Type.PUMP, Upgrade.FILTER) == 20
+              && restored.devices.prepaid(Type.PUMP, Upgrade.SPEED) == 2
+              && restored.devices.upgrades.available(Type.PUMP, Upgrade.FILTER) == 4,
+              "Reload duplicated or lost saved upgrades");
         helper.succeed();
     }
 
