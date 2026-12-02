@@ -7,11 +7,17 @@ import cn.mcpl.game.LineMenu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import mekanism.client.SpecialColors;
+import mekanism.client.gui.GuiMekanism;
+import mekanism.client.gui.element.GuiInsetElement;
+import mekanism.client.gui.element.button.MekanismButton;
+import mekanism.client.render.MekanismRenderer;
 import mekanism.common.lib.transmitter.TransmissionType;
+import mekanism.common.util.MekanismUtils;
+import mekanism.common.util.MekanismUtils.ResourceType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -21,13 +27,12 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
-public final class LineScreen extends AbstractContainerScreen<LineMenu> {
+public final class LineScreen extends GuiMekanism<LineMenu> {
     private final List<Button> panel = new ArrayList<>();
+    private final LineDashboard dashboard;
     private int tab = DASHBOARD_TAB;
-    private int returnFromSides = DASHBOARD_TAB;
     private TransmissionType sideMedium = TransmissionType.FLUID;
     private Node node = Node.PUMP;
     private int groupIndex;
@@ -52,6 +57,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
 
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
+        dashboard = new LineDashboard(menu);
         imageWidth = LineDashboard.WIDTH;
         imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
@@ -63,29 +69,28 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void init() {
-        imageWidth = compactPanel() ? LineDashboard.WIDTH : 318;
-        imageHeight = compactPanel() ? LineDashboard.HEIGHT : 237;
+        imageWidth = tab == DASHBOARD_TAB ? LineDashboard.WIDTH : 318;
+        imageHeight = tab == DASHBOARD_TAB ? LineDashboard.HEIGHT : 237;
+        menu.setSlotsVisible(tab != 0 && tab != DASHBOARD_TAB);
         super.init();
-        menu.setSlotsVisible(tab != 0 && !compactPanel());
+    }
+
+    @Override protected void addGuiElements() {
+        super.addGuiElements();
         panel.clear();
         if (tab == DASHBOARD_TAB) {
+            dashboard.addGauges(this, this::addRenderableWidget);
             addDashboardTab("mcpl.tab.overview", 23, LineDashboard.TabIcon.FLOW, () -> switchTab(0));
-            addDashboardTab("mcpl.tab.sides", 48, LineDashboard.TabIcon.SIDES, () -> openSides(sideMedium));
+            var sides = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "configuration.png"), this, menu, -26, 48, 26, 18, true) {
+                @Override protected void colorTab(GuiGraphics graphics) { MekanismRenderer.color(graphics, SpecialColors.TAB_CONFIGURATION); }
+                @Override public void onClick(double x, double y, int button) { openSides(sideMedium); }
+            };
+            sides.setTooltip(Tooltip.create(Component.translatable("mcpl.tab.sides")));
+            addRenderableWidget(sides);
             addDashboardTab("mcpl.tab.recovery", 73, LineDashboard.TabIcon.RECOVERY, () -> switchTab(3));
             addDashboardControl("pause", 10, LineMenu.PAUSE);
             addDashboardControl("redstone", 75, LineMenu.REDSTONE);
             addDashboardControl("pack", 140, LineMenu.PACK);
-        } else if (tab == SIDE_TAB) {
-            int x = 12;
-            for (TransmissionType medium : LineDashboard.MEDIA) {
-                var button = new LineButton(leftPos + x, topPos + 27, 60, Component.translatable(medium.getTranslationKey()), ignored -> showSideMedium(medium));
-                button.setSelected(medium == sideMedium);
-                addRenderableWidget(button);
-                x += 64;
-            }
-            var close = new LineButton(leftPos + 187, topPos + 5, 19, Component.literal("×"), ignored -> switchTab(returnFromSides));
-            close.setTooltip(Tooltip.create(Component.translatable("gui.back")));
-            addRenderableWidget(close);
         } else {
             String[] labels = {"dashboard", "overview", "recovery", "sides"};
             for (int i = 0; i < labels.length; i++) {
@@ -102,27 +107,21 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         }
     }
 
-    private boolean compactPanel() { return tab == DASHBOARD_TAB || tab == SIDE_TAB; }
-
     private void addDashboardTab(String label, int y, LineDashboard.TabIcon icon, Runnable action) {
         addRenderableWidget(new LineDashboard.Tab(leftPos - 22, topPos + y, Component.translatable(label), icon, action));
     }
 
     private void addDashboardControl(String action, int x, int command) {
-        var button = new LineButton(leftPos + x, topPos + 126, 62, Component.translatable("mcpl.dashboard." + action),
-              ignored -> send(command, 0, 0, 0));
+        var button = new MekanismButton(this, x, 126, 62, 17, Component.translatable("mcpl.dashboard." + action),
+              (element, mouseX, mouseY) -> { send(command, 0, 0, 0); return true; }, null);
         button.setTooltip(Tooltip.create(Component.translatable("mcpl.control." + action)));
         addRenderableWidget(button);
     }
 
     private void openSides(TransmissionType medium) {
-        returnFromSides = tab;
-        showSideMedium(medium);
-    }
-
-    private void showSideMedium(TransmissionType medium) {
-        sideMedium = medium;
-        switchTab(SIDE_TAB);
+        if (getWindows().isEmpty()) {
+            addWindow(new LineSideWindow(this, menu::view, medium, selected -> sideMedium = selected));
+        }
     }
 
     private void switchTab(int target) {
@@ -245,6 +244,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {
+        if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
         if (tab == 0 && button == 0) {
             Node clicked = LineGraph.nodeAt(x - leftPos, y - topPos);
             if (clicked != null) {
@@ -266,24 +266,15 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             }
         }
         var slot = getSlotUnderMouse();
-        if (tab != 0 && !compactPanel() && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
+        if (tab != 0 && tab != DASHBOARD_TAB && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
         return super.mouseClicked(x, y, button);
     }
 
-    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (tab == SIDE_TAB && key == GLFW.GLFW_KEY_ESCAPE) {
-            switchTab(returnFromSides);
-            return true;
-        }
-        return super.keyPressed(key, scanCode, modifiers);
-    }
-
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
+        if (tab == DASHBOARD_TAB) dashboard.sync();
         super.render(graphics, x, y, delta);
-        renderTooltip(graphics, x, y);
+        if (!getWindows().isEmpty()) return;
         if (tab == 0) LineGraph.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
-        if (tab == DASHBOARD_TAB) LineDashboard.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
-        if (tab == SIDE_TAB) LineDashboard.sideTooltip(graphics, font, menu.view(), sideMedium, x, y, x - leftPos, y - topPos);
         if (tab == 0 && x >= leftPos + 159 && x < leftPos + 232 && y >= topPos + 5 && y < topPos + 22) {
             var view = menu.view();
             graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", FusionPort.ENERGY.amount(view), FusionPort.ENERGY.capacity(view)), x, y);
@@ -307,8 +298,8 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
-        if (compactPanel()) {
-            LineDashboard.frame(graphics, leftPos, topPos, imageWidth, imageHeight);
+        if (tab == DASHBOARD_TAB) {
+            super.renderBg(graphics, delta, x, y);
             return;
         }
         int right = leftPos + imageWidth;
@@ -344,14 +335,10 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
         graphics.renderOutline(x, y, width, height, 0xff8da5a4);
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int x, int y) {
+    @Override protected void drawForegroundText(GuiGraphics graphics, int x, int y) {
         CompoundTag view = menu.view();
         if (tab == DASHBOARD_TAB) {
             LineDashboard.draw(graphics, font, title, view);
-            return;
-        }
-        if (tab == SIDE_TAB) {
-            LineDashboard.drawSides(graphics, font, view, sideMedium);
             return;
         }
         draw(graphics, title, 9, 9, 146, 0xffe5f5ec);

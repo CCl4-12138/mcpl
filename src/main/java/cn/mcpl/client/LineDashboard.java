@@ -1,26 +1,26 @@
 package cn.mcpl.client;
 
 import cn.mcpl.game.FusionPort;
+import cn.mcpl.game.LineMenu;
 import java.util.List;
-import java.util.Optional;
-import mekanism.api.RelativeSide;
+import java.util.function.Consumer;
 import mekanism.api.chemical.ChemicalStack;
-import mekanism.client.gui.GuiUtils;
-import mekanism.client.gui.GuiUtils.TilingDirection;
-import mekanism.client.render.MekanismRenderer;
-import mekanism.client.render.MekanismRenderer.FluidTextureType;
-import mekanism.common.lib.transmitter.TransmissionType;
-import mekanism.common.util.MekanismUtils;
-import mekanism.common.util.MekanismUtils.ResourceType;
+import mekanism.api.chemical.IChemicalTank;
+import mekanism.client.gui.element.GuiElement;
+import mekanism.client.gui.element.bar.GuiBar.IBarInfoHandler;
+import mekanism.client.gui.element.bar.GuiVerticalPowerBar;
+import mekanism.client.gui.element.gauge.GaugeType;
+import mekanism.client.gui.element.gauge.GuiChemicalGauge;
+import mekanism.client.gui.element.gauge.GuiFluidGauge;
+import mekanism.common.capabilities.chemical.VariableCapacityChemicalTank;
+import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
+import mekanism.common.tile.component.config.DataType;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -28,48 +28,78 @@ import net.neoforged.neoforge.fluids.FluidStack;
 final class LineDashboard {
     static final int WIDTH = 212;
     static final int HEIGHT = 148;
-    static final List<TransmissionType> MEDIA = List.of(TransmissionType.FLUID, TransmissionType.CHEMICAL, TransmissionType.ENERGY);
     private static final int TEXT = 0xff333333;
-    private static final int DIM_TEXT = 0xff515151;
     private static final int TANK_Y = 46;
     private static final int TANK_WIDTH = 24;
     private static final int TANK_HEIGHT = 42;
-    private static final ResourceLocation CONFIG_ICON = MekanismUtils.getResource(ResourceType.GUI, "configuration.png");
 
-    private record Gauge(FusionPort port, int x) {}
-    private record Face(RelativeSide side, int x, int y) {}
+    private final LineMenu menu;
+    private final VariableCapacityFluidTank water;
+    private final IChemicalTank fuel;
+    private final IChemicalTank oxygen;
+    private CompoundTag displayed;
 
-    private static final List<Gauge> GAUGES = List.of(new Gauge(FusionPort.WATER, 23),
-          new Gauge(FusionPort.FUEL, 82), new Gauge(FusionPort.OXYGEN, 128));
-    private static final List<Face> FACES = List.of(new Face(RelativeSide.TOP, 83, 51),
-          new Face(RelativeSide.LEFT, 35, 71), new Face(RelativeSide.FRONT, 83, 71), new Face(RelativeSide.RIGHT, 131, 71),
-          new Face(RelativeSide.BACK, 35, 91), new Face(RelativeSide.BOTTOM, 83, 91));
+    LineDashboard(LineMenu menu) {
+        this.menu = menu;
+        water = VariableCapacityFluidTank.input(() -> (int) FusionPort.WATER.capacity(menu.view()), stack -> true, null);
+        fuel = VariableCapacityChemicalTank.createAllValid(() -> FusionPort.FUEL.capacity(menu.view()), null);
+        oxygen = VariableCapacityChemicalTank.createAllValid(() -> FusionPort.OXYGEN.capacity(menu.view()), null);
+    }
 
-    private LineDashboard() {}
+    void sync() {
+        CompoundTag view = menu.view();
+        if (view == displayed) return;
+        displayed = view;
+        water.setStack(new FluidStack(FusionPort.WATER.fluid(), (int) FusionPort.WATER.amount(view)));
+        fuel.setStack(new ChemicalStack(FusionPort.FUEL.chemical(), FusionPort.FUEL.amount(view)));
+        oxygen.setStack(new ChemicalStack(FusionPort.OXYGEN.chemical(), FusionPort.OXYGEN.amount(view)));
+    }
 
-    static void frame(GuiGraphics graphics, int x, int y, int width, int height) {
-        graphics.fill(x + 2, y + 2, x + width, y + height, 0xff191919);
-        graphics.fill(x, y, x + width - 2, y + height - 2, 0xffbcbcbc);
-        graphics.fill(x, y, x + width - 3, y + 2, 0xfff4f4f4);
-        graphics.fill(x, y + 2, x + 2, y + height - 3, 0xfff4f4f4);
-        graphics.fill(x + width - 3, y + 2, x + width - 2, y + height - 2, 0xff707070);
-        graphics.fill(x + 2, y + height - 3, x + width - 2, y + height - 2, 0xff707070);
+    void addGauges(LineScreen screen, Consumer<GuiElement> addWidget) {
+        var input = new GuiFluidGauge(() -> water, () -> List.of(water), GaugeType.STANDARD.with(DataType.INPUT),
+              screen, 23, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+            @Override public List<Component> getTooltipText() { return List.of(amountLabel(FusionPort.WATER)); }
+        };
+        addWidget.accept(input.setLabel(name(FusionPort.WATER)));
+        addWidget.accept(outputGauge(screen, fuel, FusionPort.FUEL, 82, DataType.OUTPUT_1));
+        addWidget.accept(outputGauge(screen, oxygen, FusionPort.OXYGEN, 128, DataType.OUTPUT_2));
+        addWidget.accept(new GuiVerticalPowerBar(screen, new IBarInfoHandler() {
+            @Override public Component getTooltip() {
+                var view = menu.view();
+                return Component.translatable("mcpl.field.charge", FusionPort.ENERGY.amount(view), FusionPort.ENERGY.capacity(view));
+            }
+
+            @Override public double getLevel() {
+                var view = menu.view();
+                long capacity = FusionPort.ENERGY.capacity(view);
+                return capacity <= 0 ? 0 : Math.min(1, FusionPort.ENERGY.amount(view) / (double) capacity);
+            }
+        }, 180, TANK_Y, TANK_HEIGHT - 2));
+    }
+
+    private GuiChemicalGauge outputGauge(LineScreen screen, IChemicalTank tank, FusionPort port, int x, DataType type) {
+        var gauge = new GuiChemicalGauge(() -> tank, () -> List.of(tank), GaugeType.STANDARD.with(type),
+              screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+            @Override public List<Component> getTooltipText() { return List.of(amountLabel(port)); }
+        };
+        return gauge.setLabel(name(port));
+    }
+
+    private Component amountLabel(FusionPort port) {
+        var view = menu.view();
+        return Component.translatable("mcpl.gauge.amount", port.amount(view), port.capacity(view));
     }
 
     static void draw(GuiGraphics graphics, Font font, Component title, CompoundTag view) {
-        centered(graphics, font, title, WIDTH / 2, 10, TEXT);
-        recess(graphics, 10, 27, 192, 83);
+        centered(graphics, font, title, WIDTH / 2, 10);
         graphics.fill(63, 32, 64, 106, 0xffa0a0a0);
         graphics.fill(163, 32, 164, 106, 0xffa0a0a0);
-        centered(graphics, font, Component.translatable("mcpl.dashboard.inputs"), 36, 34, TEXT);
-        centered(graphics, font, Component.translatable("mcpl.dashboard.outputs"), 117, 34, TEXT);
-        for (Gauge gauge : GAUGES) drawGauge(graphics, font, view, gauge);
-
-        recess(graphics, 177, 46, 13, 42);
-        int chargeHeight = scaled(FusionPort.ENERGY, view, 38);
-        if (chargeHeight > 0) graphics.fillGradient(179, 86 - chargeHeight, 188, 86, 0xff94ec8b, 0xff38863e);
-        centered(graphics, font, Component.translatable("mcpl.dashboard.energy"), 183, 90, TEXT);
-        drawAmount(graphics, font, FusionPort.ENERGY, view, 183);
+        centered(graphics, font, Component.translatable("mcpl.dashboard.inputs"), 36, 34);
+        centered(graphics, font, Component.translatable("mcpl.dashboard.outputs"), 117, 34);
+        drawAmount(graphics, font, FusionPort.WATER, view, 35, name(FusionPort.WATER));
+        drawAmount(graphics, font, FusionPort.FUEL, view, 94, name(FusionPort.FUEL));
+        drawAmount(graphics, font, FusionPort.OXYGEN, view, 140, name(FusionPort.OXYGEN));
+        drawAmount(graphics, font, FusionPort.ENERGY, view, 183, Component.translatable("mcpl.dashboard.energy"));
 
         boolean enabled = view.getBoolean("enabled");
         String result = view.getString("result");
@@ -82,126 +112,20 @@ final class LineDashboard {
         graphics.drawString(font, statusText, 19, 113, TEXT, false);
     }
 
-    private static void drawGauge(GuiGraphics graphics, Font font, CompoundTag view, Gauge gauge) {
-        FusionPort port = gauge.port();
-        int x = gauge.x();
-        recess(graphics, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT);
-        graphics.renderOutline(x + 1, TANK_Y + 1, TANK_WIDTH - 2, TANK_HEIGHT - 2, color(port));
-        int filled = scaled(port, view, TANK_HEIGHT - 4);
-        if (filled > 0) {
-            TextureAtlasSprite sprite;
-            if (port.fluid() != null) {
-                var stack = new FluidStack(port.fluid(), 1);
-                sprite = MekanismRenderer.getFluidTexture(stack, FluidTextureType.STILL);
-                MekanismRenderer.color(graphics, stack);
-            } else {
-                var stack = new ChemicalStack(port.chemical(), 1);
-                sprite = MekanismRenderer.getChemicalTexture(stack);
-                MekanismRenderer.color(graphics, stack);
-            }
-            GuiUtils.drawTiledSprite(graphics, x + 2, TANK_Y + TANK_HEIGHT - 2, 0,
-                  TANK_WIDTH - 4, filled, sprite, 16, 16, 0, TilingDirection.UP_RIGHT);
-            MekanismRenderer.resetColor(graphics);
-        }
-        for (int tick = 1; tick < 5; tick++) {
-            int y = TANK_Y + 2 + tick * (TANK_HEIGHT - 4) / 5;
-            graphics.fill(x + 2, y, x + (tick == 3 ? 12 : 8), y + 1, 0xb6222222);
-        }
-        int center = x + TANK_WIDTH / 2;
-        centered(graphics, font, name(port), center, 90, TEXT);
-        drawAmount(graphics, font, port, view, center);
-    }
-
-    private static void drawAmount(GuiGraphics graphics, Font font, FusionPort port, CompoundTag view, int center) {
+    private static void drawAmount(GuiGraphics graphics, Font font, FusionPort port, CompoundTag view, int center, Component label) {
+        centered(graphics, font, label, center, 90);
         String amount = LineGraph.compact(port.amount(view)).replace(".0k", "k").replace(".0M", "M");
         String unit = port == FusionPort.ENERGY ? " J" : " mB";
-        centered(graphics, font, Component.literal(amount + unit), center, 100, TEXT);
-    }
-
-    static void drawSides(GuiGraphics graphics, Font font, CompoundTag view, TransmissionType medium) {
-        centered(graphics, font, Component.translatable("mcpl.side.title"), WIDTH / 2, 10, TEXT);
-        Direction facing = Direction.byName(view.getString("facing"));
-        for (Face face : FACES) {
-            FusionPort port = portFor(face, medium);
-            recess(graphics, face.x(), face.y(), 46, 18);
-            if (port != null) graphics.fill(face.x() + 2, face.y() + 2, face.x() + 44, face.y() + 4, color(port));
-            Component label = Component.translatable("mcpl.side.face." + face.side().getSerializedName());
-            if (port != null) label = Component.translatable("mcpl.side.badge." + port.key());
-            centered(graphics, font, label, face.x() + 23, face.y() + 6, port == null ? DIM_TEXT : TEXT);
-        }
-        if (facing != null) centered(graphics, font, Component.translatable("mcpl.side.facing", direction(facing)), WIDTH / 2, 116, TEXT);
-        centered(graphics, font, Component.translatable("mcpl.side.fixed"), WIDTH / 2, 131, DIM_TEXT);
-    }
-
-    static void tooltip(GuiGraphics graphics, Font font, CompoundTag view, int x, int y, int localX, int localY) {
-        for (Gauge gauge : GAUGES) {
-            if (!inside(localX, localY, gauge.x() - 4, TANK_Y, TANK_WIDTH + 8, 57)) continue;
-            FusionPort port = gauge.port();
-            graphics.renderTooltip(font, List.of(name(port), Component.translatable(port.input() ? "mcpl.dashboard.inputs" : "mcpl.dashboard.outputs"),
-                  Component.translatable("mcpl.gauge.amount", port.amount(view), port.capacity(view))), Optional.empty(), x, y);
-            return;
-        }
-        if (inside(localX, localY, 166, 46, 34, 63)) {
-            graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", FusionPort.ENERGY.amount(view), FusionPort.ENERGY.capacity(view)), x, y);
-        }
-    }
-
-    static void sideTooltip(GuiGraphics graphics, Font font, CompoundTag view, TransmissionType medium, int x, int y, int localX, int localY) {
-        Direction facing = Direction.byName(view.getString("facing"));
-        if (facing == null) return;
-        for (Face face : FACES) {
-            if (!inside(localX, localY, face.x(), face.y(), 46, 18)) continue;
-            FusionPort port = portFor(face, medium);
-            Component title = Component.translatable("mcpl.side.face." + face.side().getSerializedName())
-                  .append(" · ").append(direction(face.side().getDirection(facing)));
-            graphics.renderTooltip(font, List.of(title, Component.translatable("mcpl.side.role." + (port == null ? "none" : port.key()))),
-                  Optional.empty(), x, y);
-            return;
-        }
-    }
-
-    private static FusionPort portFor(Face face, TransmissionType medium) {
-        FusionPort port = FusionPort.forFace(face.side());
-        return port != null && port.medium() == medium ? port : null;
-    }
-
-    private static Component direction(Direction direction) {
-        return Component.translatable("mcpl.direction." + direction.getSerializedName());
+        centered(graphics, font, Component.literal(amount + unit), center, 100);
     }
 
     private static Component name(FusionPort port) { return Component.translatable("mcpl.gauge." + port.key()); }
 
-    private static int scaled(FusionPort port, CompoundTag view, int height) {
-        long amount = port.amount(view), capacity = port.capacity(view);
-        return amount <= 0 || capacity <= 0 ? 0 : Math.max(1, (int) Math.round(Math.min(1, (double) amount / capacity) * height));
+    private static void centered(GuiGraphics graphics, Font font, Component text, int x, int y) {
+        graphics.drawString(font, text, x - font.width(text) / 2, y, TEXT, false);
     }
 
-    private static boolean inside(int mouseX, int mouseY, int x, int y, int width, int height) {
-        return mouseX >= x && mouseY >= y && mouseX < x + width && mouseY < y + height;
-    }
-
-    private static int color(FusionPort port) {
-        return switch (port) {
-            case WATER -> 0xff315c90;
-            case FUEL -> 0xff80508c;
-            case OXYGEN -> 0xff347b85;
-            case ENERGY -> 0xff438c3d;
-        };
-    }
-
-    private static void recess(GuiGraphics graphics, int x, int y, int width, int height) {
-        graphics.fill(x, y, x + width, y + height, 0xff969696);
-        graphics.fill(x, y, x + width - 1, y + 1, 0xff575757);
-        graphics.fill(x, y, x + 1, y + height - 1, 0xff575757);
-        graphics.fill(x + 1, y + height - 1, x + width, y + height, 0xffe3e3e3);
-        graphics.fill(x + width - 1, y + 1, x + width, y + height, 0xffe3e3e3);
-    }
-
-    private static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int color) {
-        graphics.drawString(font, text, x - font.width(text) / 2, y, color, false);
-    }
-
-    enum TabIcon { FLOW, SIDES, RECOVERY }
+    enum TabIcon { FLOW, RECOVERY }
 
     static final class Tab extends Button {
         private final TabIcon icon;
@@ -213,12 +137,14 @@ final class LineDashboard {
         }
 
         @Override protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            frame(graphics, getX(), getY(), getWidth(), getHeight());
-            int x = getX() + 3, y = getY() + 3;
+            int left = getX(), top = getY();
+            graphics.fill(left + 2, top + 2, left + getWidth(), top + getHeight(), 0xff191919);
+            graphics.fill(left, top, left + 21, top + 20, 0xffbcbcbc);
+            graphics.fill(left, top, left + 20, top + 2, 0xfff4f4f4);
+            graphics.fill(left, top + 2, left + 2, top + 19, 0xfff4f4f4);
+            int x = left + 3, y = top + 3;
             graphics.fill(x, y, x + 16, y + 16, isHoveredOrFocused() ? 0xffdfdfdf : 0xff9b9b9b);
-            if (icon == TabIcon.SIDES) {
-                graphics.blit(CONFIG_ICON, x - 1, y - 1, 0, 0, 18, 18, 18, 18);
-            } else if (icon == TabIcon.RECOVERY) {
+            if (icon == TabIcon.RECOVERY) {
                 graphics.renderItem(new ItemStack(Items.CHEST), x, y);
             } else {
                 graphics.fill(x + 4, y + 4, x + 12, y + 6, TEXT);
