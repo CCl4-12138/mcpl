@@ -15,7 +15,8 @@ public final class LineFlow {
         INFUSE("infuse", Type.INFUSER, -1),
         WATER(FusionPort.WATER),
         OXYGEN(FusionPort.OXYGEN),
-        FUEL(FusionPort.FUEL);
+        FUEL(FusionPort.FUEL),
+        ENRICH("enrich", Type.ENRICHER, -1);
 
         private final String key;
         private final Type device;

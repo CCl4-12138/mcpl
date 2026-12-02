@@ -8,6 +8,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Objects;
 import mekanism.api.Action;
+import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.lib.transmitter.ConnectionType;
@@ -480,6 +481,47 @@ public final class FusionGameTests {
               && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 1
               && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
               "Retrieval returned embedded upgrades or lost shared items");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void nativeFactoriesEnrichInParallelAndSurvivePacking(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
+        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var type = Type.ENRICHER;
+        var basic = type.spec(0, 0, false, false).withTier(1);
+        helper.assertTrue(line.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && line.devices.installShared(MekDevices.make(basic, 1), 1, type).equals("mcpl.ok.installed")
+              && line.devices.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.error.node_machine"),
+              "The enrichment preset did not classify or restrict its equipment");
+        var level = helper.getLevel();
+        var inputs = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(inputs.insertItem(0, new ItemStack(Items.RAW_IRON, 12), false).isEmpty(),
+              "Input port did not accept the raw iron recipe material");
+        line.battery.add(1_000_000, false);
+        line.workshop.tick(level);
+        var factory = line.devices.groups.lastEntry().getValue();
+        helper.assertTrue(line.devices.groups.firstEntry().getValue().batch.participants() == 1
+              && factory.batch.participants() == 3 && factory.idle() == 0 && line.workshop.output.reserved() == 16,
+              "Enrichment did not start 1 ordinary and 3 factory lanes");
+        var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
+        helper.assertTrue(packed.is(McplMod.ENRICHMENT_ITEM.get()), "Enrichment controller lost its preset identity in the drop");
+        McplMod.ENRICHMENT_LINE.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(!restored.frozen() && restored.workshop.output.reserved() == 16
+              && restored.devices.groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
+        int period = MekDevices.enrichmentPeriod(basic);
+        for (int tick = 1; tick < period; tick++) restored.workshop.tick(level);
+        var outputs = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
+        ItemStack dust = outputs.extractItem(0, 64, false);
+        helper.assertTrue(dust.getCount() == 16 && ItemStack.isSameItemSameComponents(dust, EnrichmentRuntime.prototype(false))
+              && restored.workshop.input.amount() == 0, "Parallel lanes did not produce the real Mek recipe output");
+        var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(restored.devices.removeToCursor(factory.id(), returned::set).equals("mcpl.ok.removed")
+              && returned.get().is(type.item(1)), "Returning a factory lost its grade");
         helper.succeed();
     }
 

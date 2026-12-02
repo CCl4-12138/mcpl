@@ -26,13 +26,24 @@ public final class McplMod {
     private static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MOD_ID);
 
     public static final String LINE_ID = "fusion_line";
+    public static final String ENRICHMENT_ID = "enrichment_line";
     public static final net.neoforged.neoforge.registries.DeferredBlock<LineBlock> LINE = BLOCKS.register(LINE_ID,
           () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion()));
     public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> LINE_ITEM = ITEMS.register(LINE_ID, () -> new BlockItem(LINE.get(), new Item.Properties()));
+    public static final net.neoforged.neoforge.registries.DeferredBlock<LineBlock> ENRICHMENT_LINE = BLOCKS.register(ENRICHMENT_ID,
+          () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion()));
+    public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> ENRICHMENT_ITEM = ITEMS.register(ENRICHMENT_ID,
+          () -> new BlockItem(ENRICHMENT_LINE.get(), new Item.Properties()));
     public static final java.util.function.Supplier<BlockEntityType<LineBlockEntity>> LINE_ENTITY = ENTITIES.register(LINE_ID,
-          () -> BlockEntityType.Builder.of(LineBlockEntity::new, LINE.get()).build(null));
+          () -> BlockEntityType.Builder.of(LineBlockEntity::new, LINE.get(), ENRICHMENT_LINE.get()).build(null));
     public static final java.util.function.Supplier<MenuType<LineMenu>> LINE_MENU = MENUS.register(LINE_ID,
           () -> IMenuTypeExtension.create((id, inventory, buffer) -> new LineMenu(id, inventory)));
+    public static final java.util.function.Supplier<MenuType<LineMenu>> ENRICHMENT_MENU = MENUS.register(ENRICHMENT_ID,
+          () -> IMenuTypeExtension.create((id, inventory, buffer) -> new LineMenu(id, inventory, null, true)));
+
+    public static boolean isController(net.minecraft.world.item.ItemStack stack) {
+        return stack.is(LINE_ITEM.get()) || stack.is(ENRICHMENT_ITEM.get());
+    }
 
     public McplMod(IEventBus bus) {
         BLOCKS.register(bus);
@@ -51,9 +62,14 @@ public final class McplMod {
               LINE_ENTITY.get(), LineBlockEntity::waterPort);
         event.registerBlockEntity(mekanism.common.capabilities.Capabilities.CHEMICAL.block(),
               LINE_ENTITY.get(), LineBlockEntity::chemicalPort);
+        event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,
+              LINE_ENTITY.get(), LineBlockEntity::itemPort);
     }
 
     private void creativeTab(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(LINE_ITEM);
+        if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
+            event.accept(LINE_ITEM);
+            event.accept(ENRICHMENT_ITEM);
+        }
     }
 }

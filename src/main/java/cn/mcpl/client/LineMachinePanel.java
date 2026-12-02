@@ -35,19 +35,21 @@ final class LineMachinePanel {
     private final LineMenu menu;
     private Node node;
     private int groupId;
+    private int tier;
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
     void select(Node node) {
         this.node = node;
         groupId = 0;
+        tier = 0;
     }
 
     MekDevices.Type type() { return node.device(); }
 
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget) {
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 79, 43)
-              .stored(() -> new ItemStack(type().item())).hover(slot -> machineTooltip())
+              .stored(() -> new ItemStack(type().item(tier))).hover(slot -> machineTooltip())
               .setRenderHover(true).click((element, x, y) -> useMachineSlot()));
         addWidget.accept(new MekanismButton(screen, 38, 46, 22, 13, Component.literal("<"),
               (element, x, y) -> { selectGroup(-1); return true; }));
@@ -93,7 +95,7 @@ final class LineMachinePanel {
 
     private List<Component> machineTooltip() {
         var tooltip = new ArrayList<Component>();
-        tooltip.add(Component.translatable("block.mekanism." + type().key()));
+        tooltip.add(new ItemStack(type().item(tier)).getHoverName());
         var group = selected();
         if (!group.isEmpty()) {
             var levels = MekDevices.counts(spec(group));
@@ -127,7 +129,7 @@ final class LineMachinePanel {
         var groups = new ArrayList<CompoundTag>();
         for (Tag tag : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) tag;
-            if (type().key().equals(group.getString("type"))) groups.add(group);
+            if (type().key().equals(group.getString("type")) && group.getInt("tier") == tier) groups.add(group);
         }
         return groups;
     }
@@ -146,7 +148,37 @@ final class LineMachinePanel {
     }
 
     private static Spec spec(CompoundTag group) {
-        return new Spec(group.getString("type"), group.getInt("speed"), group.getInt("energy"), group.getBoolean("filter"), group.getBoolean("quiet"));
+        return new Spec(group.getString("type"), group.getInt("speed"), group.getInt("energy"), group.getBoolean("filter"),
+              group.getBoolean("quiet"), group.getInt("tier"));
+    }
+
+    void addFactoryTiers(LineScreen screen, Consumer<GuiElement> addWidget) {
+        for (int i = 0; i <= 4; i++) {
+            int level = i;
+            addWidget.accept(new MekanismButton(screen, 175, 26 + i * 18, 44, 16, tierLabel(i),
+                  (element, x, y) -> {
+                      tier = level;
+                      groupId = 0;
+                      return true;
+                  }));
+        }
+    }
+
+    static Component tierLabel(int tier) { return Component.translatable("mcpl.pilot.tier." + tier); }
+
+    private void drawFactoryTiers(GuiGraphics graphics, Font font) {
+        graphics.fill(169, 26, 170, 223, 0xff969696);
+        centered(graphics, font, Component.translatable("mcpl.pilot.count_channels"), 217, 10, 86);
+        var list = menu.view().getList("groups", Tag.TAG_COMPOUND);
+        int[] counts = new int[5];
+        for (Tag raw : list) {
+            var entry = (CompoundTag) raw;
+            if (type().key().equals(entry.getString("type"))) counts[entry.getInt("tier")] += entry.getInt("count");
+        }
+        for (int i = 0; i <= 4; i++) {
+            centered(graphics, font, Component.literal((i == tier ? "• " : "") + counts[i] + "/" + counts[i] * type().channels(i)),
+                  242, 30 + 18 * i, 43);
+        }
     }
 
     private CompoundTag pool() { return menu.view().getCompound("upgrade_pools").getCompound(type().key()); }
@@ -158,11 +190,13 @@ final class LineMachinePanel {
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, Component.translatable("block.mekanism." + type().key()), 88, 10, 160);
+        centered(graphics, font, menu.enrichment() ? Component.translatable("block.mcpl.enrichment_line")
+              : Component.translatable("block.mekanism." + type().key()), 88, 10, 160);
+        if (menu.enrichment()) drawFactoryTiers(graphics, font);
         var groups = groups();
         var group = selected();
         Component summary = groups.isEmpty() ? Component.translatable("mcpl.machine.empty")
-              : Component.translatable("mcpl.machine.ordinary", groups.stream().mapToInt(entry -> entry.getInt("count")).sum(),
+              : Component.translatable("mcpl.machine.ordinary", tierLabel(tier), groups.stream().mapToInt(entry -> entry.getInt("count")).sum(),
                     groups.indexOf(group) + 1, groups.size(), group.getInt("count"));
         centered(graphics, font, summary, 88, 66, 158);
         if (group.getInt("participants") > 0) {

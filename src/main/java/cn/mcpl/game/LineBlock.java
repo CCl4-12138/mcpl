@@ -53,7 +53,7 @@ public final class LineBlock extends BaseEntityBlock {
     protected List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
         BlockEntity entity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         return List.of(entity instanceof LineBlockEntity line ? line.brokenDrop(builder.getLevel().registryAccess())
-              : new ItemStack(McplMod.LINE_ITEM.get()));
+              : new ItemStack(state.is(McplMod.ENRICHMENT_LINE.get()) ? McplMod.ENRICHMENT_ITEM.get() : McplMod.LINE_ITEM.get()));
     }
 
     @Override

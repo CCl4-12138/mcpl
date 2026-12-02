@@ -10,6 +10,7 @@ import mekanism.client.gui.GuiMekanism;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.SlotType;
+import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.lib.transmitter.TransmissionType;
@@ -24,6 +25,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -55,6 +59,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         dashboard = new LineDashboard(menu);
         machine = new LineMachinePanel(menu);
         towers = new LineTowerPanel(menu);
+        if (menu.enrichment()) {
+            page = Page.MACHINE;
+            machine.select(Node.ENRICH);
+        }
         imageWidth = LineDashboard.WIDTH;
         imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
@@ -63,11 +71,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @SubscribeEvent
     public static void register(RegisterMenuScreensEvent event) {
         event.register(McplMod.LINE_MENU.get(), LineScreen::new);
+        event.register(McplMod.ENRICHMENT_MENU.get(), LineScreen::new);
     }
 
     @Override protected void init() {
         imageWidth = switch (page) {
-            case CONTROLLER, MACHINE -> LineDashboard.WIDTH;
+            case CONTROLLER -> LineDashboard.WIDTH;
+            case MACHINE -> menu.enrichment() ? 264 : LineDashboard.WIDTH;
             case FLOW -> LineFlowPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
             default -> 318;
@@ -113,7 +123,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.MACHINE) {
-            addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
+            if (menu.enrichment()) addWorkshopControls();
+            else addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
             machine.addWidgets(this, this::addRenderableWidget);
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
@@ -131,6 +142,33 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
               (element, mouseX, mouseY) -> { action.run(); return true; }, null);
         button.setTooltip(Tooltip.create(Component.translatable(tooltip)));
         addRenderableWidget(button);
+    }
+
+    private void addWorkshopControls() {
+        machine.addFactoryTiers(this, this::addRenderableWidget);
+        addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 184, 124).setRenderHover(true)
+              .stored(() -> workshopIcon(true))
+              .hover(slot -> List.of(Component.translatable("mcpl.pilot.ore", menu.view().getLong("ore"))))
+              .click((element, x, y) -> {
+                  if (!menu.getCarried().isEmpty()) send(LineMenu.WORKSHOP_INPUT, 0, 0, -1);
+                  return true;
+              }));
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 230, 124).setRenderHover(true)
+              .stored(() -> workshopIcon(false))
+              .hover(slot -> List.of(Component.translatable("mcpl.pilot.dust", menu.view().getLong("dust"))))
+              .click((element, x, y) -> {
+                  send(LineMenu.WORKSHOP_OUTPUT, 0, 0, hasShiftDown() ? 1 : 0);
+                  return true;
+              }));
+        addNativeControl("mcpl.control.pause", "mcpl.control.pause", 176, 186, 80, () -> send(LineMenu.PAUSE, 0, 0, 0));
+        addNativeControl("mcpl.control.pack", "mcpl.control.pack", 176, 206, 80, () -> send(LineMenu.PACK, 0, 0, 0));
+    }
+
+    private ItemStack workshopIcon(boolean input) {
+        ItemStack item = new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron")));
+        int count = (int) Math.min(item.getMaxStackSize(), menu.view().getLong(input ? "ore" : "dust"));
+        return item.copyWithCount(Math.max(1, count));
     }
 
     private void openSides(TransmissionType medium) {
@@ -236,7 +274,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && getWindows().isEmpty() && page != Page.CONTROLLER) {
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE && !menu.enrichment() && getWindows().isEmpty() && page != Page.CONTROLLER) {
             openPage(page == Page.MACHINE || page == Page.TOWER ? Page.FLOW : page == Page.RECOVERY ? recoveryParent : Page.CONTROLLER);
             return true;
         }
@@ -250,6 +288,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
             if (machine.depositFromInventory(slotId)) return;
+            if (menu.enrichment() && getWindows().isEmpty() && slot.getItem().is(Items.RAW_IRON)) {
+                send(LineMenu.WORKSHOP_INPUT, 0, 0, slotId);
+                return;
+            }
             if (!getWindows().isEmpty()) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             else machine.installFromInventory(slotId);
             return;

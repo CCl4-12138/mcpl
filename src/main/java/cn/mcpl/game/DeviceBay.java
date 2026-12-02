@@ -48,7 +48,8 @@ final class DeviceBay {
         Group(DeviceGroup device) { this.device = device; }
         int id() { return device.id(); }
         int count() { return device.count(); }
-        int idle() { return count() - (batch == null ? 0 : batch.participants()); }
+        int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
+        int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), channels())); }
         Spec spec() { return device.spec(); }
     }
 
@@ -58,7 +59,7 @@ final class DeviceBay {
             @Override protected void onContentsChanged(int slot) { host.setChanged(); }
 
             @Override public boolean isItemValid(int slot, ItemStack stack) {
-                return slot < INPUTS && host.getLevel() != null && !stack.is(McplMod.LINE_ITEM.get())
+                return slot < INPUTS && host.getLevel() != null && !McplMod.isController(stack)
                       && fitsStorage(stack, host.getLevel().registryAccess());
             }
         };
@@ -226,11 +227,12 @@ final class DeviceBay {
 
     String installShared(ItemStack source, int count, Type expected) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
+        if (!host.accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         try {
             var admission = MekDevices.read(source);
             if (admission.type() != expected) return "mcpl.error.node_machine";
-            Spec target = expected.spec(0, 0, false, false);
+            Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             Group destination = find(target);
             if (!canAdd(count, destination)) return "mcpl.error.limit";
             var imported = MekDevices.counts(admission.spec());
@@ -330,7 +332,7 @@ final class DeviceBay {
         try {
             long capacity = capacity() - Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), count);
             Type type = MekDevices.type(group.spec().type());
-            ItemStack stack = new ItemStack(type.item());
+            ItemStack stack = new ItemStack(type.item(group.spec().tier()));
             ItemPlan plan = receive == null ? returnsPlan(group, local) : null;
             if (plan != null && !plan.give(stack, count)) return "mcpl.error.return";
             host.discardEnergyAbove(capacity);
@@ -408,7 +410,7 @@ final class DeviceBay {
     private String queue(Group group, int count, Spec target, boolean local) {
         ItemPlan preview = returnsPlan(group, local);
         if (target == null) {
-            if (!preview.give(new ItemStack(MekDevices.type(group.spec().type()).item()), count)) return "mcpl.error.return";
+            if (!preview.give(new ItemStack(MekDevices.type(group.spec().type()).item(group.spec().tier())), count)) return "mcpl.error.return";
         } else {
             String result = changeUpgrades(preview, group.spec(), target, count, !local, true, false);
             if (result != null) return result;
@@ -544,7 +546,7 @@ final class DeviceBay {
             items.deserializeNBT(registries, inventory);
             for (int slot = 0; slot < SLOTS; slot++) {
                 ItemStack stack = items.getStackInSlot(slot);
-                if (stack.is(McplMod.LINE_ITEM.get()) || !fitsStorage(stack, registries) || stack.getCount() > stack.getMaxStackSize()) {
+                if (McplMod.isController(stack) || !fitsStorage(stack, registries) || stack.getCount() > stack.getMaxStackSize()) {
                     throw new IllegalArgumentException("Invalid staged item");
                 }
             }
@@ -558,7 +560,7 @@ final class DeviceBay {
             handler.deserializeNBT(registries, saved);
             for (int i = 0; i < NODE_RETURNS; i++) {
                 ItemStack stack = handler.getStackInSlot(i);
-                if (!stack.isEmpty() && ((!stack.is(type.item()) && !MekDevices.upgradeItems().containsValue(stack.getItem()))
+                if (!stack.isEmpty() && (!validReturn(type, stack)
                       || !fitsStorage(stack, registries) || stack.getCount() > stack.getMaxStackSize())) {
                     throw new IllegalArgumentException("Invalid node return item");
                 }
@@ -575,7 +577,7 @@ final class DeviceBay {
             int id = tag.getInt("id");
             int count = tag.getInt("count");
             total = Math.addExact(total, count);
-            if (!MekDevices.type(spec.type()).valid(spec) || MekDevices.type(spec.type()) == Type.HEATER
+            if (!MekDevices.type(spec.type()).valid(spec) || !host.accepts(MekDevices.type(spec.type()))
                   || total > MAX_DEVICES || groups.putIfAbsent(id, new Group(new DeviceGroup(id, spec, count))) != null) {
                 throw new IllegalArgumentException("Invalid saved group");
             }
@@ -619,6 +621,13 @@ final class DeviceBay {
         }
     }
 
+    private static boolean validReturn(Type type, ItemStack stack) {
+        if (stack.is(type.item()) || MekDevices.upgradeItems().containsValue(stack.getItem())) return true;
+        if (type != Type.ENRICHER) return false;
+        for (int tier = 1; tier <= 4; tier++) if (stack.is(type.item(tier))) return true;
+        return false;
+    }
+
     static CompoundTag writeSpec(Spec spec) {
         CompoundTag tag = new CompoundTag();
         tag.putString("type", spec.type());
@@ -626,11 +635,12 @@ final class DeviceBay {
         tag.putInt("energy", spec.energy());
         tag.putBoolean("filter", spec.filter());
         tag.putBoolean("quiet", spec.muffling());
+        if (spec.tier() != 0) tag.putInt("tier", spec.tier());
         return tag;
     }
 
     static Spec readSpec(CompoundTag tag) {
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"));
+              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"));
     }
 }

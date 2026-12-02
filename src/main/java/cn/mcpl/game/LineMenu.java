@@ -4,6 +4,7 @@ import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -39,8 +40,11 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int POOL_WITHDRAW = 21;
     public static final int POOL_APPLY = 22;
     public static final int POOL_CANCEL = 23;
+    public static final int WORKSHOP_INPUT = 24;
+    public static final int WORKSHOP_OUTPUT = 25;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
+    private final boolean enrichment;
     private CompoundTag view = new CompoundTag();
     private String result = "";
     private String resultNode = "";
@@ -56,7 +60,12 @@ public final class LineMenu extends AbstractContainerMenu {
     public LineMenu(int id, Inventory inventory) { this(id, inventory, null); }
 
     public LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line) {
-        super(McplMod.LINE_MENU.get(), id);
+        this(id, inventory, line, line != null && line.enrichment());
+    }
+
+    public LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line, boolean enrichment) {
+        super(enrichment ? McplMod.ENRICHMENT_MENU.get() : McplMod.LINE_MENU.get(), id);
+        this.enrichment = enrichment;
         this.line = line;
         owner = inventory.player;
         session = line == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
@@ -104,6 +113,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static boolean isPlayerSlot(int index) { return index >= DeviceBay.SLOTS && index < PLAYER_END; }
 
     public CompoundTag view() { return view; }
+    public boolean enrichment() { return enrichment; }
     void acceptView(CompoundTag state) { if (state != null) view = state; }
     public LinePackets.Command request(int action, int target, int amount, int options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
@@ -161,6 +171,7 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield line.devices.forceRemove(target, count);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
+            case WORKSHOP_INPUT, WORKSHOP_OUTPUT -> moveWorkshopItem(player, packet.action() == WORKSHOP_INPUT, settings);
             case POOL_APPLY -> {
                 var group = line.devices.groups.get(target);
                 int kind = settings >> 4;
@@ -247,9 +258,37 @@ public final class LineMenu extends AbstractContainerMenu {
         return toCursor ? line.devices.removeToCursor(id, this::setCarried) : line.devices.remove(id, count, true);
     }
 
-    private static @Nullable Type nodeType(int node) {
+    private @Nullable Type nodeType(int node) {
         var nodes = Node.values();
-        return node < 0 || node >= nodes.length ? null : nodes[node].device();
+        if (node < 0 || node >= nodes.length) return null;
+        Type type = nodes[node].device();
+        return type == null || !line.accepts(type) ? null : type;
+    }
+
+    private String moveWorkshopItem(Player player, boolean input, int options) {
+        if (!enrichment) return "mcpl.error.selection";
+        resultNode = Type.ENRICHER.key();
+        var port = line.itemPort((input ? RelativeSide.LEFT : RelativeSide.RIGHT).getDirection(line.facing()));
+        if (input) {
+            if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
+            Slot slot = options == -1 ? null : slots.get(options);
+            ItemStack stack = slot == null ? getCarried() : slot.getItem();
+            ItemStack remainder = port.insertItem(0, stack, false);
+            if (stack.getCount() == remainder.getCount()) return "mcpl.error.pilot_input";
+            if (slot == null) setCarried(remainder);
+            else slot.setByPlayer(remainder);
+        } else {
+            if (!getCarried().isEmpty() || options < 0 || options > 1) return "mcpl.error.selection";
+            ItemStack stack = port.extractItem(0, 64, true);
+            if (stack.isEmpty()) return "mcpl.error.empty";
+            if (options == 1) {
+                ItemPlan plan = ItemPlan.backpack(player.getInventory());
+                if (!plan.give(stack, stack.getCount())) return "mcpl.error.backpack";
+                plan.commit();
+            } else setCarried(stack);
+            port.extractItem(0, stack.getCount(), false);
+        }
+        return "";
     }
 
     private String movePoolItem(Player player, boolean deposit, int node, int kind, int options) {
@@ -322,6 +361,10 @@ public final class LineMenu extends AbstractContainerMenu {
         }
         data.put("groups", groups);
         if (!line.frozen()) putUpgradePools(data);
+        if (enrichment && !line.frozen()) {
+            data.putLong("ore", line.workshop.input.amount());
+            data.putLong("dust", line.workshop.output.amount());
+        }
         ListTag towers = new ListTag();
         for (var tower : line.towers.towers.values()) {
             CompoundTag entry = new CompoundTag();
@@ -363,6 +406,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putUpgradePools(CompoundTag view) {
         CompoundTag pools = new CompoundTag();
         for (Type type : DeviceBay.NODE_TYPES) {
+            if (!line.accepts(type)) continue;
             CompoundTag pool = new CompoundTag();
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;

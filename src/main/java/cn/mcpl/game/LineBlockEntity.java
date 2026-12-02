@@ -3,11 +3,13 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Battery;
 import cn.mcpl.core.Tank;
+import cn.mcpl.integration.MekDevices.Type;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.EnumMap;
 import java.util.function.DoubleConsumer;
 import mekanism.api.Action;
+import mekanism.api.RelativeSide;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
@@ -34,6 +36,7 @@ import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.items.IItemHandler;
 
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = FusionPort.ENERGY.initialCapacity();
@@ -43,6 +46,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     final DeviceBay devices = new DeviceBay(this);
     final TowerBay towers = new TowerBay(this);
     final FusionRuntime runtime = new FusionRuntime(this);
+    final EnrichmentRuntime workshop;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
     private int receivedThisTick;
@@ -53,6 +57,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     public LineBlockEntity(BlockPos pos, BlockState state) {
         super(McplMod.LINE_ENTITY.get(), pos, state);
+        workshop = state.is(McplMod.ENRICHMENT_LINE.get()) ? new EnrichmentRuntime(this) : null;
         for (FusionPort port : FusionPort.MATERIALS) {
             portTanks.put(port, port.chemical() == null ? new Tank(port.initialCapacity()) : new ChemicalStore(port.initialCapacity(), port::chemical));
         }
@@ -67,7 +72,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private void runTick(Level level) {
         if (frozenState != null) return;
         devices.finishMaintenance();
-        runtime.tick(level);
+        if (enrichment()) workshop.tick(level);
+        else runtime.tick(level);
     }
 
     boolean energyFits(long capacity, long added) {
@@ -89,7 +95,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     void toggleRedstone() { redstoneControl = !redstoneControl; setChanged(); }
     boolean contains(Player player) { return !isRemoved() && level == player.level()
           && player.distanceToSqr(worldPosition.getCenter()) <= 64 && level.getBlockEntity(worldPosition) == this; }
-    @Override public Component getDisplayName() { return Component.translatable("block.mcpl.fusion_line"); }
+    boolean enrichment() { return workshop != null; }
+    boolean accepts(Type type) { return type != Type.HEATER && enrichment() == (type == Type.ENRICHER); }
+    @Override public Component getDisplayName() {
+        return Component.translatable(enrichment() ? "block.mcpl.enrichment_line" : "block.mcpl.fusion_line");
+    }
     @Override public LineMenu createMenu(int id, Inventory inventory, Player player) { return new LineMenu(id, inventory, this); }
 
     Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
@@ -136,6 +146,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IFluidHandler waterPort(Direction side) {
+        if (enrichment()) return null;
         var port = FusionPort.forSide(TransmissionType.FLUID, facing(), side);
         if (port == null || !port.input()) return null;
         Tank water = tank(port);
@@ -158,6 +169,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
+        if (enrichment()) return null;
         var port = FusionPort.forSide(TransmissionType.CHEMICAL, facing(), side);
         return port == null || port.input() ? null : new OutputPort(side, port);
     }
@@ -209,12 +221,14 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private void restore(CompoundTag state, HolderLookup.Provider registries) {
         int version = state.getInt("version");
         if (version != 1 && version != 2) throw new IllegalArgumentException("Unsupported controller state version");
+        if (state.getBoolean("enrichment") != enrichment()) throw new IllegalArgumentException("Controller mode mismatch");
         for (FusionPort port : FusionPort.MATERIALS) tank(port).restore(state.getLong(port.key()));
         long stored = state.getLong(FusionPort.ENERGY.key());
         if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
         devices.load(registries, state.getCompound("devices"));
         towers.load(state.getCompound("towers"));
-        runtime.load(state.getCompound("runtime"));
+        if (enrichment()) workshop.load(state.getCompound("workshop"));
+        else runtime.load(state.getCompound("runtime"));
         battery.spend(battery.stored());
         battery.setCapacity(Math.max(devices.capacity(), stored));
         battery.add(stored, false);
@@ -240,7 +254,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.putBoolean("redstone", redstoneControl);
         state.put("devices", devices.save(registries));
         state.put("towers", towers.save());
-        state.put("runtime", runtime.save());
+        if (enrichment()) {
+            state.putBoolean("enrichment", true);
+            state.put("workshop", workshop.save());
+        } else {
+            state.put("runtime", runtime.save());
+        }
         tag.put("mcpl_state", state);
     }
 
@@ -263,7 +282,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (frozen() || !ChemicalDisposal.releasesRadiation()) return saved;
         CompoundTag state = saved.getCompound("mcpl_state");
         portTanks.forEach((port, tank) -> ChemicalDisposal.spillStore(state, port.key(), tank, release));
-        runtime.spillChemicals(state.getCompound("runtime"), release);
+        if (!enrichment()) runtime.spillChemicals(state.getCompound("runtime"), release);
         var items = new ItemStackHandler(DeviceBay.SLOTS);
         for (int slot = 0; slot < items.getSlots(); slot++) {
             items.setStackInSlot(slot, ChemicalDisposal.spillContainer(devices.items.getStackInSlot(slot), release));
@@ -273,10 +292,42 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private ItemStack packed(CompoundTag snapshot) {
-        ItemStack stack = new ItemStack(McplMod.LINE_ITEM.get());
+        ItemStack stack = new ItemStack(enrichment() ? McplMod.ENRICHMENT_ITEM.get() : McplMod.LINE_ITEM.get());
         stack.set(DataComponents.MAX_STACK_SIZE, 1);
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(snapshot));
         return stack;
+    }
+
+    public IItemHandler itemPort(Direction side) {
+        if (!enrichment() || side == null) return null;
+        boolean input = side == RelativeSide.LEFT.getDirection(facing());
+        if (!input && side != RelativeSide.RIGHT.getDirection(facing())) return null;
+        return new IItemHandler() {
+            @Override public int getSlots() { return 1; }
+            @Override public ItemStack getStackInSlot(int slot) {
+                if (slot != 0 || !available()) return ItemStack.EMPTY;
+                Tank tank = input ? workshop.input : workshop.output;
+                ItemStack stack = EnrichmentRuntime.prototype(input);
+                return stack.copyWithCount((int) Math.min(tank.amount(), stack.getMaxStackSize()));
+            }
+            @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
+                if (!available() || !isItemValid(slot, stack)) return stack;
+                int inserted = (int) workshop.input.insert(stack.getCount(), simulate);
+                if (!simulate && inserted != 0) setChanged();
+                return stack.copyWithCount(stack.getCount() - inserted);
+            }
+            @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                if (slot != 0 || input || !available()) return ItemStack.EMPTY;
+                ItemStack result = EnrichmentRuntime.prototype(false);
+                int taken = (int) workshop.output.extract(Math.min(amount, result.getMaxStackSize()), simulate);
+                if (!simulate && taken != 0) setChanged();
+                return result.copyWithCount(taken);
+            }
+            @Override public int getSlotLimit(int slot) { return slot == 0 ? 64 : 0; }
+            @Override public boolean isItemValid(int slot, ItemStack stack) {
+                return slot == 0 && input && ItemStack.isSameItemSameComponents(EnrichmentRuntime.prototype(true), stack);
+            }
+        };
     }
 
     String pack(Player player) {

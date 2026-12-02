@@ -2,12 +2,18 @@ package cn.mcpl.core;
 
 /** A normalized group is an asset count. Devices admitted during a round do not join that round. */
 public final class DeviceGroup {
-    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling) {
+    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier) {
+        public Spec(String type, int speed, int energy, boolean filter, boolean muffling) {
+            this(type, speed, energy, filter, muffling, 0);
+        }
+
         public Spec {
-            if (type.isBlank() || speed < 0 || speed > 8 || energy < 0 || energy > 8) {
+            if (type.isBlank() || speed < 0 || speed > 8 || energy < 0 || energy > 8 || tier < 0 || tier > 4) {
                 throw new IllegalArgumentException("Invalid device specification");
             }
         }
+
+        public Spec withTier(int tier) { return new Spec(type, speed, energy, filter, muffling, tier); }
     }
 
     private final int id;

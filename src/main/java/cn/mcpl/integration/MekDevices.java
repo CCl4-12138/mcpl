@@ -8,8 +8,11 @@ import mekanism.api.Upgrade;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.component.UpgradeAware;
 import mekanism.common.config.MekanismConfig;
+import mekanism.common.content.blocktype.FactoryType;
+import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismDataComponents;
 import mekanism.common.registries.MekanismItems;
+import mekanism.common.tier.FactoryTier;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,7 +29,8 @@ public final class MekDevices {
         ROTARY("rotary_condensentrator", true, false, true),
         ACTIVATOR("solar_neutron_activator", false, false, false),
         INFUSER("chemical_infuser", true, false, true),
-        HEATER("resistive_heater", false, false, true);
+        HEATER("resistive_heater", false, false, true),
+        ENRICHER("enrichment_chamber", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -42,6 +46,25 @@ public final class MekDevices {
 
         public String key() { return path; }
         public Item item() { return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", path)); }
+        public Item item(int tier) {
+            if (tier == 0) return item();
+            if (this != ENRICHER) throw new IllegalArgumentException("Device has no factory tiers");
+            return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], FactoryType.ENRICHING).asItem();
+        }
+
+        int tierOf(ItemStack stack) {
+            if (stack.is(item())) return 0;
+            if (this == ENRICHER) {
+                for (int tier = 1; tier <= FactoryTier.values().length; tier++) {
+                    if (stack.is(item(tier))) return tier;
+                }
+            }
+            return -1;
+        }
+
+        public int channels(int tier) {
+            return tier == 0 ? 1 : FactoryTier.values()[tier - 1].processes;
+        }
         public boolean supports(Upgrade upgrade) {
             return switch (upgrade) {
                 case SPEED, ENERGY -> standard;
@@ -51,7 +74,7 @@ public final class MekDevices {
             };
         }
         public boolean valid(Spec spec) {
-            return path.equals(spec.type()) && (standard || spec.speed() == 0 && spec.energy() == 0)
+            return path.equals(spec.type()) && (spec.tier() == 0 || this == ENRICHER) && (standard || spec.speed() == 0 && spec.energy() == 0)
                   && (filter || !spec.filter()) && (muffling || !spec.muffling());
         }
 
@@ -65,8 +88,12 @@ public final class MekDevices {
                 case SEPARATOR -> MekanismConfig.storage.electrolyticSeparator.get();
                 case ROTARY -> MekanismConfig.storage.rotaryCondensentrator.get();
                 case INFUSER -> MekanismConfig.storage.chemicalInfuser.get();
+                case ENRICHER -> MekanismConfig.storage.enrichmentChamber.get();
                 default -> 0;
             };
+            if (spec.tier() != 0) {
+                base = checked(Math.max(base * 0.5, MekanismConfig.usage.enrichmentChamber.get()) * channels(spec.tier()));
+            }
             return checked(base * Math.pow(multiplier(), spec.energy() / 8.0));
         }
     }
@@ -80,9 +107,12 @@ public final class MekDevices {
 
     public static Admission read(ItemStack stack) {
         Type type = null;
+        int tier = 0;
         for (Type candidate : Type.values()) {
-            if (stack.is(candidate.item())) {
+            int candidateTier = candidate.tierOf(stack);
+            if (candidateTier >= 0) {
                 type = candidate;
+                tier = candidateTier;
                 break;
             }
         }
@@ -110,7 +140,7 @@ public final class MekDevices {
             }
         }
         Spec spec = type.spec(upgrade.getUpgradeCount(Upgrade.SPEED), upgrade.getUpgradeCount(Upgrade.ENERGY),
-              upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0);
+              upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0).withTier(tier);
         if (!type.valid(spec)) throw new IllegalArgumentException("mcpl.error.upgrades");
         long energy = 0;
         var attached = stack.get(MekanismDataComponents.ATTACHED_ENERGY);
@@ -139,7 +169,7 @@ public final class MekDevices {
     }
 
     public static ItemStack make(Spec spec, int count) {
-        ItemStack stack = new ItemStack(type(spec.type()).item(), count);
+        ItemStack stack = new ItemStack(type(spec.type()).item(spec.tier()), count);
         Map<Upgrade, Integer> upgrades = counts(spec);
         if (!upgrades.isEmpty()) stack.set(MekanismDataComponents.UPGRADES, new UpgradeAware(upgrades, ItemStack.EMPTY, ItemStack.EMPTY));
         return stack;
@@ -163,13 +193,14 @@ public final class MekDevices {
     }
 
     public static Spec withUpgrade(Spec spec, Upgrade upgrade, int level) {
-        return switch (upgrade) {
+        Spec updated = switch (upgrade) {
             case SPEED -> new Spec(spec.type(), level, spec.energy(), spec.filter(), spec.muffling());
             case ENERGY -> new Spec(spec.type(), spec.speed(), level, spec.filter(), spec.muffling());
             case FILTER -> new Spec(spec.type(), spec.speed(), spec.energy(), level != 0, spec.muffling());
             case MUFFLING -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), level != 0);
             default -> throw new IllegalArgumentException("Unsupported node upgrade");
         };
+        return updated.withTier(spec.tier());
     }
 
     public static Map<Upgrade, Item> upgradeItems() {
@@ -179,6 +210,18 @@ public final class MekDevices {
 
     public static int pumpPeriod(Spec spec) {
         return Math.max(1, (int) (19 * Math.pow(multiplier(), -spec.speed() / 8.0)));
+    }
+
+    public static int enrichmentPeriod(Spec spec) {
+        return Math.max(1, (int) (200 * Math.pow(multiplier(), -spec.speed() / 8.0)));
+    }
+
+    public static int enrichmentOperations(Spec spec) {
+        return Math.max(1, (int) (Math.pow(multiplier(), spec.speed() / 8.0) / 200));
+    }
+
+    public static long enrichmentCost(Spec spec) {
+        return checked(Math.ceil(MekanismConfig.usage.enrichmentChamber.get() * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
     }
 
     public static long stepCost(Type type, Spec spec) {
