@@ -12,20 +12,34 @@ import net.minecraft.network.chat.Component;
 final class GraphPanel {
     static final int CARD_WIDTH = 56;
     static final int CARD_HEIGHT = 25;
+    private static final int LEFT = 6;
+    private static final int TOP = 35;
+    private static final int RIGHT = 312;
+    private static final int BOTTOM = 216;
 
     private GraphPanel() {}
 
     static GraphDefinition.Node hit(GraphDefinition graph, double x, double y) {
+        if (x < LEFT || x >= RIGHT || y < TOP || y >= BOTTOM) return null;
         for (var node : graph.nodes()) {
             if (x >= node.x() && x < node.x() + CARD_WIDTH && y >= node.y() && y < node.y() + CARD_HEIGHT) return node;
         }
         return null;
     }
 
-    static void draw(GuiGraphics graphics, Font font, LineMenu menu, int mouseX, int mouseY) {
+    static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY) {
         var graph = menu.graphDefinition();
-        graphics.fill(6, 35, 312, 216, 0xffa5a5a5);
-        graphics.enableScissor(6, 35, 312, 216);
+        graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
+        // GuiGraphics clips in screen coordinates even when the pose is translated for container labels.
+        graphics.enableScissor(leftPos + LEFT, topPos + TOP, leftPos + RIGHT, topPos + BOTTOM);
+        try {
+            drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos);
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+
+    private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY) {
         long[] rates = menu.view().getLongArray("graph_flows");
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
@@ -62,7 +76,6 @@ final class GraphPanel {
                   x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
         }
         if (graph.nodes().isEmpty()) graphics.drawString(font, Component.translatable("mcpl.line.empty"), 126, 120, 0xff333333, false);
-        graphics.disableScissor();
     }
 
     private static int portY(GraphDefinition.Node node, String key, boolean input) {

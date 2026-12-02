@@ -344,7 +344,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.FLOW) {
             if (menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.draw(graphics, font, menu, view, x - leftPos, y - topPos);
-            else GraphPanel.draw(graphics, font, menu, x - leftPos, y - topPos);
+            else GraphPanel.draw(graphics, font, menu, leftPos, topPos, x, y);
             return;
         }
         if (page == Page.MACHINE) {
