@@ -29,7 +29,7 @@ final class GraphRuntime {
     final GraphDefinition definition;
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
-    final LinePort energyPort;
+    final List<LinePort> energyPorts;
     private final List<EnrichmentRuntime> machines;
     private final List<NodeState> processors;
     private final List<List<Integer>> routes;
@@ -73,7 +73,7 @@ final class GraphRuntime {
         }
         routes = List.copyOf(bySource.values());
         ports = definition.materialPorts();
-        energyPort = definition.energyPort();
+        energyPorts = definition.energyPorts();
         moved = new long[definition.links().size()];
         average = new long[moved.length];
         if (previous != null) {

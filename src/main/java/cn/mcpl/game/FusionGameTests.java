@@ -421,6 +421,55 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void graphPowerFacesShareIntakeAndPreserveBindings(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var level = helper.getLevel();
+        var cap = Capabilities.EnergyStorage.BLOCK;
+        for (var side : Direction.values()) {
+            helper.assertTrue(level.getCapability(cap, line.getBlockPos(), side) != null, "Empty controller must accept power on " + side);
+        }
+        var first = level.getCapability(cap, line.getBlockPos(), Direction.UP);
+        var second = level.getCapability(cap, line.getBlockPos(), Direction.DOWN);
+        int limit = first.receiveEnergy(LineBlockEntity.INPUT_FE_LIMIT, true);
+        int accepted = first.receiveEnergy(limit / 2, false);
+        helper.assertTrue(limit == LineBlockEntity.INPUT_FE_LIMIT && accepted == limit / 2
+              && second.receiveEnergy(limit, false) == limit - accepted && first.receiveEnergy(1, false) == 0
+              && first.getEnergyStored() == second.getEnergyStored(),
+              "Power faces must share one battery and one per-tick FE budget");
+
+        var definition = new GraphDefinition("Two power faces", List.of(), List.of(), java.util.Set.of(RelativeSide.TOP, RelativeSide.LEFT));
+        line.replaceGraph(definition);
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        helper.assertTrue(!first.canReceive() && !second.canReceive()
+              && level.getCapability(cap, line.getBlockPos(), left).canReceive()
+              && level.getCapability(cap, line.getBlockPos(), Direction.UP).canReceive()
+              && level.getCapability(cap, line.getBlockPos(), Direction.DOWN) == null,
+              "Rebinding must invalidate stale energy handlers and expose only selected faces");
+
+        var snapshot = line.saveCustomOnly(level.registryAccess());
+        restored.restore(snapshot.getCompound("mcpl_state"), level.registryAccess());
+        helper.assertTrue(restored.graph.definition.equals(definition) && restored.battery.stored() == line.battery.stored()
+              && LineBlueprint.decode(new LineBlueprint(definition).encode()).graph().equals(definition),
+              "The enabled faces and charge must survive save reload and the face selection must survive blueprint export");
+        var legacyTop = LineBlueprint.decode("""
+              {"version":2,"graph":{"name":"Old Top","nodes":[],"links":[],"energy_face":"top"}}
+              """).graph();
+        var legacyDefault = LineBlueprint.decode("""
+              {"version":2,"graph":{"name":"Old Default","nodes":[],"links":[]}}
+              """).graph();
+        helper.assertTrue(legacyTop.energyFaces().equals(java.util.Set.of(RelativeSide.TOP))
+              && legacyDefault.energyFaces().equals(java.util.Set.of(RelativeSide.BACK))
+              && LineBlueprint.builtin("fusion_fuel").graph().energyFaces().size() == Direction.values().length,
+              "Old blueprints must retain their original power bindings and the new D-T blueprint must open all faces");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void graphSharesItemFacesAndRoutesWithMekTransporter(GameTestHelper helper) {
         var origin = new BlockPos(2, 1, 2);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
@@ -723,7 +772,7 @@ public final class FusionGameTests {
         var newGroup = pumpNode.devices().groups.firstEntry().getValue();
         var newTower = finished.nodes.get(6).towers().towers.firstEntry().getValue();
         helper.assertTrue(!restored.frozen() && restored.runtime == null && finished.definition.name().equals("Migrated D-T")
-              && finished.definition.energyFace().equals("top") && restored.energyPort(Direction.UP) != null
+              && finished.definition.energyFaces().equals(java.util.Set.of(RelativeSide.TOP)) && restored.energyPort(Direction.UP) != null
               && restored.energyPort(RelativeSide.BACK.getDirection(restored.facing())) == null
               && finished.nodes.get(3).definition().port(GraphRecipes.SECONDARY).discard(),
               "Old configuration did not become an editable graph");

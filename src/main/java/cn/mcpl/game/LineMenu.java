@@ -125,9 +125,9 @@ public final class LineMenu extends AbstractContainerMenu {
     public java.util.List<FusionLayout.Link> links() { return fusionLayout == null ? definition.links() : fusionLayout.links(); }
     public java.util.List<LinePort> ports() {
         if (fusionLayout != null) return fusionLayout.ports();
-        if (!view.contains("graph")) return definition.ports();
+        if (!view.contains("graph")) return definition == LineDefinition.EMPTY ? graphDefinition.energyPorts() : definition.ports();
         var ports = new java.util.ArrayList<>(graphDefinition.materialPorts());
-        ports.add(graphDefinition.energyPort());
+        ports.addAll(graphDefinition.energyPorts());
         return ports;
     }
     void acceptView(CompoundTag state) {

@@ -13,6 +13,7 @@ import cn.mcpl.game.LineBlueprint;
 import cn.mcpl.game.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
 import mekanism.api.MekanismAPI;
@@ -37,7 +38,7 @@ final class GraphEditor {
     private final List<Link> links = new ArrayList<>();
     private long revision;
     private String name;
-    private String energyFace;
+    private final EnumSet<RelativeSide> energyFaces = EnumSet.noneOf(RelativeSide.class);
     private GuiTextField nameField;
     private MekanismButton configureButton;
     private MekanismButton portButton;
@@ -65,7 +66,8 @@ final class GraphEditor {
         links.clear();
         links.addAll(graph.links());
         name = graph.name();
-        energyFace = graph.energyFace();
+        energyFaces.clear();
+        energyFaces.addAll(graph.energyFaces());
         revision = menu.view().getLong("graph_revision");
         if (nameField != null) nameField.setText(name);
         if (find(selected) == null) selected = 0;
@@ -93,7 +95,7 @@ final class GraphEditor {
         add.accept(configureButton);
         add.accept(removeButton);
         add.accept(portButton);
-        add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::cycleEnergy));
+        add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::openEnergyFaces));
         add.accept(button(255, 218, 56, "mcpl.blueprint.menu", this::openBlueprints));
         refreshNodeButtons();
     }
@@ -361,7 +363,7 @@ final class GraphEditor {
     }
 
     private void chooseFace(Node node) {
-        screen.addWindow(new LineSideWindow(screen, node, energyFace,
+        screen.addWindow(new LineSideWindow(screen, node, energyFaces,
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
@@ -390,12 +392,10 @@ final class GraphEditor {
               && !node.ports().isEmpty()).toList();
     }
 
-    private void cycleEnergy() {
-        var faces = RelativeSide.values();
-        for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(energyFace)) {
-            energyFace = faces[(i + 1) % faces.length].getSerializedName();
-            status = Component.translatable("mcpl.graph.energy_at", Component.translatable("mcpl.side.face." + energyFace));
-            return;
+    private void openEnergyFaces() {
+        if (screen.getWindows().isEmpty()) {
+            status = Component.empty();
+            screen.addWindow(new LineSideWindow(screen, energyFaces));
         }
     }
 
@@ -420,7 +420,7 @@ final class GraphEditor {
 
     private GraphDefinition draft() {
         if (nodes.stream().anyMatch(node -> node.ports().isEmpty())) throw new IllegalArgumentException("Unbound node");
-        return new GraphDefinition(name.trim(), nodes, links, energyFace);
+        return new GraphDefinition(name.trim(), nodes, links, energyFaces);
     }
 
     private void apply() {
@@ -498,7 +498,9 @@ final class GraphEditor {
                   ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
                   : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine());
         }
-        if (note.getString().isEmpty()) note = Component.translatable("mcpl.graph.energy_at", LineDashboard.faceLabel(energyFace));
+        if (note.getString().isEmpty()) {
+            note = Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length);
+        }
         graphics.drawString(font, font.plainSubstrByWidth(note.getString(), screen.getXSize() - 16), 8, 238, 0xff333333, false);
     }
 

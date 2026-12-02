@@ -6,17 +6,22 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import mekanism.api.RelativeSide;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-public record GraphDefinition(String name, List<Node> nodes, List<Link> links, String energyFace) {
+public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces) {
+    private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
     public static final int MAX_PORTS = 6;
     public static final int MAX_NODES = 24;
@@ -115,17 +120,25 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
           Codec.STRING.fieldOf("name").forGetter(GraphDefinition::name),
           Node.CODEC.listOf(0, MAX_NODES).fieldOf("nodes").forGetter(GraphDefinition::nodes),
           Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links),
-          Codec.STRING.optionalFieldOf("energy_face", "back").forGetter(GraphDefinition::energyFace)
-    ).apply(builder, GraphDefinition::new));
+          RelativeSide.CODEC.listOf(1, RelativeSide.values().length).optionalFieldOf("energy_faces")
+                .forGetter(graph -> Optional.of(graph.orderedEnergyFaces())),
+          RelativeSide.CODEC.optionalFieldOf("energy_face", RelativeSide.BACK).forGetter(graph -> RelativeSide.BACK)
+    ).apply(builder, (name, nodes, links, faces, legacy) ->
+          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)))));
 
-    public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, "back"); }
+    public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, ALL_ENERGY_FACES); }
+
+    public GraphDefinition(String name, List<Node> nodes, List<Link> links, String legacyEnergyFace) {
+        this(name, nodes, links, Set.of(relativeSide(legacyEnergyFace)));
+    }
 
     public GraphDefinition {
         nodes = List.copyOf(nodes);
         links = List.copyOf(links);
+        energyFaces = Set.copyOf(energyFaces);
+        if (energyFaces.isEmpty()) throw new IllegalArgumentException("Select at least one power face");
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
         validate(nodes, links);
-        relativeSide(energyFace);
     }
 
     private static void validate(List<Node> nodes, List<Link> links) {
@@ -237,9 +250,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         throw new IllegalArgumentException("Invalid port side " + face);
     }
 
-    public LinePort energyPort() {
-        return new LinePort(LinePort.ENERGY.key(), LinePort.ENERGY.medium(), relativeSide(energyFace), true,
-              LinePort.ENERGY.initialCapacity(), null, null, null, null);
+    private List<RelativeSide> orderedEnergyFaces() {
+        return Arrays.stream(RelativeSide.values()).filter(energyFaces::contains).toList();
+    }
+
+    public List<LinePort> energyPorts() {
+        return orderedEnergyFaces().stream().map(face -> new LinePort(LinePort.ENERGY.key(), LinePort.ENERGY.medium(), face, true,
+              LinePort.ENERGY.initialCapacity(), null, null, null, null)).toList();
     }
 
     public List<LinePort> materialPorts() {

@@ -2,6 +2,7 @@
   "version": 1,
   "graph": {
     "name": "Iron enrichment",
+    "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
     "nodes": [
       {"id":1,"kind":"INPUT","output":"minecraft:raw_iron","face":"left","x":28,"y":82},
       {"id":2,"kind":"MACHINE","input":"minecraft:raw_iron","output":"mekanism:dust_iron","recipe":"mekanism:processing/iron/dust/from_raw_ore","x":126,"y":82},

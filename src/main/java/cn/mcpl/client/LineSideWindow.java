@@ -7,6 +7,7 @@ import cn.mcpl.game.LineDefinition;
 import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -16,6 +17,7 @@ import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiUtils;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.button.BasicColorButton;
+import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.client.gui.tooltip.TooltipUtils;
 import mekanism.client.render.MekanismRenderer;
@@ -42,15 +44,16 @@ final class LineSideWindow extends GuiWindow {
     private TransmissionType medium;
     private final boolean graphController;
     private final @Nullable Selection selection;
+    private final @Nullable Set<RelativeSide> powerFaces;
 
-    private record Selection(Node node, String energyFace, Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
+    private record Selection(Node node, Set<RelativeSide> energyFaces, Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
         boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
-        boolean hasEnergy(RelativeSide face) { return energyFace.equals(face.getSerializedName()); }
+        boolean hasEnergy(RelativeSide face) { return energyFaces.contains(face); }
         boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalPort().material(), binding); }
     }
 
-    LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
-        this(screen, view, null);
+    LineSideWindow(LineScreen screen, TransmissionType medium, Consumer<TransmissionType> onSelect) {
+        this(screen, screen.getMenu()::view, null, null);
         var media = List.of(TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL, TransmissionType.ENERGY)
               .stream().filter(type -> ports.stream().anyMatch(port -> port.medium() == type)).toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
@@ -78,15 +81,25 @@ final class LineSideWindow extends GuiWindow {
         }
     }
 
-    LineSideWindow(LineScreen screen, Node node, String energyFace, Function<RelativeSide, List<Node>> bindings,
+    LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, Function<RelativeSide, List<Node>> bindings,
           Consumer<RelativeSide> onSelect) {
-        this(screen, screen.getMenu()::view, new Selection(node, energyFace, bindings, onSelect));
+        this(screen, screen.getMenu()::view, new Selection(node, energyFaces, bindings, onSelect), null);
     }
 
-    private LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, @Nullable Selection selection) {
+    LineSideWindow(LineScreen screen, Set<RelativeSide> powerFaces) {
+        this(screen, screen.getMenu()::view, null, powerFaces);
+        addChild(new MekanismButton(screen, relativeX + 101, relativeY + 108, 41, 14,
+              Component.translatable("mcpl.side.power_all"), (element, x, y) -> {
+                  powerFaces.addAll(List.of(RelativeSide.values()));
+                  return true;
+              }, null));
+    }
+
+    private LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, @Nullable Selection selection, @Nullable Set<RelativeSide> powerFaces) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.view = view;
         this.selection = selection;
+        this.powerFaces = powerFaces;
         graphController = screen.getMenu().definition() == LineDefinition.EMPTY;
         ports = List.copyOf(screen.getMenu().ports());
         interactionStrategy = InteractionStrategy.NONE;
@@ -110,14 +123,14 @@ final class LineSideWindow extends GuiWindow {
                 int left = getRelativeX(), top = getRelativeY();
                 int count = bindingCount(face);
                 if (!item.isEmpty()) {
-                    if (selection == null && count == 0) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
+                    if (selection == null && powerFaces == null && count == 0) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
                     else GuiUtils.renderItem(graphics, item, left + 4, top + 2, 0.625F, font(), null, false);
                 }
                 if (count > 0) {
                     graphics.fill(left + 13, top + 2, left + 21, top + 11, 0xff3c3528);
                     graphics.drawString(font(), Integer.toString(count), left + 14, top + 2, 0xffffcd61, false);
                 }
-                if (selection != null) {
+                if (selection != null || powerFaces != null) {
                     String label = faceName(face).getString();
                     float scale = Math.min(0.8F, 18F / Math.max(1, font().width(label)));
                     var pose = graphics.pose();
@@ -126,7 +139,7 @@ final class LineSideWindow extends GuiWindow {
                     pose.scale(scale, scale, 1);
                     graphics.drawString(font(), label, -font().width(label) / 2, 0, 0xffffffff, true);
                     pose.popPose();
-                    if (selection.isCurrent(face)) graphics.renderOutline(left + 1, top + 1, 20, 20, 0xffffcd61);
+                    if (selection != null && selection.isCurrent(face)) graphics.renderOutline(left + 1, top + 1, 20, 20, 0xffffcd61);
                 }
             }
 
@@ -145,24 +158,36 @@ final class LineSideWindow extends GuiWindow {
     }
 
     private boolean canSelect(RelativeSide face) {
+        if (powerFaces != null) return powerFaces.size() > 1 || !powerFaces.contains(face);
         return selection != null && selection.bindings().apply(face).stream().allMatch(selection::compatible);
     }
 
     private boolean selectFace(RelativeSide face) {
-        if (selection == null || !canSelect(face)) return false;
+        if (!canSelect(face)) return false;
+        if (powerFaces != null) {
+            if (!powerFaces.remove(face)) powerFaces.add(face);
+            return true;
+        }
+        if (selection == null) return false;
         selection.apply().accept(face);
         close();
         return true;
     }
 
     private int bindingCount(RelativeSide face) {
+        if (powerFaces != null) return 0;
         if (selection != null) {
-            return selection.bindings().apply(face).size() + (selection.hasEnergy(face) ? 1 : 0) + (selection.isCurrent(face) ? 1 : 0);
+            return selection.bindings().apply(face).size() + (selection.isCurrent(face) ? 1 : 0);
         }
-        return portsOn(face).size();
+        return (int) portsOn(face).stream().filter(port -> port.medium() != TransmissionType.ENERGY).count();
     }
 
     private void appendFaceDetails(List<Component> tooltip, LineScreen screen, RelativeSide face) {
+        if (powerFaces != null) {
+            tooltip.add(Component.translatable(!canSelect(face) ? "mcpl.side.power_required"
+                  : powerFaces.contains(face) ? "mcpl.side.power_disable" : "mcpl.side.power_enable"));
+            return;
+        }
         if (selection != null) {
             if (selection.isCurrent(face)) tooltip.add(Component.translatable("mcpl.side.current"));
             else if (canSelect(face)) tooltip.add(Component.translatable(bindingCount(face) == 0 ? "mcpl.side.available" : "mcpl.side.share"));
@@ -205,6 +230,12 @@ final class LineSideWindow extends GuiWindow {
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderForeground(graphics, mouseX, mouseY);
+        if (powerFaces != null) {
+            centered(graphics, Component.translatable("mcpl.graph.energy_face"), 7);
+            centered(graphics, Component.translatable("mcpl.graph.energy_selected", powerFaces.size(), RelativeSide.values().length), 21);
+            graphics.drawString(gui().font(), Component.translatable("mcpl.side.power_draft"), relativeX + 8, relativeY + 111, 0xff333333, false);
+            return;
+        }
         if (selection != null) {
             centered(graphics, Component.translatable("mcpl.side.choose"), 7);
             centered(graphics, nodeLabel(selection.node()), 21);
@@ -243,6 +274,7 @@ final class LineSideWindow extends GuiWindow {
     }
 
     private EnumColor faceColor(RelativeSide face) {
+        if (powerFaces != null) return (powerFaces.contains(face) ? DataType.ENERGY : DataType.NONE).getColor();
         if (selection == null) return color(portOn(face));
         if (!canSelect(face)) return EnumColor.DARK_GRAY;
         if (!selection.isCurrent(face)) return EnumColor.GRAY;

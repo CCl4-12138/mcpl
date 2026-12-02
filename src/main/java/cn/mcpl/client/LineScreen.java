@@ -45,7 +45,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineTowerPanel towers;
     private GraphEditor editor;
     private Page page = Page.CONTROLLER;
-    private TransmissionType sideMedium = TransmissionType.FLUID;
+    private TransmissionType sideMedium = TransmissionType.ITEM;
     private GraphDefinition displayedGraph = GraphDefinition.EMPTY;
     private Node selectedTowerNode;
     private GraphDefinition.Node selectedGraphTower;
@@ -238,7 +238,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     private void openSides(TransmissionType medium) {
         if (getWindows().isEmpty()) {
-            addWindow(new LineSideWindow(this, menu::view, medium, selected -> sideMedium = selected));
+            addWindow(new LineSideWindow(this, medium, selected -> sideMedium = selected));
         }
     }
 

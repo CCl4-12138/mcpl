@@ -42,6 +42,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
+    private static final List<LinePort> DEFAULT_ENERGY_PORTS = GraphDefinition.EMPTY.energyPorts();
     private final HashMap<String, Tank> portTanks = new HashMap<>();
     final Battery battery = new Battery(BASE_CAPACITY);
     final DeviceBay devices = new DeviceBay(this);
@@ -485,7 +486,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private LinePort externalPort(TransmissionType medium, Direction side) {
-        if (graph != null && medium == TransmissionType.ENERGY) return graph.energyPort.isOn(facing(), side) ? graph.energyPort : null;
+        if (definition == LineDefinition.EMPTY && medium == TransmissionType.ENERGY) {
+            var power = graph == null ? DEFAULT_ENERGY_PORTS : graph.energyPorts;
+            return power.stream().filter(port -> port.isOn(facing(), side)).findFirst().orElse(null);
+        }
         return ports().stream().filter(candidate -> candidate.medium() == medium && candidate.isOn(facing(), side)).findFirst().orElse(null);
     }
 
