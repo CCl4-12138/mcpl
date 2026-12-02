@@ -2,21 +2,35 @@ package cn.mcpl.game;
 
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.items.ItemStackHandler;
+import net.minecraft.world.entity.player.Inventory;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
+import net.neoforged.neoforge.items.wrapper.RangedWrapper;
 
 /** Works on isolated copies. The caller commits only after every operation succeeds. */
 final class ItemPlan {
-    private final ItemStackHandler inventory;
+    private final IItemHandlerModifiable inventory;
     private final ItemStack[] stacks;
     private final int inputs;
+    private final int firstReturn;
 
-    ItemPlan(ItemStackHandler inventory) {
+    ItemPlan(IItemHandlerModifiable inventory) {
         this(inventory, DeviceBay.INPUTS);
     }
 
-    ItemPlan(ItemStackHandler inventory, int inputs) {
+    ItemPlan(IItemHandlerModifiable inventory, int inputs) {
+        this(inventory, inputs, inputs);
+    }
+
+    static ItemPlan backpack(Inventory inventory) {
+        int size = Inventory.INVENTORY_SIZE;
+        return new ItemPlan(new RangedWrapper(new InvWrapper(inventory), 0, size), size, 0);
+    }
+
+    private ItemPlan(IItemHandlerModifiable inventory, int inputs, int firstReturn) {
         this.inventory = inventory;
         this.inputs = inputs;
+        this.firstReturn = firstReturn;
         stacks = new ItemStack[inventory.getSlots()];
         for (int i = 0; i < stacks.length; i++) stacks[i] = inventory.getStackInSlot(i).copy();
     }
@@ -45,7 +59,7 @@ final class ItemPlan {
 
     boolean give(ItemStack prototype, int count) {
         for (int pass = 0; pass < 2 && count > 0; pass++) {
-            for (int slot = inputs; slot < stacks.length && count > 0; slot++) {
+            for (int slot = firstReturn; slot < stacks.length && count > 0; slot++) {
                 ItemStack stack = stacks[slot];
                 if (pass == 0 ? stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, prototype) : !stack.isEmpty()) continue;
                 int space = Math.min(inventory.getSlotLimit(slot), prototype.getMaxStackSize()) - stack.getCount();

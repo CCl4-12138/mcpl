@@ -19,6 +19,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -56,16 +58,16 @@ public final class FusionGameTests {
         helper.assertTrue(line.devices.maintain(pump.id(), 1, Type.PUMP.spec(0, 0, true, false)).equals("mcpl.ok.maintained"),
               "Pump filter was not installed");
         var filteredPump = line.devices.groups().stream().filter(group -> group.spec().filter()).findFirst().orElseThrow();
-        line.devices.items.setStackInSlot(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
-        line.devices.items.setStackInSlot(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 35));
-        line.devices.items.setStackInSlot(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 3));
-        line.devices.items.setStackInSlot(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 6));
-        helper.assertTrue(line.towers.assemble(0, 3, 2).equals("mcpl.ok.assembled"), "Failed to build brine towers");
-        helper.assertTrue(line.towers.assemble(1, 3, 1).equals("mcpl.ok.assembled"), "Failed to build lithium tower");
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
+        inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 35));
+        inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 3));
+        inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 6));
+        helper.assertTrue(line.towers.assemble(0, 3, 2, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Failed to build brine towers");
+        helper.assertTrue(line.towers.assemble(1, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Failed to build lithium tower");
 
         for (var tower : line.towers.towers.values()) {
-            line.devices.items.setStackInSlot(0, new ItemStack(Type.HEATER.item()));
-            helper.assertTrue(line.towers.attach(tower.id, 0).equals("mcpl.ok.heater"), "Failed to attach heater");
+            helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Failed to attach heater");
             helper.assertTrue(line.towers.power(tower.id, 5_000).equals("mcpl.ok.power"), "Failed to set power");
         }
         var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
@@ -189,6 +191,44 @@ public final class FusionGameTests {
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);
         tube.getTransmitter().setConnectionTypeRaw(pullFrom, ConnectionType.PULL);
         return tube;
+    }
+
+    @GameTest(template = "internal_test", timeoutTicks = 60)
+    public static void towerBackpackTransactions(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        var parts = TowerAssembly.parts(3, 1);
+        inventory.setItem(0, new ItemStack(parts.get(0).item(), 40));
+        inventory.setItem(1, new ItemStack(parts.get(1).item()));
+        helper.assertTrue(line.towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
+              && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && line.towers.towers.isEmpty(),
+              "Missing one part must not consume any materials");
+        inventory.setItem(2, new ItemStack(parts.get(2).item(), 2));
+        helper.assertTrue(line.towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
+              && inventory.getItem(0).getCount() == 7 && inventory.getItem(1).isEmpty() && inventory.getItem(2).isEmpty(),
+              "Assembly did not consume exactly the backpack parts");
+        var tower = line.towers.towers.firstEntry().getValue();
+        helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.PUMP.item())).equals("mcpl.error.machine") && tower.heater == null,
+              "A pump was accepted into the heater slot");
+        helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && line.towers.power(tower.id, 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
+        var removed = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(line.towers.detach(tower.id, removed::set).equals("mcpl.ok.removed") && tower.heater == null
+              && MekDevices.read(removed.get()).power() == 7_120, "Detached heater lost its configured power");
+        tower.output.insert(1, false);
+        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
+              "A nonempty tower was dismantled");
+        tower.output.extract(1, false);
+        for (int i = 0; i < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.return")
+              && line.towers.towers.containsKey(tower.id), "Full inventory caused a tower or its parts to be lost");
+        inventory.clearContent();
+        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.ok.dismantled")
+              && inventory.countItem(parts.get(0).item()) == 33 && inventory.countItem(parts.get(1).item()) == 1
+              && inventory.countItem(parts.get(2).item()) == 2 && line.towers.towers.isEmpty(), "Dismantling did not return all parts");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 100)

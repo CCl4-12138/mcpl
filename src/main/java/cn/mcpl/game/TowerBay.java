@@ -6,18 +6,18 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.TowerHeat;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import java.util.ArrayList;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
-import mekanism.common.registries.MekanismBlocks;
+import mekanism.common.registries.MekanismDataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 final class TowerBay {
-    static final int MAX_PER_STAGE = 16;
-    static final long MAX_POWER = 250_000;
     private final LineBlockEntity host;
     final TreeMap<Integer, Tower> towers = new TreeMap<>();
     private int nextId = 1;
@@ -43,7 +43,7 @@ final class TowerBay {
         Batch batch;
 
         Tower(int id, int height, int stage, double heatCapacity, long inputCapacity, long outputCapacity) {
-            if (id <= 0 || height < 3 || height > 18 || stage < 0 || stage > 1
+            if (id <= 0 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || stage < 0 || stage > 1
                   || !Double.isFinite(heatCapacity) || heatCapacity <= 0) throw new IllegalArgumentException("Invalid tower");
             this.id = id;
             this.height = height;
@@ -64,41 +64,44 @@ final class TowerBay {
         }
     }
 
-    String assemble(int stage, int height, int count) {
-        if (stage < 0 || stage > 1 || height < 3 || height > 18 || count <= 0
-              || count > MAX_PER_STAGE - towers.values().stream().filter(tower -> tower.stage == stage).count()) {
+    String assemble(int stage, int height, int count, ItemPlan plan) {
+        if (stage < 0 || stage > 1 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
+              || count > TowerAssembly.MAX_PER_STAGE - towers.values().stream().filter(tower -> tower.stage == stage).count()
+              || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
             return "mcpl.error.limit";
         }
-        int blocks = (12 * height - 3) * count;
-        ItemPlan plan = new ItemPlan(host.devices.items);
-        if (!plan.takePlain(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), blocks)
-              || !plan.takePlain(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), count)
-              || !plan.takePlain(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 2 * count)) {
-            return "mcpl.error.parts";
+        for (var part : TowerAssembly.parts(height, count)) {
+            if (!plan.takePlain(part.item(), part.count())) return "mcpl.error.parts";
         }
         double ambient = HeatAPI.getAmbientTemp(host.getLevel(), host.getBlockPos());
         var general = MekanismConfig.general;
-        for (int i = 0; i < count; i++) {
-            Tower tower = new Tower(nextId++, height, stage, general.evaporationHeatCapacity.get() * height,
-                  4L * height * general.evaporationFluidPerTank.get(), general.evaporationOutputTankCapacity.get());
-            tower.heat = tower.heatCapacity * ambient;
-            towers.put(tower.id, tower);
+        var built = new ArrayList<Tower>(count);
+        try {
+            for (int i = 0; i < count; i++) {
+                Tower tower = new Tower(nextId + i, height, stage, general.evaporationHeatCapacity.get() * height,
+                      Math.multiplyExact(4L * height, general.evaporationFluidPerTank.get()), general.evaporationOutputTankCapacity.get());
+                tower.heat = tower.heatCapacity * ambient;
+                built.add(tower);
+            }
+        } catch (IllegalArgumentException | ArithmeticException e) {
+            return "mcpl.error.limit";
         }
         plan.commit();
+        for (var tower : built) towers.put(tower.id, tower);
+        nextId += count;
         host.setChanged();
         return "mcpl.ok.assembled";
     }
 
-    String dismantle(int id) {
+    String dismantle(int id, ItemPlan plan) {
         if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
         if (tower.batch != null || tower.input.amount() != 0 || tower.output.amount() != 0) return "mcpl.error.tower_full";
-        ItemPlan plan = new ItemPlan(host.devices.items);
-        if (!plan.give(new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem()), 12 * tower.height - 3)
-              || !plan.give(new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem()), 1)
-              || !plan.give(new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem()), 2)
-              || tower.heater != null && !plan.give(MekDevices.make(tower.heater, 1), 1)) {
+        for (var part : TowerAssembly.parts(tower.height, 1)) {
+            if (!plan.give(new ItemStack(part.item()), part.count())) return "mcpl.error.return";
+        }
+        if (tower.heater != null && !plan.give(heaterStack(tower), 1)) {
             return "mcpl.error.return";
         }
         towers.remove(id);
@@ -107,20 +110,17 @@ final class TowerBay {
         return "mcpl.ok.dismantled";
     }
 
-    String attach(int id, int slot) {
+    String attach(int id, ItemStack source) {
         Tower tower = towers.get(id);
-        if (tower == null || slot < 0 || slot >= DeviceBay.INPUTS || tower.heater != null) return "mcpl.error.selection";
-        ItemPlan plan = new ItemPlan(host.devices.items);
+        if (tower == null || source.isEmpty() || tower.heater != null) return "mcpl.error.selection";
         try {
-            var device = MekDevices.read(plan.stack(slot));
+            var device = MekDevices.read(source);
             if (device.type() != Type.HEATER) return "mcpl.error.machine";
             if (!host.energyFits(host.battery.capacity(), device.energy())) return "mcpl.error.energy";
-            if (!plan.take(slot, 1)) return "mcpl.error.selection";
             host.battery.add(device.energy(), false);
             tower.heater = device.spec();
             tower.heaterHeat = TowerHeat.HEATER_CAPACITY * HeatAPI.getAmbientTemp(host.getLevel(), host.getBlockPos());
-            tower.power = Math.min(MAX_POWER, Math.max(0, device.power()));
-            plan.commit();
+            tower.power = Math.min(TowerAssembly.MAX_POWER, Math.max(0, device.power()));
             host.setChanged();
             return "mcpl.ok.heater";
         } catch (ArithmeticException e) {
@@ -130,23 +130,27 @@ final class TowerBay {
         }
     }
 
-    String detach(int id) {
+    String detach(int id, Consumer<ItemStack> receiver) {
         if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
         Tower tower = towers.get(id);
         if (tower == null || tower.heater == null) return "mcpl.error.selection";
-        ItemPlan plan = new ItemPlan(host.devices.items);
-        if (!plan.give(MekDevices.make(tower.heater, 1), 1)) return "mcpl.error.return";
+        receiver.accept(heaterStack(tower));
         tower.heater = null;
         tower.heaterHeat = 0;
         tower.supplied = 0;
-        plan.commit();
         host.setChanged();
         return "mcpl.ok.removed";
     }
 
+    private static ItemStack heaterStack(Tower tower) {
+        ItemStack stack = MekDevices.make(tower.heater, 1);
+        stack.set(MekanismDataComponents.ENERGY_USAGE, tower.power);
+        return stack;
+    }
+
     String power(int id, int amount) {
         Tower tower = towers.get(id);
-        if (tower == null || tower.heater == null || amount < 0 || amount > MAX_POWER) return "mcpl.error.selection";
+        if (tower == null || tower.heater == null || amount < 0 || amount > TowerAssembly.MAX_POWER) return "mcpl.error.selection";
         tower.power = amount;
         host.setChanged();
         return "mcpl.ok.power";
@@ -181,7 +185,7 @@ final class TowerBay {
 
     void load(CompoundTag state) {
         ListTag entries = state.getList("towers", Tag.TAG_COMPOUND);
-        if (entries.size() > MAX_PER_STAGE * 2) throw new IllegalArgumentException("Too many towers");
+        if (entries.size() > TowerAssembly.MAX_PER_STAGE * 2) throw new IllegalArgumentException("Too many towers");
         towers.clear();
         int[] counts = new int[2];
         int highest = 0;
@@ -192,12 +196,12 @@ final class TowerBay {
             tower.input.restore(tag.getLong("input"));
             tower.output.restore(tag.getLong("output"));
             tower.heat = tag.getDouble("heat");
-            if (!Double.isFinite(tower.heat) || ++counts[tower.stage] > MAX_PER_STAGE) throw new IllegalArgumentException("Invalid tower state");
+            if (!Double.isFinite(tower.heat) || ++counts[tower.stage] > TowerAssembly.MAX_PER_STAGE) throw new IllegalArgumentException("Invalid tower state");
             if (tag.contains("heater")) {
                 tower.heater = DeviceBay.readSpec(tag.getCompound("heater"));
                 tower.heaterHeat = tag.getDouble("heater_heat");
                 tower.power = tag.getLong("power");
-                if (!Type.HEATER.valid(tower.heater) || !Double.isFinite(tower.heaterHeat) || tower.power < 0 || tower.power > MAX_POWER) {
+                if (!Type.HEATER.valid(tower.heater) || !Double.isFinite(tower.heaterHeat) || tower.power < 0 || tower.power > TowerAssembly.MAX_POWER) {
                     throw new IllegalArgumentException("Invalid heater state");
                 }
             }

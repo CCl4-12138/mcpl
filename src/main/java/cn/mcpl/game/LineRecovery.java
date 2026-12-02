@@ -31,9 +31,7 @@ final class LineRecovery {
         if (towerId != 0) {
             if (tower == null || selection < 0 || selection > 1) return "mcpl.error.selection";
             Tank tank = selection == 0 ? tower.input : tower.output;
-            Fluid fluid = selection == 0
-                  ? (tower.stage == 0 ? Fluids.WATER : MekanismFluids.BRINE.get())
-                  : (tower.stage == 0 ? MekanismFluids.BRINE.get() : MekanismFluids.LITHIUM.get());
+            Fluid fluid = TowerAssembly.fluid(tower.stage, selection == 0);
             return drainToContainer(host, tank, fluid, null, slot);
         }
         if (selection < 0 || selection >= STORES.length) return "mcpl.error.selection";

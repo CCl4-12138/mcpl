@@ -170,11 +170,26 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield line.devices.maintain(target, count, MekDevices.type(group.spec().type())
                       .spec(settings & 15, (settings >> 4) & 15, (settings & 256) != 0, (settings & 512) != 0));
             }
-            case ASSEMBLE -> line.towers.assemble(target, settings, count);
-            case DISMANTLE -> line.towers.dismantle(target);
-            case HEATER -> line.towers.attach(target, settings);
-            case DETACH -> line.towers.detach(target);
-            case POWER -> line.towers.power(target, settings);
+            case ASSEMBLE -> {
+                if (target == 0 || target == 1) resultNode = target == 0 ? Node.BRINE.key() : Node.DISTILL.key();
+                yield line.towers.assemble(target, settings, count, ItemPlan.backpack(player.getInventory()));
+            }
+            case DISMANTLE -> {
+                setTowerResult(target);
+                yield line.towers.dismantle(target, ItemPlan.backpack(player.getInventory()));
+            }
+            case HEATER -> {
+                setTowerResult(target);
+                yield attachHeater(target, settings);
+            }
+            case DETACH -> {
+                setTowerResult(target);
+                yield getCarried().isEmpty() ? line.towers.detach(target, this::setCarried) : "mcpl.error.selection";
+            }
+            case POWER -> {
+                setTowerResult(target);
+                yield line.towers.power(target, settings);
+            }
             case DRAIN -> LineRecovery.drain(line, count, target, settings);
             case CANCEL_BATCH -> LineRecovery.cancelBatch(line, target, settings != 0);
             case CANCEL_MAINTENANCE -> line.devices.cancelMaintenance();
@@ -183,6 +198,24 @@ public final class LineMenu extends AbstractContainerMenu {
         };
         updateDelay = 0;
         broadcastChanges();
+    }
+
+    private void setTowerResult(int id) {
+        var tower = line.towers.towers.get(id);
+        if (tower != null) resultNode = tower.stage == 0 ? Node.BRINE.key() : Node.DISTILL.key();
+    }
+
+    private String attachHeater(int id, int source) {
+        if (source != -1 && !isPlayerSlot(source)) return "mcpl.error.selection";
+        Slot slot = source == -1 ? null : slots.get(source);
+        ItemStack stack = slot == null ? getCarried() : slot.getItem();
+        String status = line.towers.attach(id, stack);
+        if (status.equals("mcpl.ok.heater")) {
+            ItemStack remainder = stack.copyWithCount(stack.getCount() - 1);
+            if (slot == null) setCarried(remainder);
+            else slot.setByPlayer(remainder);
+        }
+        return status;
     }
 
     private String installFromPlayer(int node, int count, int source) {
@@ -306,6 +339,9 @@ public final class LineMenu extends AbstractContainerMenu {
             entry.putInt("stage", tower.stage);
             entry.putLong("input", tower.input.amount());
             entry.putLong("output", tower.output.amount());
+            entry.putLong("input_capacity", tower.input.capacity());
+            entry.putLong("output_capacity", tower.output.capacity());
+            entry.putBoolean("busy", tower.batch != null);
             entry.putDouble("temperature", tower.temperature());
             entry.putLong("power", tower.power);
             entry.putLong("supplied", tower.supplied);
