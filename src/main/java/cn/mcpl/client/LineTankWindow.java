@@ -26,9 +26,10 @@ final class LineTankWindow extends GuiWindow {
         this(screen, towerId, stores, null);
     }
 
-    LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId) {
+    LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId, String portId) {
         this(screen, towerId, node.ports().stream().filter(port -> port.material().medium() != Medium.ITEM)
               .map(GraphDefinition.Port::id).toList(), node);
+        if (portId != null) selected = Math.max(0, stores.indexOf(portId));
     }
 
     private LineTankWindow(LineScreen screen, int towerId, List<String> stores, GraphDefinition.Node node) {

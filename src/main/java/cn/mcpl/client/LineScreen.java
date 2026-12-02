@@ -188,8 +188,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     void openGraphTanks(GraphDefinition.Node node, int tower) {
+        openGraphTanks(node, tower, null);
+    }
+
+    void openGraphTanks(GraphDefinition.Node node, int tower, String portId) {
         if (getWindows().isEmpty() && node.ports().stream().anyMatch(port -> port.material().medium() != cn.mcpl.game.GraphMaterial.Medium.ITEM)) {
-            addWindow(new LineTankWindow(this, node, tower));
+            addWindow(new LineTankWindow(this, node, tower, portId));
         }
     }
 
@@ -317,6 +321,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }
         if (page == Page.CONTROLLER) dashboard.sync();
+        if (page == Page.MACHINE) machine.syncTanks();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;

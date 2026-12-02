@@ -134,6 +134,13 @@ final class LineTowerPanel {
                 return List.of(new FluidStack(fluid(isInput), 1).getHoverName(),
                       Component.translatable("mcpl.gauge.amount", current.getLong(isInput ? "input" : "output"), capacity(isInput)));
             }
+            @Override public void onClick(double x, double y, int button) {
+                if (graphNode != null && selectedId != 0) {
+                    screen.openGraphTanks(graphNode, selectedId, isInput ? GraphDefinition.IN : GraphDefinition.OUT);
+                } else {
+                    super.onClick(x, y, button);
+                }
+            }
         };
     }
 
