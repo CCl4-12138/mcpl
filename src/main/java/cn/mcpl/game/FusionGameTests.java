@@ -96,6 +96,8 @@ public final class FusionGameTests {
                   "Waiting for water-only fuel. Recipe flags=" + line.runtime.recipeFlags + ", solar=" + line.runtime.solarRate
                         + ", heavy water=" + line.runtime.heavyWater.amount() + ", brine=" + line.runtime.brine.amount()
                         + ", lithium=" + line.runtime.liquidLithium.amount());
+            helper.assertTrue(line.runtime.processedRecently(world.getGameTime()) && line.runtime.outputRecently(world.getGameTime()),
+                  "Dashboard activity must reflect actual processing and transfer into the output tanks");
             var flows = line.runtime.flow.view();
             for (Edge edge : Edge.values()) {
                 helper.assertTrue(flows.getCompound(edge.key()).getDouble("average") > 0, "Missing measured transfer for " + edge);

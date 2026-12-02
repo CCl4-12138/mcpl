@@ -1,5 +1,6 @@
 package cn.mcpl.game;
 
+import cn.mcpl.game.LineFlow.Edge;
 import java.util.List;
 import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
@@ -22,6 +23,8 @@ public enum FusionPort {
 
     static final List<FusionPort> ALL = List.of(values());
     static final List<FusionPort> MATERIALS = ALL.stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
+
+    public static List<FusionPort> materialPorts() { return MATERIALS; }
 
     private final String key;
     private final TransmissionType medium;
@@ -69,6 +72,15 @@ public enum FusionPort {
     private String capacityKey() { return this == ENERGY ? "capacity" : key + "_capacity"; }
     public long amount(CompoundTag view) { return view.getLong(key); }
     public long capacity(CompoundTag view) { return view.getLong(capacityKey()); }
+
+    public double outputRate(CompoundTag view) {
+        var flows = view.getCompound("flows");
+        return switch (this) {
+            case FUEL -> flows.getCompound(Edge.INFUSION_FUEL.key()).getDouble("average");
+            case OXYGEN -> flows.getCompound(Edge.SEPARATION_OXYGEN.key()).getDouble("average");
+            default -> 0;
+        };
+    }
 
     void writeView(LineBlockEntity line, CompoundTag view) {
         view.putLong(key, this == ENERGY ? line.battery.stored() : line.tank(this).amount());

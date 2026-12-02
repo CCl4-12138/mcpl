@@ -52,6 +52,8 @@ final class FusionRuntime {
     private final WaterRouter waterFeed = new WaterRouter();
     private int outputCursor;
     private int workRemaining;
+    private long lastProcessingTick = -20;
+    private long lastOutputTick = -20;
     double solarRate;
     double solarPeak;
     int recipeFlags;
@@ -71,6 +73,8 @@ final class FusionRuntime {
 
     Tank store(String key) { return stores.get(key); }
     boolean budgetSpent() { return workRemaining <= 0; }
+    boolean processedRecently(long now) { return now - lastProcessingTick < 10; }
+    boolean outputRecently(long now) { return now - lastOutputTick < 10; }
 
     void tick(Level level) {
         var catalog = recipes.resolve(level.getRecipeManager());
@@ -89,7 +93,7 @@ final class FusionRuntime {
 
         flow.begin();
         if (enabled) {
-            transportRear();
+            transportRear(level.getGameTime());
             transportFront();
         }
         flow.end();
@@ -125,14 +129,16 @@ final class FusionRuntime {
             tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
             if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
         }
+        if (workRemaining < WORK_LIMIT) lastProcessingTick = level.getGameTime();
         telemetry.end(host, catalog);
     }
 
-    private void transportRear() {
+    private void transportRear(long now) {
         // Downstream first. Output added to a different tank later in this phase will wait a tick.
-        long moved = flow.moved(Edge.INFUSION_FUEL, Work.move(bufferFuel, host.tank(FusionPort.FUEL), MOVE_LIMIT))
-              + flow.moved(Edge.SEPARATION_OXYGEN, Work.move(bufferOxygen, host.tank(FusionPort.OXYGEN), MOVE_LIMIT))
-              + flow.moved(Edge.SEPARATION_INFUSION, Work.move(deuterium, fuelDeuterium, MOVE_LIMIT))
+        long output = flow.moved(Edge.INFUSION_FUEL, Work.move(bufferFuel, host.tank(FusionPort.FUEL), MOVE_LIMIT))
+              + flow.moved(Edge.SEPARATION_OXYGEN, Work.move(bufferOxygen, host.tank(FusionPort.OXYGEN), MOVE_LIMIT));
+        if (output != 0) lastOutputTick = now;
+        long moved = output + flow.moved(Edge.SEPARATION_INFUSION, Work.move(deuterium, fuelDeuterium, MOVE_LIMIT))
               + flow.moved(Edge.ACTIVATION_INFUSION, Work.move(tritium, fuelTritium, MOVE_LIMIT))
               + flow.moved(Edge.ROTARY_ACTIVATION, Work.move(lithium, activationInput, MOVE_LIMIT));
         if (moved != 0) host.setChanged();

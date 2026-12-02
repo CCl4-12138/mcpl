@@ -31,13 +31,15 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int CANCEL_BATCH = 11;
     public static final int CANCEL_MAINTENANCE = 12;
     public static final int PACK = 13;
+    public static final int MOVE_PLAYER_ITEM = 14;
     @Nullable final LineBlockEntity line;
     private CompoundTag view = new CompoundTag();
     private String result = "";
     private int lastSequence;
     private int nextSequence;
     private int updateDelay;
-    private boolean slotsVisible = true;
+    private boolean stagingVisible = true;
+    private boolean playerSlotsVisible = true;
     private final Player owner;
     private final long session;
 
@@ -56,7 +58,7 @@ public final class LineMenu extends AbstractContainerMenu {
                     return (line == null || !line.frozen()) && index < DeviceBay.INPUTS && super.mayPlace(stack);
                 }
                 @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
-                @Override public boolean isActive() { return slotsVisible; }
+                @Override public boolean isActive() { return stagingVisible; }
             });
         }
         for (int row = 0; row < 3; row++) {
@@ -69,11 +71,14 @@ public final class LineMenu extends AbstractContainerMenu {
 
     private void addPlayerSlot(Inventory inventory, int index, int x, int y) {
         addSlot(new Slot(inventory, index, x, y) {
-            @Override public boolean isActive() { return slotsVisible; }
+            @Override public boolean isActive() { return playerSlotsVisible; }
         });
     }
 
-    public void setSlotsVisible(boolean visible) { slotsVisible = visible; }
+    public void setSlotsVisible(boolean staging, boolean playerSlots) {
+        stagingVisible = staging;
+        playerSlotsVisible = playerSlots;
+    }
 
     public LinePackets.Command requestInstall(Node node, int slot, int amount, int group) {
         return request(INSTALL, node.ordinal() * DeviceBay.INPUTS + slot, amount, group);
@@ -89,28 +94,42 @@ public final class LineMenu extends AbstractContainerMenu {
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
-        if (index < 0 || index >= slots.size() || line != null && line.frozen()) return ItemStack.EMPTY;
+        return moveStack(player, index, false);
+    }
+
+    private ItemStack moveStack(Player player, int index, boolean playerOnly) {
+        int hotbar = slots.size() - Inventory.getSelectionSize();
+        if (index < (playerOnly ? DeviceBay.SLOTS : 0) || index >= slots.size()
+              || (!playerOnly && line != null && line.frozen())) return ItemStack.EMPTY;
         Slot slot = slots.get(index);
         if (!slot.hasItem()) return ItemStack.EMPTY;
         ItemStack stack = slot.getItem();
         ItemStack previous = stack.copy();
-        if (index < DeviceBay.SLOTS) {
+        if (playerOnly) {
+            if (index < hotbar ? !moveItemStackTo(stack, hotbar, slots.size(), false)
+                  : !moveItemStackTo(stack, DeviceBay.SLOTS, hotbar, false)) return ItemStack.EMPTY;
+        } else if (index < DeviceBay.SLOTS) {
             if (!moveItemStackTo(stack, DeviceBay.SLOTS, slots.size(), true)) return ItemStack.EMPTY;
         } else if (!moveItemStackTo(stack, 0, DeviceBay.INPUTS, false)) return ItemStack.EMPTY;
         if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
         else slot.setChanged();
         slot.onTake(player, stack);
-        if (line != null) line.setChanged();
+        if (line != null && !playerOnly) line.setChanged();
         return previous;
     }
 
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
-        if (line.frozen() && packet.action() != PACK) return;
+        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
         lastSequence = packet.sequence();
         int target = packet.target();
         int count = packet.amount();
         int settings = packet.options();
+        if (packet.action() == MOVE_PLAYER_ITEM) {
+            moveStack(player, target, true);
+            broadcastChanges();
+            return;
+        }
         result = switch (packet.action()) {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
@@ -154,6 +173,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putLong("session", session);
         data.putBoolean("frozen", line.frozen());
         for (FusionPort port : FusionPort.ALL) port.writeView(line, data);
+        data.putLong("position", line.getBlockPos().asLong());
         data.putString("facing", line.facing().getSerializedName());
         data.putBoolean("paused", line.paused());
         data.putBoolean("redstone", line.redstoneControl());
@@ -198,6 +218,9 @@ public final class LineMenu extends AbstractContainerMenu {
         }
         data.put("towers", towers);
         if (!line.frozen()) {
+            long now = line.getLevel().getGameTime();
+            data.putBoolean("processing", line.runtime.processedRecently(now));
+            data.putBoolean("output_active", line.runtime.outputRecently(now));
             data.put("stages", line.runtime.telemetry.view());
             data.put("flows", line.runtime.flow.view());
             CompoundTag tanks = new CompoundTag();

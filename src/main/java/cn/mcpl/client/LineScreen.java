@@ -11,6 +11,8 @@ import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiMekanism;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.button.MekanismButton;
+import mekanism.client.gui.element.slot.SlotType;
+import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.util.MekanismUtils;
@@ -21,7 +23,10 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -71,7 +76,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override protected void init() {
         imageWidth = tab == DASHBOARD_TAB ? LineDashboard.WIDTH : 318;
         imageHeight = tab == DASHBOARD_TAB ? LineDashboard.HEIGHT : 237;
-        menu.setSlotsVisible(tab != 0 && tab != DASHBOARD_TAB);
+        menu.setSlotsVisible(tab != 0 && tab != DASHBOARD_TAB, tab != 0);
         super.init();
     }
 
@@ -80,17 +85,29 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         panel.clear();
         if (tab == DASHBOARD_TAB) {
             dashboard.addGauges(this, this::addRenderableWidget);
-            addDashboardTab("mcpl.tab.overview", 23, LineDashboard.TabIcon.FLOW, () -> switchTab(0));
-            var sides = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "configuration.png"), this, menu, -26, 48, 26, 18, true) {
+            var sides = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "configuration.png"), this, menu, -26, 17, 26, 18, true) {
                 @Override protected void colorTab(GuiGraphics graphics) { MekanismRenderer.color(graphics, SpecialColors.TAB_CONFIGURATION); }
                 @Override public void onClick(double x, double y, int button) { openSides(sideMedium); }
             };
             sides.setTooltip(Tooltip.create(Component.translatable("mcpl.tab.sides")));
             addRenderableWidget(sides);
-            addDashboardTab("mcpl.tab.recovery", 73, LineDashboard.TabIcon.RECOVERY, () -> switchTab(3));
-            addDashboardControl("pause", 10, LineMenu.PAUSE);
-            addDashboardControl("redstone", 75, LineMenu.REDSTONE);
-            addDashboardControl("pack", 140, LineMenu.PACK);
+            var redstone = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "redstone_control_disabled.png"), this, menu,
+                  getXSize(), 137, 26, 18, false) {
+                @Override protected void colorTab(GuiGraphics graphics) { MekanismRenderer.color(graphics, SpecialColors.TAB_REDSTONE_CONTROL); }
+                @Override protected ResourceLocation getOverlay() {
+                    return menu.view().getBoolean("redstone") ? MekanismUtils.getResource(ResourceType.GUI, "redstone_control_high.png") : super.getOverlay();
+                }
+                @Override public void onClick(double x, double y, int button) { send(LineMenu.REDSTONE, 0, 0, 0); }
+                @Override public void updateTooltip(int x, int y) {
+                    setTooltip(Tooltip.create(Component.translatable(menu.view().getBoolean("redstone")
+                          ? "mcpl.dashboard.redstone_on" : "mcpl.dashboard.redstone_off")));
+                }
+            };
+            addRenderableWidget(redstone);
+            addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
+            addDashboardControl("mcpl.dashboard.flow", "mcpl.tab.overview", 62, 81, 36, () -> switchTab(0));
+            addDashboardControl("mcpl.tab.recovery", "mcpl.tab.recovery", 8, 121, 51, () -> switchTab(3));
+            addDashboardControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else {
             String[] labels = {"dashboard", "overview", "recovery", "sides"};
             for (int i = 0; i < labels.length; i++) {
@@ -107,14 +124,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
     }
 
-    private void addDashboardTab(String label, int y, LineDashboard.TabIcon icon, Runnable action) {
-        addRenderableWidget(new LineDashboard.Tab(leftPos - 22, topPos + y, Component.translatable(label), icon, action));
-    }
-
-    private void addDashboardControl(String action, int x, int command) {
-        var button = new MekanismButton(this, x, 126, 62, 17, Component.translatable("mcpl.dashboard." + action),
-              (element, mouseX, mouseY) -> { send(command, 0, 0, 0); return true; }, null);
-        button.setTooltip(Tooltip.create(Component.translatable("mcpl.control." + action)));
+    private void addDashboardControl(String name, String tooltip, int x, int y, int width, Runnable action) {
+        var button = new MekanismButton(this, x, y, width, 16, Component.translatable(name),
+              (element, mouseX, mouseY) -> { action.run(); return true; }, null);
+        button.setTooltip(Tooltip.create(Component.translatable(tooltip)));
         addRenderableWidget(button);
     }
 
@@ -142,8 +155,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         panel.clear();
         if (tab == 0) {
             button("mcpl.control.pause", 8, 205, 96, () -> send(LineMenu.PAUSE, 0, 0, 0), true);
-            button("mcpl.control.redstone", 111, 205, 96, () -> send(LineMenu.REDSTONE, 0, 0, 0), true);
-            button("mcpl.control.pack", 214, 205, 96, () -> send(LineMenu.PACK, 0, 0, 0), true);
         } else if (tab == 1) {
             button("<", 178, 65, 28, () -> selectGroup(-1), true);
             button(">", 280, 65, 28, () -> selectGroup(1), true);
@@ -180,6 +191,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             button("mcpl.control.cancel_maintenance", 178, 174, 130, () -> send(LineMenu.CANCEL_MAINTENANCE, 0, 0, 0), true);
             button("<", 178, 194, 25, () -> selectRecoveryTarget(-1), true);
             button(">", 283, 194, 25, () -> selectRecoveryTarget(1), true);
+            button("mcpl.control.pack", 178, 211, 130, () -> send(LineMenu.PACK, 0, 0, 0), true);
         }
     }
 
@@ -297,9 +309,21 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
     }
 
+    @Override protected void slotClicked(Slot slot, int slotId, int mouseButton, ClickType type) {
+        if (tab == DASHBOARD_TAB && type == ClickType.QUICK_MOVE) {
+            send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
+            return;
+        }
+        super.slotClicked(slot, slotId, mouseButton, type);
+    }
+
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
         if (tab == DASHBOARD_TAB) {
             super.renderBg(graphics, delta, x, y);
+            for (var slot : menu.slots) {
+                if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1,
+                      0, 0, 18, 18, 18, 18);
+            }
             return;
         }
         int right = leftPos + imageWidth;
@@ -339,6 +363,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         CompoundTag view = menu.view();
         if (tab == DASHBOARD_TAB) {
             LineDashboard.draw(graphics, font, title, view);
+            draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
             return;
         }
         draw(graphics, title, 9, 9, 146, 0xffe5f5ec);
