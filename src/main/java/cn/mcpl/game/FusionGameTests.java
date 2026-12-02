@@ -4,6 +4,7 @@ import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import java.util.Objects;
 import mekanism.api.Action;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.items.ItemStackHandler;
 
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -119,6 +121,10 @@ public final class FusionGameTests {
         long amount = line.tank(FusionPort.FUEL).amount();
         helper.assertTrue(front.extractChemical(0, 1, Action.SIMULATE).getAmount() == 1 && line.tank(FusionPort.FUEL).amount() == amount,
               "Simulated output mutated stored fuel");
+        int legacyStaging = 4;
+        int legacyReturn = DeviceBay.INPUTS + 1;
+        line.devices.items.setStackInSlot(legacyStaging, new ItemStack(Items.DIAMOND, 7));
+        line.devices.items.setStackInSlot(legacyReturn, new ItemStack(Items.IRON_INGOT, 5));
         var drops = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line);
         helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.LINE_ITEM.get()), "Controller must drop exactly one packed item");
         ItemStack packed = drops.getFirst();
@@ -134,8 +140,23 @@ public final class FusionGameTests {
               && restored.tank(FusionPort.WATER).amount() == line.tank(FusionPort.WATER).amount()
               && restored.battery.stored() == line.battery.stored() && restored.devices.groups().size() == 5
               && restored.towers.towers.size() == 3, "Packed controller lost stored state");
-        helper.assertTrue(restored.towers.towers.firstEntry().getValue().heat == line.towers.towers.firstEntry().getValue().heat,
-              "Restored tower reinitialized stored heat");
+        for (var original : line.towers.towers.values()) {
+            var tower = restored.towers.towers.get(original.id);
+            helper.assertTrue(tower != null && tower.stage == original.stage && tower.height == original.height
+                  && tower.heat == original.heat && tower.heaterHeat == original.heaterHeat
+                  && Objects.equals(tower.heater, original.heater) && tower.power == original.power
+                  && tower.input.amount() == original.input.amount() && tower.output.amount() == original.output.amount(),
+                  "Packed tower lost its configuration or stored state");
+        }
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var recovery = new LineMenu(1, player.getInventory(), restored);
+        recovery.quickMoveStack(player, legacyStaging);
+        recovery.quickMoveStack(player, legacyReturn);
+        helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 7
+              && player.getInventory().countItem(Items.IRON_INGOT) == 5
+              && restored.devices.items.getStackInSlot(legacyStaging).isEmpty()
+              && restored.devices.items.getStackInSlot(legacyReturn).isEmpty(),
+              "Legacy staging items could not be claimed from the restored controller");
         helper.setBlock(destination, restored.getBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
         BlockPos position = helper.absolutePos(destination);
         var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
@@ -161,16 +182,23 @@ public final class FusionGameTests {
         state.putLong("energy", 804);
         state.putString("energy_fraction", "0.25");
         state.putBoolean("paused", true);
+        var registries = helper.getLevel().registryAccess();
+        var items = new ItemStackHandler(DeviceBay.SLOTS);
+        items.setStackInSlot(2, new ItemStack(MekanismBlocks.ELECTRIC_PUMP.asItem(), 2));
+        CompoundTag devices = new CompoundTag();
+        devices.put("items", items.serializeNBT(registries));
+        state.put("devices", devices);
         CompoundTag saved = new CompoundTag();
         saved.put("mcpl_state", state);
-        var registries = helper.getLevel().registryAccess();
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
         helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 1
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
-              && roundTrip.getString("energy_fraction").equals("0.25"), "Version 1 port contents did not round-trip");
+              && roundTrip.getString("energy_fraction").equals("0.25")
+              && roundTrip.getCompound("devices").getCompound("items").equals(devices.getCompound("items")),
+              "Version 1 port or staging contents did not round-trip");
 
         var fuelTube = placePullTube(helper, origin.north(), Direction.SOUTH);
         var oxygenTube = placePullTube(helper, origin.below(), Direction.UP);

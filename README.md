@@ -43,7 +43,7 @@ Linux 或 macOS 使用 JDK 21 后执行 `sh gradlew build`。
 
 可单独执行 `gradlew.bat verifyRuntimeDependencies` 检查模组依赖，无需启动游戏或下载游戏资源。
 
-`build` 会运行核心回归检查。`runGameTestServer` 启动独立测试世界，使用正式供水和供电逻辑验证实际配方链、两个化学品输出和打包恢复；测试世界位于 `build/game-test-run`。开发依赖固定于 `.85` 发布文件，模组列表中按该文件声明显示为 `10.7.19`。
+`build` 会运行核心回归检查。`runGameTestServer` 在 `build/game-test-run` 中启动独立测试世界，验证机械管道供水、整条 D-T 配方链、两路化学品抽取、蒸馏塔组装和拆除、存档读回及打包恢复后取回旧暂存物品。开发依赖固定于 `.85` 发布文件，模组列表中按该文件声明显示为 `10.7.19`。
 
 ## 游戏内验收
 
