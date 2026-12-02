@@ -338,5 +338,19 @@
   "mcpl.graph.choose_byproduct": "Select the secondary output to change its policy.",
   "mcpl.graph.energy_face": "Power side",
   "mcpl.graph.energy_at": "Power side · %s",
-  "mcpl.side.edit_in_graph": "Edit in production graph"
+  "mcpl.side.edit_in_graph": "Edit in production graph",
+  "mcpl.graph.back": "Back",
+  "mcpl.graph.configure": "Recipe / Material",
+  "mcpl.graph.canvas_empty": "Add an input, machine, or output above.",
+  "mcpl.graph.canvas_help": "Drag cards · Output → input · Right-click a wire to remove",
+  "mcpl.graph.unbound": "Unconfigured",
+  "mcpl.graph.configure_hint": "Select Recipe / Material to configure this node.",
+  "mcpl.graph.select_node": "Select a node on the diagram.",
+  "mcpl.graph.removed_links": "Removed %s incompatible connection(s).",
+  "mcpl.graph.choose_external": "Select a configured external port.",
+  "mcpl.graph.cycle": "That connection would create a cycle.",
+  "mcpl.graph.retain_byproduct": "New byproduct is now retained.",
+  "mcpl.graph.discard_byproduct": "New byproduct is now discarded.",
+  "mcpl.graph.invalid_draft": "Configure every node before applying.",
+  "mcpl.graph.no_matches": "No matches"
 }

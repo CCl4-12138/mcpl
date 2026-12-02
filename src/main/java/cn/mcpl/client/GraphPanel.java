@@ -1,6 +1,9 @@
 package cn.mcpl.client;
 
 import cn.mcpl.game.GraphDefinition;
+import cn.mcpl.game.GraphDefinition.Link;
+import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.game.GraphDefinition.Port;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
@@ -36,9 +39,15 @@ final class GraphPanel {
 
     private GraphPanel() {}
 
-    static GraphDefinition.Node hit(GraphDefinition graph, double x, double y) {
-        if (x < LEFT || x >= RIGHT || y < TOP || y >= BOTTOM) return null;
-        for (var node : graph.nodes()) {
+    static boolean inside(double x, double y) { return x >= LEFT && x < RIGHT && y >= TOP && y < BOTTOM; }
+    static int clampX(int x) { return Math.clamp(x, LEFT, RIGHT - CARD_WIDTH); }
+    static int clampY(int y) { return Math.clamp(y, TOP, BOTTOM - CARD_HEIGHT); }
+
+    static Node hit(GraphDefinition graph, double x, double y) { return hit(graph.nodes(), x, y); }
+
+    static Node hit(List<Node> nodes, double x, double y) {
+        if (!inside(x, y)) return null;
+        for (var node : nodes.reversed()) {
             if (x >= node.x() && x < node.x() + CARD_WIDTH && y >= node.y() && y < node.y() + CARD_HEIGHT) return node;
         }
         return null;
@@ -56,6 +65,58 @@ final class GraphPanel {
         }
     }
 
+    record PortPin(Node node, Port port, int x, int y) {
+        boolean same(PortPin other) {
+            return other != null && node.id() == other.node.id() && port.id().equals(other.port.id());
+        }
+    }
+
+    static PortPin portAt(List<Node> nodes, double x, double y) {
+        if (!inside(x, y)) return null;
+        for (Node node : nodes.reversed()) for (Port port : node.ports()) {
+            var pin = pin(node, port);
+            if (Math.abs(x - pin.x()) <= 4 && Math.abs(y - pin.y()) <= 4) return pin;
+        }
+        return null;
+    }
+
+    static Link linkAt(List<Node> nodes, List<Link> links, double x, double y) {
+        if (!inside(x, y) || hit(nodes, x, y) != null) return null;
+        for (Link link : links.reversed()) {
+            if (segments(nodes, link).stream().anyMatch(segment -> segment.near((int) x, (int) y))) return link;
+        }
+        return null;
+    }
+
+    static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
+          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort) {
+        graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
+        graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
+        try {
+            Link underMouse = linkAt(nodes, links, mouseX, mouseY);
+            for (Link link : links) paint(graphics, segments(nodes, link), link.equals(underMouse) ? 0xff74421c : IDLE);
+            if (source != null && inside(mouseX, mouseY)) {
+                int bend = (source.x() + mouseX) / 2;
+                paint(graphics, List.of(new Segment(source.x(), source.y(), bend, source.y()),
+                      new Segment(bend, source.y(), bend, mouseY), new Segment(bend, mouseY, mouseX, mouseY)), FLOWING);
+            }
+            for (Node node : nodes) {
+                drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
+                      node.id() == selected ? FLOWING : IDLE);
+            }
+            PortPin under = portAt(nodes, mouseX, mouseY);
+            for (Node node : nodes) for (Port port : node.ports()) {
+                var pin = pin(node, port);
+                int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : port.input() ? 0xff3d6890 : 0xff3a826b;
+                graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
+                graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, pin.same(under) ? 0xfff7dfa1 : color);
+            }
+            if (nodes.isEmpty()) graphics.drawString(font, Component.translatable("mcpl.graph.canvas_empty"), 17, 51, 0xff333333, false);
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+
     private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY) {
         long[] rates = menu.view().getLongArray("graph_flows");
         var flows = new ArrayList<Flow>();
@@ -63,34 +124,17 @@ final class GraphPanel {
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
             var from = graph.nodes().stream().filter(node -> node.id() == link.from()).findFirst().orElseThrow();
-            var to = graph.nodes().stream().filter(node -> node.id() == link.to()).findFirst().orElseThrow();
-            boolean reverse = from.x() > to.x();
-            int x1 = from.x() + (reverse ? 0 : CARD_WIDTH);
-            int x2 = to.x() + (reverse ? CARD_WIDTH : 0);
-            int y1 = from.y() + portY(from, link.fromPort(), false);
-            int y2 = to.y() + portY(to, link.toPort(), true);
-            int bend = (x1 + x2) / 2;
             long rate = i < rates.length ? rates[i] : 0;
             int color = rate > 0 ? FLOWING : IDLE;
-            var segments = List.of(new Segment(x1, y1, bend, y1), new Segment(bend, y1, bend, y2), new Segment(bend, y2, x2, y2));
-            for (var segment : segments) line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color);
+            var segments = segments(graph.nodes(), link);
+            paint(graphics, segments, color);
             String unit = from.port(link.fromPort()).material().medium() == Medium.ITEM ? "/t" : " mB/t";
             flows.add(new Flow((rate == 0 ? "0" : String.format(Locale.ROOT, "%.2f", rate / 100.0)) + unit, color, segments));
         }
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
-            graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4);
-            graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, 0xff555555);
-            Component title = node.external() ? Component.translatable("mcpl.graph.kind." + node.kind().name())
-                  : GraphEditorWindow.machineTitle(node.machine());
-            graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
-            var port = node.external() ? node.externalPort() : node.port(GraphDefinition.OUT);
-            var icon = port != null ? port.material().item() : ItemStack.EMPTY;
-            if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
-            String detail = port == null ? "" : port.material().name().getString();
-            graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
-                  x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
+            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE);
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -135,9 +179,49 @@ final class GraphPanel {
         graphics.drawString(font, flow.label(), bounds.left() + 3, bounds.top() + 2, flow.color(), false);
     }
 
-    private static int portY(GraphDefinition.Node node, String key, boolean input) {
-        var ports = node.ports().stream().filter(port -> port.input() == input).toList();
-        return ports.size() <= 1 ? 13 : 8 + ports.indexOf(node.port(key)) * 9;
+    private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border) {
+        int x = node.x(), y = node.y();
+        graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
+        graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
+        Component title = node.external() ? Component.translatable("mcpl.graph.kind." + node.kind().name())
+              : GraphEditor.machineTitle(node.machine());
+        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
+        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(GraphDefinition.OUT);
+        var icon = port != null ? port.material().item() : ItemStack.EMPTY;
+        if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
+        String detail = port == null ? Component.translatable("mcpl.graph.unbound").getString() : port.material().name().getString();
+        graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
+              x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
+    }
+
+    static PortPin pin(Node node, Port port) {
+        if (port == null) return null;
+        var ports = node.ports().stream().filter(candidate -> candidate.input() == port.input()).toList();
+        int y = ports.size() <= 1 ? 13 : 8 + ports.indexOf(port) * 9;
+        return new PortPin(node, port, node.x() + (port.input() ? 0 : CARD_WIDTH), node.y() + y);
+    }
+
+    private static List<Segment> segments(List<Node> nodes, Link link) {
+        var from = nodes.stream().filter(node -> node.id() == link.from()).findFirst().orElseThrow();
+        var to = nodes.stream().filter(node -> node.id() == link.to()).findFirst().orElseThrow();
+        var source = pin(from, from.port(link.fromPort()));
+        var target = pin(to, to.port(link.toPort()));
+        int x1 = source.x(), y1 = source.y(), x2 = target.x(), y2 = target.y();
+        if (x2 >= x1 + 8) {
+            int bend = (x1 + x2) / 2;
+            return List.of(new Segment(x1, y1, bend, y1), new Segment(bend, y1, bend, y2), new Segment(bend, y2, x2, y2));
+        }
+        int first = Math.min(RIGHT - 2, x1 + 5), last = Math.max(LEFT + 1, x2 - 5);
+        int low = Math.min(from.y(), to.y()) + CARD_HEIGHT;
+        int high = Math.max(from.y(), to.y());
+        int lane = high - low >= 10 ? (high + low) / 2 : Math.min(from.y(), to.y()) - 6;
+        if (lane < TOP + 1) lane = Math.min(BOTTOM - 2, Math.max(from.y(), to.y()) + CARD_HEIGHT + 6);
+        return List.of(new Segment(x1, y1, first, y1), new Segment(first, y1, first, lane), new Segment(first, lane, last, lane),
+              new Segment(last, lane, last, y2), new Segment(last, y2, x2, y2));
+    }
+
+    private static void paint(GuiGraphics graphics, List<Segment> segments, int color) {
+        for (var segment : segments) line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color);
     }
 
     private static void line(GuiGraphics graphics, int x1, int y1, int x2, int y2, int color) {

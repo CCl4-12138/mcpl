@@ -38,11 +38,12 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LineScreen extends GuiMekanism<LineMenu> {
-    private enum Page { CONTROLLER, FLOW, MACHINE, TOWER }
+    private enum Page { CONTROLLER, FLOW, EDIT, MACHINE, TOWER }
 
     private final LineDashboard dashboard;
     private final LineMachinePanel machine;
     private final LineTowerPanel towers;
+    private GraphEditor editor;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.FLUID;
     private GraphDefinition displayedGraph = GraphDefinition.EMPTY;
@@ -74,15 +75,16 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         imageWidth = switch (page) {
             case CONTROLLER -> LineDashboard.WIDTH;
             case MACHINE -> LineMachinePanel.WIDTH;
-            case FLOW -> LineFlowPanel.WIDTH;
+            case FLOW, EDIT -> LineFlowPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
         };
         imageHeight = switch (page) {
             case CONTROLLER, TOWER -> LineDashboard.HEIGHT;
             case MACHINE -> LineMachinePanel.HEIGHT;
             case FLOW -> LineFlowPanel.HEIGHT;
+            case EDIT -> GraphEditor.HEIGHT;
         };
-        menu.setSlotsVisible(false, page != Page.FLOW);
+        menu.setSlotsVisible(false, page != Page.FLOW && page != Page.EDIT);
         super.init();
     }
 
@@ -121,10 +123,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             if (menu.definition() == cn.mcpl.game.LineDefinition.EMPTY) {
                 addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
-                    if (getWindows().isEmpty()) addWindow(new GraphEditorWindow(this));
+                    if (getWindows().isEmpty()) {
+                        editor = new GraphEditor(this);
+                        openPage(Page.EDIT);
+                    }
                 });
             }
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
+        } else if (page == Page.EDIT) {
+            editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {
             if (menu.enrichment()) addWorkshopControls();
             else addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
@@ -229,6 +236,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     private void openPage(Page target) {
         page = target;
+        if (target != Page.EDIT) editor = null;
         clearWidgets();
         setFocused(null);
         init();
@@ -239,6 +247,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
+        if (page == Page.EDIT && editor.click(x - leftPos, y - topPos, button)) {
+            setFocused(null);
+            return true;
+        }
         if (page == Page.FLOW && button == 0 && !menu.graphDefinition().nodes().isEmpty()) {
             var node = GraphPanel.hit(menu.graphDefinition(), x - leftPos, y - topPos);
             if (node != null && node.kind() == GraphDefinition.Kind.MACHINE) {
@@ -280,6 +292,18 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         return super.mouseClicked(x, y, button);
     }
 
+    @Override public boolean mouseDragged(double x, double y, int button, double dragX, double dragY) {
+        if (page == Page.EDIT && getWindows().isEmpty() && editor.drag(x - leftPos, y - topPos, button)) return true;
+        return super.mouseDragged(x, y, button, dragX, dragY);
+    }
+
+    @Override public boolean mouseReleased(double x, double y, int button) {
+        if (page == Page.EDIT && getWindows().isEmpty() && editor.release(x - leftPos, y - topPos, button)) return true;
+        return super.mouseReleased(x, y, button);
+    }
+
+    GraphEditor graphEditor() { return page == Page.EDIT ? editor : null; }
+
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
         if (displayedGraph != menu.graphDefinition()) {
             displayedGraph = menu.graphDefinition();
@@ -292,12 +316,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
+        if (page == Page.EDIT) editor.tooltip(graphics, x, y);
         if (page == Page.FLOW && menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.tooltip(graphics, font, menu, menu.view(), x, y, x - leftPos, y - topPos);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && !menu.enrichment() && getWindows().isEmpty() && page != Page.CONTROLLER) {
-            openPage(page == Page.MACHINE || page == Page.TOWER ? Page.FLOW : Page.CONTROLLER);
+            if (page == Page.EDIT && editor.cancelWire()) return true;
+            openPage(page == Page.MACHINE || page == Page.TOWER || page == Page.EDIT ? Page.FLOW : Page.CONTROLLER);
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -330,7 +356,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
         super.renderBg(graphics, delta, x, y);
-        if (page == Page.FLOW) return;
+        if (page == Page.FLOW || page == Page.EDIT) return;
         for (var slot : menu.slots) {
             if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1, 0, 0, 18, 18, 18, 18);
         }
@@ -340,6 +366,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.CONTROLLER) {
             dashboard.draw(graphics, font, view);
             draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
+            return;
+        }
+        if (page == Page.EDIT) {
+            editor.draw(graphics, x, y);
             return;
         }
         if (page == Page.FLOW) {

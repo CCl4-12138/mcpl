@@ -1,0 +1,472 @@
+package cn.mcpl.client;
+
+import cn.mcpl.game.GraphDefinition;
+import cn.mcpl.game.GraphDefinition.Kind;
+import cn.mcpl.game.GraphDefinition.Link;
+import cn.mcpl.game.GraphDefinition.Machine;
+import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphMaterial;
+import cn.mcpl.game.GraphRecipes;
+import cn.mcpl.game.GraphRecipes.Choice;
+import cn.mcpl.game.LineBlueprint;
+import cn.mcpl.game.LineMenu;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.function.Consumer;
+import mekanism.api.MekanismAPI;
+import mekanism.api.RelativeSide;
+import mekanism.client.gui.element.GuiElement;
+import mekanism.client.gui.element.button.MekanismButton;
+import mekanism.client.gui.element.text.GuiTextField;
+import mekanism.common.recipe.MekanismRecipeType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.Fluids;
+
+final class GraphEditor {
+    static final int HEIGHT = 250;
+
+    private final LineScreen screen;
+    private final LineMenu menu;
+    private final List<Node> nodes = new ArrayList<>();
+    private final List<Link> links = new ArrayList<>();
+    private long revision;
+    private String name;
+    private String energyFace;
+    private GuiTextField nameField;
+    private int selected;
+    private String portKey;
+    private GraphPanel.PortPin source;
+    private boolean startingWire;
+    private int dragX;
+    private int dragY;
+    private boolean dragging;
+    private Component status = Component.empty();
+    private boolean submitted;
+
+    GraphEditor(LineScreen screen) {
+        this.screen = screen;
+        this.menu = screen.getMenu();
+        load();
+    }
+
+    private void load() {
+        var graph = menu.graphDefinition();
+        nodes.clear();
+        nodes.addAll(graph.nodes());
+        links.clear();
+        links.addAll(graph.links());
+        name = graph.name();
+        energyFace = graph.energyFace();
+        revision = menu.view().getLong("graph_revision");
+        if (nameField != null) nameField.setText(name);
+        if (find(selected) == null) selected = 0;
+        portKey = null;
+        source = null;
+        submitted = false;
+    }
+
+    void addWidgets(Consumer<GuiElement> add, Runnable back) {
+        nameField = new GuiTextField(screen, 7, 8, 91, 15);
+        nameField.setMaxLength(64);
+        nameField.setResponder(value -> name = value);
+        nameField.setText(name);
+        nameField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.name")));
+        add.accept(nameField);
+        add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> addNode(Kind.INPUT, Machine.ENRICHING)));
+        add.accept(button(147, 8, 44, "mcpl.graph.kind.MACHINE", this::chooseMachine));
+        add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> addNode(Kind.OUTPUT, Machine.ENRICHING)));
+        add.accept(button(238, 8, 33, "mcpl.graph.apply", this::apply));
+        add.accept(button(274, 8, 37, "mcpl.graph.back", back));
+        add.accept(button(7, 218, 48, "mcpl.graph.configure", this::configure));
+        add.accept(button(58, 218, 37, "mcpl.graph.remove", this::remove));
+        add.accept(button(98, 218, 37, "mcpl.graph.face", this::cycleFace));
+        add.accept(button(138, 218, 40, "mcpl.graph.discard", this::toggleDiscard));
+        add.accept(button(181, 218, 46, "mcpl.graph.energy_face", this::cycleEnergy));
+        add.accept(button(230, 218, 39, "mcpl.blueprint.copy", this::copy));
+        add.accept(button(272, 218, 39, "mcpl.blueprint.paste", this::paste));
+        add.accept(button(7, 235, 48, "mcpl.blueprint.iron", () -> builtin("enrichment")));
+        add.accept(button(58, 235, 48, "mcpl.blueprint.fusion", () -> builtin("fusion_fuel")));
+    }
+
+    private MekanismButton button(int x, int y, int width, String title, Runnable action) {
+        return new MekanismButton(screen, x, y, width, 14, Component.translatable(title),
+              (element, mx, my) -> { action.run(); return true; });
+    }
+
+    private void chooseMachine() {
+        var choices = java.util.Arrays.stream(Machine.values()).map(type ->
+              new GraphPickerWindow.Option<>(type, machineTitle(type), type.name())).toList();
+        showPicker("mcpl.graph.machine_type", choices, type -> addNode(Kind.MACHINE, type));
+    }
+
+    private void addNode(Kind kind, Machine type) {
+        if (nodes.size() >= GraphDefinition.MAX_NODES) { message("mcpl.error.limit"); return; }
+        if (kind != Kind.MACHINE && nodes.stream().filter(Node::external).count() >= GraphDefinition.MAX_PORTS) {
+            message("mcpl.graph.port_limit");
+            return;
+        }
+        int id = 1;
+        while (find(id) != null) id++;
+        int[] position = freePosition();
+        var node = new Node(id, kind, List.of(), "", "", position[0], position[1], type);
+        nodes.add(node);
+        select(node, null);
+        status = Component.translatable("mcpl.graph.configure_hint");
+    }
+
+    private int[] freePosition() {
+        for (int slot = 0; slot < GraphDefinition.MAX_NODES; slot++) {
+            int x = 10 + slot % 4 * 75, y = 38 + slot / 4 * 29;
+            if (nodes.stream().noneMatch(node -> Math.abs(node.x() - x) < GraphPanel.CARD_WIDTH + 6
+                  && Math.abs(node.y() - y) < GraphPanel.CARD_HEIGHT + 3)) return new int[]{x, y};
+        }
+        return new int[]{10, 38};
+    }
+
+    private void select(Node node, String port) {
+        selected = node == null ? 0 : node.id();
+        portKey = port;
+        status = Component.empty();
+    }
+
+    private Node find(int id) { return nodes.stream().filter(node -> node.id() == id).findFirst().orElse(null); }
+
+    private void replace(Node node) {
+        int index = nodes.indexOf(find(node.id()));
+        if (index >= 0) nodes.set(index, node);
+    }
+
+    boolean click(double x, double y, int button) {
+        if (!GraphPanel.inside(x, y)) return false;
+        if (button == 1) {
+            var wire = GraphPanel.linkAt(nodes, links, x, y);
+            if (wire != null) links.remove(wire);
+            source = null;
+            startingWire = false;
+            return true;
+        }
+        if (button != 0) return false;
+        var pin = GraphPanel.portAt(nodes, x, y);
+        if (pin != null) {
+            select(pin.node(), pin.port().id());
+            if (!pin.port().input()) {
+                source = pin;
+                startingWire = true;
+            } else if (source != null) connect(pin);
+            return true;
+        }
+        if (source != null) source = null;
+        var node = GraphPanel.hit(nodes, x, y);
+        select(node, null);
+        if (node != null) {
+            dragX = (int) x - node.x();
+            dragY = (int) y - node.y();
+            dragging = true;
+        }
+        return true;
+    }
+
+    boolean drag(double x, double y, int button) {
+        if (button != 0) return false;
+        if (startingWire) return true;
+        if (!dragging) return false;
+        var node = find(selected);
+        if (node != null) replace(new Node(node.id(), node.kind(), node.ports(), node.recipe(), node.face(),
+              GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY), node.machine()));
+        return true;
+    }
+
+    boolean release(double x, double y, int button) {
+        if (button != 0) return false;
+        if (dragging) {
+            dragging = false;
+            return true;
+        }
+        if (!startingWire) return false;
+        startingWire = false;
+        var target = GraphPanel.portAt(nodes, x, y);
+        if (source != null && target != null && target.port().input()) {
+            select(target.node(), target.port().id());
+            connect(target);
+        }
+        return true;
+    }
+
+    boolean cancelWire() {
+        if (source == null) return false;
+        source = null;
+        startingWire = false;
+        return true;
+    }
+
+    private void connect(GraphPanel.PortPin target) {
+        if (source.node().id() == target.node().id() || !source.port().material().equals(target.port().material())) {
+            message("mcpl.graph.incompatible");
+            return;
+        }
+        var link = new Link(source.node().id(), source.port().id(), target.node().id(), target.port().id());
+        if (!links.contains(link)) {
+            if (links.size() >= GraphDefinition.MAX_LINKS) { message("mcpl.error.limit"); return; }
+            if (canReach(link.to(), link.from(), new java.util.HashSet<>())) { message("mcpl.graph.cycle"); return; }
+            links.add(link);
+        }
+        source = null;
+        startingWire = false;
+        status = Component.empty();
+    }
+
+    private boolean canReach(int current, int target, java.util.Set<Integer> seen) {
+        return current == target || seen.add(current) && links.stream().anyMatch(link -> link.from() == current && canReach(link.to(), target, seen));
+    }
+
+    private void remove() {
+        nodes.removeIf(node -> node.id() == selected);
+        links.removeIf(link -> link.from() == selected || link.to() == selected);
+        if (source != null && source.node().id() == selected) cancelWire();
+        select(null, null);
+    }
+
+    private void configure() {
+        var node = find(selected);
+        if (node == null) { message("mcpl.graph.select_node"); return; }
+        if (node.external()) {
+            var choices = materialChoices();
+            showPicker("mcpl.graph.material", choices, material -> bindMaterial(node.id(), material));
+            return;
+        }
+        var choices = recipes(Minecraft.getInstance().level, node.machine()).stream().map(recipe ->
+              new GraphPickerWindow.Option<>(recipe, recipeLabel(recipe), recipe.id())).toList();
+        showPicker("mcpl.graph.configure", choices, recipe -> bindRecipe(node.id(), recipe));
+    }
+
+    private <T> void showPicker(String title, List<GraphPickerWindow.Option<T>> choices, Consumer<T> accept) {
+        if (screen.getWindows().isEmpty()) screen.addWindow(new GraphPickerWindow<>(screen, title, choices, accept));
+    }
+
+    private static List<GraphPickerWindow.Option<GraphMaterial>> materialChoices() {
+        var options = new ArrayList<GraphPickerWindow.Option<GraphMaterial>>();
+        BuiltInRegistries.ITEM.entrySet().forEach(entry -> {
+            var material = new GraphMaterial(GraphMaterial.Medium.ITEM, entry.getKey().location());
+            if (!material.item().isEmpty()) options.add(materialOption(material));
+        });
+        BuiltInRegistries.FLUID.entrySet().forEach(entry -> {
+            var fluid = entry.getValue();
+            if (fluid != Fluids.EMPTY && (!(fluid instanceof FlowingFluid flowing) || fluid == flowing.getSource())) {
+                options.add(materialOption(new GraphMaterial(GraphMaterial.Medium.FLUID, entry.getKey().location())));
+            }
+        });
+        MekanismAPI.CHEMICAL_REGISTRY.entrySet().forEach(entry -> {
+            var material = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, entry.getKey().location());
+            if (!entry.getKey().equals(MekanismAPI.EMPTY_CHEMICAL_KEY)) options.add(materialOption(material));
+        });
+        options.sort(Comparator.comparing(option -> option.title().getString()));
+        return options;
+    }
+
+    private static GraphPickerWindow.Option<GraphMaterial> materialOption(GraphMaterial material) {
+        return new GraphPickerWindow.Option<>(material, material.name().copy().append(" · ").append(material.id().toString()), material.id().toString());
+    }
+
+    private void bindMaterial(int id, GraphMaterial material) {
+        var node = find(id);
+        if (node == null || !node.external()) return;
+        String face = !node.face().isEmpty() && freeFace(node.face(), id, material) ? node.face() : nextFace(node, material);
+        if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
+        boolean output = node.kind() == Kind.OUTPUT;
+        var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
+        bind(new Node(id, node.kind(), List.of(port), "", face, node.x(), node.y(), node.machine()));
+    }
+
+    void bindRecipe(int id, Choice recipe) {
+        var node = find(id);
+        if (node == null || node.external() || node.machine() != recipe.machine()) return;
+        if (node.recipe().equals(recipe.id()) && node.ports().stream().map(port -> new Port(port.id(), port.input(), port.material())).toList().equals(recipe.ports())) return;
+        bind(new Node(id, node.kind(), recipe.ports(), recipe.id(), "", node.x(), node.y(), node.machine()));
+    }
+
+    private void bind(Node node) {
+        replace(node);
+        int before = links.size();
+        links.removeIf(link -> {
+            var a = find(link.from()).port(link.fromPort());
+            var b = find(link.to()).port(link.toPort());
+            return a == null || b == null || !a.material().equals(b.material());
+        });
+        source = null;
+        startingWire = false;
+        select(node, null);
+        if (links.size() < before) status = Component.translatable("mcpl.graph.removed_links", before - links.size());
+    }
+
+    static List<Choice> recipes(Level level, Machine type) {
+        if (level == null) return List.of();
+        if (type != Machine.ENRICHING) return GraphRecipes.choices(level, type);
+        var options = new ArrayList<Choice>();
+        for (var holder : MekanismRecipeType.ENRICHING.getRecipes(level)) for (var in : holder.value().getInput().getRepresentations()) {
+            var out = holder.value().getOutput(in);
+            if (out.isEmpty() || !in.getComponentsPatch().isEmpty() || !out.getComponentsPatch().isEmpty()) continue;
+            var input = new GraphMaterial(GraphMaterial.Medium.ITEM, BuiltInRegistries.ITEM.getKey(in.getItem()));
+            var output = new GraphMaterial(GraphMaterial.Medium.ITEM, BuiltInRegistries.ITEM.getKey(out.getItem()));
+            options.add(new Choice(type, holder.id().toString(), List.of(new Port(GraphDefinition.IN, true, input),
+                  new Port(GraphDefinition.OUT, false, output))));
+        }
+        return options.stream().distinct().toList();
+    }
+
+    static Component recipeLabel(Choice recipe) {
+        String in = recipe.ports().stream().filter(Port::input).map(port -> port.material().name().getString())
+              .collect(java.util.stream.Collectors.joining(" + "));
+        String out = recipe.ports().stream().filter(port -> !port.input()).map(port -> port.material().name().getString())
+              .collect(java.util.stream.Collectors.joining(" + "));
+        return Component.literal(in + " → " + out);
+    }
+
+    private void cycleFace() {
+        var node = find(selected);
+        if (node == null || !node.external() || node.ports().isEmpty()) { message("mcpl.graph.choose_external"); return; }
+        String face = nextFace(node, node.externalPort().material());
+        if (!face.isEmpty()) {
+            replace(new Node(node.id(), node.kind(), node.ports(), "", face, node.x(), node.y()));
+            status = Component.translatable("mcpl.side.face." + face);
+        }
+    }
+
+    private String nextFace(Node node, GraphMaterial material) {
+        var faces = RelativeSide.values();
+        int start = -1;
+        for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(node.face())) start = i;
+        for (int i = 1; i <= faces.length; i++) {
+            String face = faces[(start + i) % faces.length].getSerializedName();
+            if (freeFace(face, node.id(), material)) return face;
+        }
+        return "";
+    }
+
+    private boolean freeFace(String face, int id, GraphMaterial material) {
+        return nodes.stream().noneMatch(node -> node.id() != id && node.external() && node.face().equals(face)
+              && !node.ports().isEmpty() && node.externalPort().material().medium() == material.medium());
+    }
+
+    private void cycleEnergy() {
+        var faces = RelativeSide.values();
+        for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(energyFace)) {
+            energyFace = faces[(i + 1) % faces.length].getSerializedName();
+            status = Component.translatable("mcpl.graph.energy_at", Component.translatable("mcpl.side.face." + energyFace));
+            return;
+        }
+    }
+
+    private void toggleDiscard() {
+        var node = find(selected);
+        if (node == null || node.machine() != Machine.SEPARATING || !GraphRecipes.SECONDARY.equals(portKey)) {
+            message("mcpl.graph.choose_byproduct");
+            return;
+        }
+        var byproduct = node.port(portKey);
+        try {
+            var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), !port.discard()) : port).toList();
+            replace(new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine()));
+            message(byproduct.discard() ? "mcpl.graph.retain_byproduct" : "mcpl.graph.discard_byproduct");
+        } catch (IllegalArgumentException error) {
+            message("mcpl.error.protected_material");
+        }
+    }
+
+    private GraphDefinition draft() {
+        if (nodes.stream().anyMatch(node -> node.ports().isEmpty())) throw new IllegalArgumentException("Unbound node");
+        return new GraphDefinition(name.trim(), nodes, links, energyFace);
+    }
+
+    private void apply() {
+        try {
+            menu.requestGraph(draft(), revision);
+            submit();
+        } catch (IllegalArgumentException error) {
+            status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
+        }
+    }
+
+    private void copy() {
+        try {
+            Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft()).encode());
+            message("mcpl.blueprint.copied");
+        } catch (IllegalArgumentException error) {
+            message("mcpl.graph.invalid_draft");
+        }
+    }
+
+    private void paste() {
+        String text = Minecraft.getInstance().keyboardHandler.getClipboard().trim();
+        try {
+            LineBlueprint.decode(text);
+            menu.requestBlueprint(text, revision);
+            submit();
+        } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
+            message("mcpl.blueprint.invalid");
+        }
+    }
+
+    private void builtin(String id) {
+        menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision);
+        submit();
+    }
+
+    private void submit() {
+        submitted = true;
+        status = Component.translatable("mcpl.graph.sending");
+    }
+
+    private void message(String key) {
+        submitted = false;
+        status = Component.translatable(key);
+    }
+
+    void draw(GuiGraphics graphics, int mx, int my) {
+        if (submitted) {
+            var view = menu.view();
+            String result = view.getString("result");
+            if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
+                load();
+                status = Component.translatable(result);
+            } else if ("mcpl.graph.rejected".equals(result) || "mcpl.graph.stale".equals(result)) {
+                status = Component.translatable(result);
+                if (view.contains("graph_error")) status = status.copy().append(" ").append(view.getString("graph_error"));
+            }
+        }
+        int left = screen.getGuiLeft(), top = screen.getGuiTop();
+        GraphPanel.PortPin active = nodes.stream().filter(node -> node.id() == selected).findFirst()
+              .map(node -> GraphPanel.pin(node, node.port(portKey))).orElse(null);
+        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active);
+        var font = screen.font();
+        graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
+        var selectedNode = find(selected);
+        Component note = status;
+        if (note.getString().isEmpty() && selectedNode != null) {
+            note = selectedNode.external() && !selectedNode.ports().isEmpty()
+                  ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
+                  : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine());
+        }
+        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), 198), 111, 238, 0xff333333, false);
+    }
+
+    void tooltip(GuiGraphics graphics, int x, int y) {
+        var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
+        if (pin == null) return;
+        String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
+        graphics.renderTooltip(screen.font(), Component.translatable(key).append(" · ").append(pin.port().material().name())
+              .append(pin.port().discard() ? " ×" : ""), x, y);
+    }
+
+    static Component machineTitle(Machine type) {
+        return type.device() == null ? Component.translatable("block.mekanism.thermal_evaporation_controller")
+              : type.device().item().getDescription();
+    }
+}

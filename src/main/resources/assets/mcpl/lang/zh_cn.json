@@ -338,5 +338,19 @@
   "mcpl.graph.choose_byproduct": "请选择要设置的副产物端口。",
   "mcpl.graph.energy_face": "供电面",
   "mcpl.graph.energy_at": "供电面 · %s",
-  "mcpl.side.edit_in_graph": "在流程图中修改绑定"
+  "mcpl.side.edit_in_graph": "在流程图中修改绑定",
+  "mcpl.graph.back": "返回",
+  "mcpl.graph.configure": "配方 / 物料",
+  "mcpl.graph.canvas_empty": "从上方添加入口、机器或出口",
+  "mcpl.graph.canvas_help": "拖动卡片 · 输出连到输入 · 右键删除连线",
+  "mcpl.graph.unbound": "未配置",
+  "mcpl.graph.configure_hint": "用「配方 / 物料」配置这个节点",
+  "mcpl.graph.select_node": "请在图上选择一个节点",
+  "mcpl.graph.removed_links": "已移除 %s 条物料不匹配的连线",
+  "mcpl.graph.choose_external": "请选择已配置的外部端口",
+  "mcpl.graph.cycle": "这条连线会形成循环",
+  "mcpl.graph.retain_byproduct": "已设为保留新产出的副产物",
+  "mcpl.graph.discard_byproduct": "已设为销毁新产出的副产物",
+  "mcpl.graph.invalid_draft": "请先配置所有节点",
+  "mcpl.graph.no_matches": "没有匹配结果"
 }
