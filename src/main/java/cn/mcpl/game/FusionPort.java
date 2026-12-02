@@ -47,8 +47,8 @@ public enum FusionPort {
     public RelativeSide face() { return face; }
     public boolean input() { return input; }
     long initialCapacity() { return capacity; }
-    @Nullable Fluid fluid() { return fluid == null ? null : fluid.get(); }
-    @Nullable Holder<Chemical> chemical() { return chemical == null ? null : chemical.get(); }
+    public @Nullable Fluid fluid() { return fluid == null ? null : fluid.get(); }
+    public @Nullable Holder<Chemical> chemical() { return chemical == null ? null : chemical.get(); }
 
     boolean isOn(Direction front, @Nullable Direction side) { return side == face.getDirection(front); }
 

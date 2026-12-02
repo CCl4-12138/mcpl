@@ -7,11 +7,11 @@ import cn.mcpl.game.LineMenu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import mekanism.api.RelativeSide;
+import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -21,12 +21,14 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     private final List<Button> panel = new ArrayList<>();
-    private final List<LineButton> tabs = new ArrayList<>();
-    private int tab;
+    private int tab = DASHBOARD_TAB;
+    private int returnFromSides = DASHBOARD_TAB;
+    private TransmissionType sideMedium = TransmissionType.FLUID;
     private Node node = Node.PUMP;
     private int groupIndex;
     private int stagingSlot;
@@ -43,30 +45,15 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
           "liquid", "lithium", "activation", "deuterium", "fuel_d", "tritium", "fuel_t", "fuel", "oxygen", "port_fuel", "port_oxygen"};
     private static final int[] POWERS = {0, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 100_000, 250_000};
     private static final int SIDE_TAB = 4;
-    private static final int[] MAIN_TABS = {0, 3, SIDE_TAB};
-    private static final int PANEL_X = 178;
+    private static final int DASHBOARD_TAB = 5;
+    private static final int[] MAIN_TABS = {DASHBOARD_TAB, 0, 3, SIDE_TAB};
     private static final int INK = 0xff263a3e;
-    private static final int SCREEN_INK = 0xffd0e9e5;
     private static final int ENERGY_COLOR = 0xff65d4a4;
-
-    private record FaceTile(RelativeSide side, int x, int y) {
-        boolean contains(int mouseX, int mouseY) {
-            return mouseX >= x && mouseX < x + 39 && mouseY >= y && mouseY < y + 26;
-        }
-    }
-
-    private static final List<FaceTile> FACE_TILES = List.of(
-          new FaceTile(RelativeSide.TOP, 223, 78),
-          new FaceTile(RelativeSide.LEFT, 180, 108),
-          new FaceTile(RelativeSide.FRONT, 223, 108),
-          new FaceTile(RelativeSide.RIGHT, 266, 108),
-          new FaceTile(RelativeSide.BOTTOM, 223, 138),
-          new FaceTile(RelativeSide.BACK, 223, 168));
 
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
-        imageWidth = 318;
-        imageHeight = 237;
+        imageWidth = LineDashboard.WIDTH;
+        imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
     }
 
@@ -76,24 +63,73 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void init() {
+        imageWidth = compactPanel() ? LineDashboard.WIDTH : 318;
+        imageHeight = compactPanel() ? LineDashboard.HEIGHT : 237;
         super.init();
+        menu.setSlotsVisible(tab != 0 && !compactPanel());
         panel.clear();
-        tabs.clear();
-        String[] labels = {"overview", "recovery", "sides"};
-        for (int i = 0; i < labels.length; i++) {
-            int target = MAIN_TABS[i];
-            LineButton button = new LineButton(leftPos + 8 + i * 71, topPos + 25, 68,
-                  Component.translatable("mcpl.tab." + labels[i]), ignored -> switchTab(target));
-            tabs.add(addRenderableWidget(button));
+        if (tab == DASHBOARD_TAB) {
+            addDashboardTab("mcpl.tab.overview", 23, LineDashboard.TabIcon.FLOW, () -> switchTab(0));
+            addDashboardTab("mcpl.tab.sides", 48, LineDashboard.TabIcon.SIDES, () -> openSides(sideMedium));
+            addDashboardTab("mcpl.tab.recovery", 73, LineDashboard.TabIcon.RECOVERY, () -> switchTab(3));
+            addDashboardControl("pause", 10, LineMenu.PAUSE);
+            addDashboardControl("redstone", 75, LineMenu.REDSTONE);
+            addDashboardControl("pack", 140, LineMenu.PACK);
+        } else if (tab == SIDE_TAB) {
+            int x = 12;
+            for (TransmissionType medium : LineDashboard.MEDIA) {
+                var button = new LineButton(leftPos + x, topPos + 27, 60, Component.translatable(medium.getTranslationKey()), ignored -> showSideMedium(medium));
+                button.setSelected(medium == sideMedium);
+                addRenderableWidget(button);
+                x += 64;
+            }
+            var close = new LineButton(leftPos + 187, topPos + 5, 19, Component.literal("×"), ignored -> switchTab(returnFromSides));
+            close.setTooltip(Tooltip.create(Component.translatable("gui.back")));
+            addRenderableWidget(close);
+        } else {
+            String[] labels = {"dashboard", "overview", "recovery", "sides"};
+            for (int i = 0; i < labels.length; i++) {
+                int target = MAIN_TABS[i];
+                LineButton button = new LineButton(leftPos + 8 + i * 71, topPos + 25, 68,
+                      Component.translatable("mcpl.tab." + labels[i]), ignored -> {
+                          if (target == SIDE_TAB) openSides(sideMedium);
+                          else switchTab(target);
+                      });
+                button.setSelected(target == tab || target == 0 && tab < 3);
+                addRenderableWidget(button);
+            }
+            buildPanel();
         }
-        switchTab(tab);
+    }
+
+    private boolean compactPanel() { return tab == DASHBOARD_TAB || tab == SIDE_TAB; }
+
+    private void addDashboardTab(String label, int y, LineDashboard.TabIcon icon, Runnable action) {
+        addRenderableWidget(new LineDashboard.Tab(leftPos - 22, topPos + y, Component.translatable(label), icon, action));
+    }
+
+    private void addDashboardControl(String action, int x, int command) {
+        var button = new LineButton(leftPos + x, topPos + 126, 62, Component.translatable("mcpl.dashboard." + action),
+              ignored -> send(command, 0, 0, 0));
+        button.setTooltip(Tooltip.create(Component.translatable("mcpl.control." + action)));
+        addRenderableWidget(button);
+    }
+
+    private void openSides(TransmissionType medium) {
+        returnFromSides = tab;
+        showSideMedium(medium);
+    }
+
+    private void showSideMedium(TransmissionType medium) {
+        sideMedium = medium;
+        switchTab(SIDE_TAB);
     }
 
     private void switchTab(int target) {
         tab = target;
-        menu.setSlotsVisible(tab != 0);
-        for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(MAIN_TABS[i] == tab || i == 0 && tab < 3);
-        buildPanel();
+        clearWidgets();
+        setFocused(null);
+        init();
     }
 
     private void button(String label, int x, int y, int width, Runnable action, boolean inPanel) {
@@ -213,7 +249,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             Node clicked = LineGraph.nodeAt(x - leftPos, y - topPos);
             if (clicked != null) {
                 if (clicked.isPort()) {
-                    switchTab(SIDE_TAB);
+                    openSides(clicked.port().medium());
                 } else if (clicked.towerStage() >= 0) {
                     towerStage = clicked.towerStage();
                     towerIndex = 0;
@@ -230,15 +266,24 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             }
         }
         var slot = getSlotUnderMouse();
-        if (tab != 0 && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
+        if (tab != 0 && !compactPanel() && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
         return super.mouseClicked(x, y, button);
+    }
+
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (tab == SIDE_TAB && key == GLFW.GLFW_KEY_ESCAPE) {
+            switchTab(returnFromSides);
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
     }
 
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
         super.render(graphics, x, y, delta);
         renderTooltip(graphics, x, y);
         if (tab == 0) LineGraph.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
-        if (tab == SIDE_TAB) renderFaceTooltip(graphics, x, y);
+        if (tab == DASHBOARD_TAB) LineDashboard.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
+        if (tab == SIDE_TAB) LineDashboard.sideTooltip(graphics, font, menu.view(), sideMedium, x, y, x - leftPos, y - topPos);
         if (tab == 0 && x >= leftPos + 159 && x < leftPos + 232 && y >= topPos + 5 && y < topPos + 22) {
             var view = menu.view();
             graphics.renderTooltip(font, Component.translatable("mcpl.field.charge", FusionPort.ENERGY.amount(view), FusionPort.ENERGY.capacity(view)), x, y);
@@ -262,6 +307,10 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
+        if (compactPanel()) {
+            LineDashboard.frame(graphics, leftPos, topPos, imageWidth, imageHeight);
+            return;
+        }
         int right = leftPos + imageWidth;
         int bottom = topPos + imageHeight;
         graphics.fill(leftPos, topPos, right, bottom, 0xffbac8c6);
@@ -282,7 +331,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
             graphics.fill(sx - 1, sy - 1, sx + 17, sy + 17, 0xff6c8383);
             graphics.fill(sx, sy, sx + 17, sy + 17, 0xfff0f6f0);
             graphics.fill(sx, sy, sx + 16, sy + 16, slot.index < 18 ? 0xffacbfbb : 0xffbccac7);
-            if (tab != 0 && tab != SIDE_TAB && slot.index == stagingSlot) {
+            if (slot.index == stagingSlot) {
                 graphics.renderOutline(sx - 1, sy - 1, 18, 18, 0xff337f6c);
             }
         }
@@ -296,13 +345,21 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
     }
 
     @Override protected void renderLabels(GuiGraphics graphics, int x, int y) {
+        CompoundTag view = menu.view();
+        if (tab == DASHBOARD_TAB) {
+            LineDashboard.draw(graphics, font, title, view);
+            return;
+        }
+        if (tab == SIDE_TAB) {
+            LineDashboard.drawSides(graphics, font, view, sideMedium);
+            return;
+        }
         draw(graphics, title, 9, 9, 146, 0xffe5f5ec);
         if (tab != 0) {
             draw(graphics, Component.translatable("mcpl.slots.input", stagingSlot + 1), 9, 52, 162);
             draw(graphics, Component.translatable("mcpl.slots.return"), 9, 101, 162);
             draw(graphics, playerInventoryTitle, 9, 138, 160);
         }
-        CompoundTag view = menu.view();
         String result = view.getBoolean("frozen") ? "mcpl.error.frozen" : view.getString("result");
         if (view.getBoolean("maintenance_pending") && !view.getString("maintenance").isEmpty()) result = view.getString("maintenance");
         else if (result.equals("mcpl.ok.queued")) result = view.getString("maintenance");
@@ -356,63 +413,7 @@ public final class LineScreen extends AbstractContainerScreen<LineMenu> {
                         .append(" #" + tower.getInt("id"))
                   : group.isEmpty() ? Component.literal("–") : Component.translatable("block.mekanism." + group.getString("type"))
                         .append(" #" + group.getInt("id")), 206, 199, 74);
-        } else {
-            drawSides(graphics, view);
         }
-    }
-
-    private void drawSides(GuiGraphics graphics, CompoundTag view) {
-        draw(graphics, Component.translatable("mcpl.side.title"), PANEL_X + 2, 49, 124);
-        Direction facing = Direction.byName(view.getString("facing"));
-        if (facing != null) {
-            draw(graphics, Component.translatable("mcpl.side.facing", directionLabel(facing)), PANEL_X + 2, 62, 124);
-        }
-        graphics.fill(241, 89, 243, 181, 0xff90a9a8);
-        graphics.fill(199, 119, 285, 121, 0xff90a9a8);
-        for (FaceTile tile : FACE_TILES) {
-            RelativeSide face = tile.side();
-            int x = tile.x();
-            int y = tile.y();
-            int color = portColor(face);
-            graphics.fill(x, y, x + 39, y + 26, face == RelativeSide.FRONT ? 0xff335b61 : 0xff2a424a);
-            graphics.renderOutline(x, y, 39, 26, face == RelativeSide.FRONT ? 0xff548d84 : 0xff779594);
-            graphics.fill(x + 3, y + 2, x + 36, y + 4, color);
-            draw(graphics, Component.translatable("mcpl.side.face." + face.getSerializedName()), x + 3, y + 6, 33, SCREEN_INK);
-            draw(graphics, Component.translatable("mcpl.side.badge." + sideRole(face)), x + 3, y + 15, 33, color);
-        }
-        draw(graphics, Component.translatable("mcpl.side.fixed"), PANEL_X + 2, 204, 125);
-    }
-
-    private void renderFaceTooltip(GuiGraphics graphics, int x, int y) {
-        Direction facing = Direction.byName(menu.view().getString("facing"));
-        if (facing == null) return;
-        for (FaceTile tile : FACE_TILES) {
-            if (!tile.contains(x - leftPos, y - topPos)) continue;
-            RelativeSide face = tile.side();
-            graphics.renderTooltip(font, List.of(
-                  Component.translatable("mcpl.side.face." + face.getSerializedName()).append(" · ").append(directionLabel(face.getDirection(facing))),
-                  Component.translatable("mcpl.side.role." + sideRole(face))), Optional.empty(), x, y);
-            return;
-        }
-    }
-
-    private static Component directionLabel(Direction direction) {
-        return Component.translatable("mcpl.direction." + direction.getSerializedName());
-    }
-
-    private static String sideRole(RelativeSide side) {
-        var port = FusionPort.forFace(side);
-        return port == null ? side == RelativeSide.TOP ? "sun" : "none" : port.key();
-    }
-
-    private static int portColor(RelativeSide side) {
-        return switch (FusionPort.forFace(side)) {
-            case WATER -> 0xff62b9eb;
-            case FUEL -> 0xffcf9be9;
-            case OXYGEN -> 0xffa8dce1;
-            case ENERGY -> ENERGY_COLOR;
-            case null -> side == RelativeSide.TOP ? 0xfff3d386 : 0xff92a7aa;
-        };
     }
 
     private static String signed(int value) { return value > 0 ? "+" + value : Integer.toString(value); }
