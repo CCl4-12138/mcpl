@@ -117,7 +117,8 @@ final class GraphEditor {
         var node = new Node(id, kind, List.of(), "", "", position[0], position[1], type);
         nodes.add(node);
         select(node, null);
-        status = Component.translatable("mcpl.graph.configure_hint");
+        status = Component.translatable(node.external() && net.neoforged.fml.ModList.get().isLoaded("jei")
+              ? "mcpl.graph.drag_material_hint" : "mcpl.graph.configure_hint");
     }
 
     private int[] freePosition() {
@@ -136,6 +137,8 @@ final class GraphEditor {
     }
 
     Node selectedNode() { return find(selected); }
+
+    List<Node> externalNodes() { return nodes.reversed().stream().filter(Node::external).toList(); }
 
     private Node find(int id) { return nodes.stream().filter(node -> node.id() == id).findFirst().orElse(null); }
 
@@ -281,7 +284,7 @@ final class GraphEditor {
         return new GraphPickerWindow.Option<>(material, material.name().copy().append(" · ").append(material.id().toString()), material.id().toString());
     }
 
-    private void bindMaterial(int id, GraphMaterial material) {
+    void bindMaterial(int id, GraphMaterial material) {
         var node = find(id);
         if (node == null || !node.external()) return;
         String face = !node.face().isEmpty() && freeFace(node.face(), id, material) ? node.face() : nextFace(node, material);
@@ -289,6 +292,7 @@ final class GraphEditor {
         boolean output = node.kind() == Kind.OUTPUT;
         var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
         bind(new Node(id, node.kind(), List.of(port), "", face, node.x(), node.y(), node.machine()));
+        if (status.getString().isEmpty()) message("mcpl.graph.material_bound");
     }
 
     void bindRecipe(int id, Choice recipe) {

@@ -363,5 +363,7 @@
   "mcpl.graph.no_matches": "No matches",
   "mcpl.graph.jei_select_machine": "Select a matching machine node in the production graph.",
   "mcpl.graph.jei_unsupported": "This recipe cannot be bound to a production node.",
-  "mcpl.graph.recipe_bound": "Recipe bound. Apply to save."
+  "mcpl.graph.recipe_bound": "Recipe bound. Apply to save.",
+  "mcpl.graph.drag_material_hint": "Configure or drag a material from JEI.",
+  "mcpl.graph.material_bound": "Material bound. Apply to save."
 }

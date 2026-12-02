@@ -43,6 +43,11 @@ final class GraphPanel {
     static int clampX(int x) { return Math.clamp(x, LEFT, RIGHT - CARD_WIDTH); }
     static int clampY(int y) { return Math.clamp(y, TOP, BOTTOM - CARD_HEIGHT); }
 
+    static ScreenRectangle visibleCard(Node node) {
+        return new ScreenRectangle(node.x(), node.y(), CARD_WIDTH, CARD_HEIGHT)
+              .intersection(new ScreenRectangle(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP));
+    }
+
     static Node hit(GraphDefinition graph, double x, double y) { return hit(graph.nodes(), x, y); }
 
     static Node hit(List<Node> nodes, double x, double y) {

@@ -363,5 +363,7 @@
   "mcpl.graph.no_matches": "没有匹配结果",
   "mcpl.graph.jei_select_machine": "请在产线图中选中对应的机器节点",
   "mcpl.graph.jei_unsupported": "这个配方无法绑定到产线节点",
-  "mcpl.graph.recipe_bound": "已绑定配方，点击应用保存"
+  "mcpl.graph.recipe_bound": "已绑定配方，点击应用保存",
+  "mcpl.graph.drag_material_hint": "点击配置，或从 JEI 拖入物料",
+  "mcpl.graph.material_bound": "已绑定物料，点击应用保存"
 }

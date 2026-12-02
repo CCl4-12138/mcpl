@@ -8,6 +8,7 @@ import cn.mcpl.game.GraphMaterial;
 import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.GraphRecipes;
 import cn.mcpl.game.LineMenu;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import mekanism.client.recipe_viewer.type.IRecipeViewerRecipeType;
 import mekanism.client.recipe_viewer.type.RecipeViewerRecipeType;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.RecipeIngredientRole;
@@ -26,8 +28,10 @@ import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandlerHelper;
+import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeTransferRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -36,6 +40,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.level.material.FlowingFluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -46,6 +51,10 @@ public final class McplJeiPlugin implements IModPlugin {
 
     @Override public ResourceLocation getPluginUid() {
         return ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "production_graph");
+    }
+
+    @Override public void registerGuiHandlers(IGuiHandlerRegistration registration) {
+        registration.addGhostIngredientHandler(LineScreen.class, new MaterialTargets());
     }
 
     @Override public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
@@ -81,6 +90,42 @@ public final class McplJeiPlugin implements IModPlugin {
         if (runtime == null || types == null || types.isEmpty() || screen.graphEditor() == null) return false;
         runtime.getRecipesGui().showTypes(types);
         return true;
+    }
+
+    private static final class MaterialTargets implements IGhostIngredientHandler<LineScreen> {
+        @Override public <I> List<Target<I>> getTargetsTyped(LineScreen screen, ITypedIngredient<I> ingredient, boolean doStart) {
+            var editor = screen.graphEditor();
+            if (editor == null || !screen.getWindows().isEmpty()) return List.of();
+            GraphMaterial material = dropMaterial(ingredient.getIngredient());
+            if (material == null) return List.of();
+            List<Target<I>> targets = new ArrayList<>();
+            for (Node node : editor.externalNodes()) {
+                var card = GraphPanel.visibleCard(node);
+                if (card == null) continue;
+                var area = new Rect2i(screen.getGuiLeft() + card.left(), screen.getGuiTop() + card.top(), card.width(), card.height());
+                targets.add(new Target<>() {
+                    @Override public Rect2i getArea() { return area; }
+
+                    @Override public void accept(I ignored) {
+                        if (screen.graphEditor() == editor && screen.getWindows().isEmpty()) editor.bindMaterial(node.id(), material);
+                    }
+                });
+            }
+            return targets;
+        }
+
+        @Override public void onComplete() {}
+
+        private static @Nullable GraphMaterial dropMaterial(Object ingredient) {
+            if (ingredient instanceof ItemStack item && !item.getComponentsPatch().isEmpty()) return null;
+            if (ingredient instanceof FluidStack fluid) {
+                if (!fluid.getComponentsPatch().isEmpty()) return null;
+                if (fluid.getFluid() instanceof FlowingFluid flowing && !fluid.isEmpty()) {
+                    return new GraphMaterial(Medium.FLUID, BuiltInRegistries.FLUID.getKey(flowing.getSource()));
+                }
+            }
+            return material(ingredient);
+        }
     }
 
     private final class Transfer<R extends Recipe<?>> implements IRecipeTransferHandler<LineMenu, RecipeHolder<R>> {
