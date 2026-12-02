@@ -2,9 +2,9 @@ package cn.mcpl;
 
 import cn.mcpl.game.LineBlock;
 import cn.mcpl.game.LineBlockEntity;
-import cn.mcpl.game.LineDefinition;
 import cn.mcpl.game.LineMenu;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -33,24 +33,23 @@ public final class McplMod {
           () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion()));
     public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> CONTROLLER_ITEM = ITEMS.register(CONTROLLER_ID,
           () -> new BlockItem(CONTROLLER.get(), new Item.Properties()));
-    // Keep the old IDs so existing development worlds can still load their controllers.
-    public static final net.neoforged.neoforge.registries.DeferredBlock<LineBlock> LINE = BLOCKS.register(LINE_ID,
-          () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion(), LineDefinition.FUSION));
-    public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> LINE_ITEM = ITEMS.register(LINE_ID, () -> new BlockItem(LINE.get(), new Item.Properties()));
-    public static final net.neoforged.neoforge.registries.DeferredBlock<LineBlock> ENRICHMENT_LINE = BLOCKS.register(ENRICHMENT_ID,
-          () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion(), LineDefinition.ENRICHMENT));
-    public static final net.neoforged.neoforge.registries.DeferredItem<BlockItem> ENRICHMENT_ITEM = ITEMS.register(ENRICHMENT_ID,
-          () -> new BlockItem(ENRICHMENT_LINE.get(), new Item.Properties()));
-    public static final java.util.function.Supplier<BlockEntityType<LineBlockEntity>> LINE_ENTITY = ENTITIES.register(LINE_ID,
-          () -> BlockEntityType.Builder.of(LineBlockEntity::new, CONTROLLER.get(), LINE.get(), ENRICHMENT_LINE.get()).build(null));
+    public static final java.util.function.Supplier<BlockEntityType<LineBlockEntity>> LINE_ENTITY = ENTITIES.register(CONTROLLER_ID,
+          () -> BlockEntityType.Builder.of(LineBlockEntity::new, CONTROLLER.get()).build(null));
     public static final java.util.function.Supplier<MenuType<LineMenu>> LINE_MENU = MENUS.register(CONTROLLER_ID,
           () -> IMenuTypeExtension.create(LineMenu::openClient));
 
     public static boolean isController(net.minecraft.world.item.ItemStack stack) {
-        return stack.is(CONTROLLER_ITEM.get()) || stack.is(LINE_ITEM.get()) || stack.is(ENRICHMENT_ITEM.get());
+        return stack.is(CONTROLLER_ITEM.get());
     }
 
     public McplMod(IEventBus bus) {
+        var controller = ResourceLocation.fromNamespaceAndPath(MOD_ID, CONTROLLER_ID);
+        for (String legacy : new String[]{LINE_ID, ENRICHMENT_ID}) {
+            var old = ResourceLocation.fromNamespaceAndPath(MOD_ID, legacy);
+            BLOCKS.addAlias(old, controller);
+            ITEMS.addAlias(old, controller);
+            ENTITIES.addAlias(old, controller);
+        }
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
@@ -73,7 +72,7 @@ public final class McplMod {
 
     private void creativeTab(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) {
-            for (LineDefinition definition : LineDefinition.values()) event.accept(LineBlock.controllerItem(definition));
+            event.accept(CONTROLLER_ITEM);
         }
     }
 }

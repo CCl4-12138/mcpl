@@ -7,11 +7,5 @@
     "C": { "item": "mekanism:advanced_control_circuit" },
     "B": { "item": "mekanism:steel_casing" }
   },
-  "result": {
-    "id": "mcpl:production_line",
-    "components": {
-      "minecraft:custom_data": { "mcpl_definition": "mcpl:fusion_fuel" },
-      "minecraft:item_name": "{\"translate\":\"mcpl.item.configured\",\"with\":[{\"translate\":\"mcpl.line.fusion_fuel\"}]}"
-    }
-  }
+  "result": { "id": "mcpl:production_line" }
 }

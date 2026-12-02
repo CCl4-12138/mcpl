@@ -239,7 +239,8 @@ final class FusionRuntime {
     private void prepareSeparator(DeviceBay.Group group, FusionRecipes.Separation recipe, List<PoweredWork> requests) {
         if (recipe == null) return;
         Process process = new Process(Map.of(heavyWater, recipe.input()),
-              Map.of(deuterium, recipe.deuterium(), bufferOxygen, recipe.oxygen()));
+              host.discardsOxygen() ? Map.of(deuterium, recipe.deuterium())
+                    : Map.of(deuterium, recipe.deuterium(), bufferOxygen, recipe.oxygen()));
         long expense = Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), recipe.multiplier());
         prepareImmediate(group, process, expense, requests);
     }

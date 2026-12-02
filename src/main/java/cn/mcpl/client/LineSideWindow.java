@@ -39,11 +39,7 @@ final class LineSideWindow extends GuiWindow {
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.view = view;
-        var menu = screen.getMenu();
-        var graph = menu.graphDefinition();
-        var available = new ArrayList<>(graph.nodes().isEmpty() ? menu.definition().ports() : graph.itemPorts());
-        if (!graph.nodes().isEmpty()) available.add(LinePort.ENERGY);
-        ports = List.copyOf(available);
+        ports = List.copyOf(screen.getMenu().ports());
         var media = ports.stream().map(LinePort::medium).distinct().toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
         interactionStrategy = InteractionStrategy.NONE;

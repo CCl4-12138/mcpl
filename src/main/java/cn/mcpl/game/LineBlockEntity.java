@@ -42,7 +42,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
-    private final HashMap<LinePort, Tank> portTanks = new HashMap<>();
+    private final HashMap<String, Tank> portTanks = new HashMap<>();
     final Battery battery = new Battery(BASE_CAPACITY);
     final DeviceBay devices = new DeviceBay(this);
     final TowerBay towers = new TowerBay(this);
@@ -50,6 +50,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     FusionRuntime runtime;
     EnrichmentRuntime workshop;
     GraphRuntime graph;
+    private FusionLayout fusionLayout;
+    private List<LinePort> fusionPorts = List.of();
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
@@ -61,20 +63,21 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     public LineBlockEntity(BlockPos pos, BlockState state) {
         super(McplMod.LINE_ENTITY.get(), pos, state);
-        configure(((LineBlock) state.getBlock()).initialDefinition());
+        configure(LineDefinition.EMPTY);
     }
 
     private void configure(LineDefinition definition) {
         if (this.definition == definition) return;
         this.definition = definition;
         runtime = definition == LineDefinition.FUSION ? new FusionRuntime(this) : null;
+        setFusionLayout(definition == LineDefinition.FUSION ? FusionLayout.builtin() : null);
         workshop = definition == LineDefinition.ENRICHMENT ? new EnrichmentRuntime(this) : null;
         portTanks.clear();
         for (LinePort port : definition.ports()) {
             switch (port.medium()) {
-                case FLUID -> portTanks.put(port, new Tank(port.initialCapacity()));
-                case CHEMICAL -> portTanks.put(port, new ChemicalStore(port.initialCapacity(), port::chemical));
-                case ITEM -> portTanks.put(port, port.input() ? workshop.input : workshop.output);
+                case FLUID -> portTanks.put(port.key(), new Tank(port.initialCapacity()));
+                case CHEMICAL -> portTanks.put(port.key(), new ChemicalStore(port.initialCapacity(), port::chemical));
+                case ITEM -> portTanks.put(port.key(), port.input() ? workshop.input : workshop.output);
                 default -> { }
             }
         }
@@ -83,9 +86,27 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public LineDefinition definition() { return definition; }
     long graphRevision() { return graphRevision; }
 
-    Tank tank(LinePort port) { return portTanks.get(port); }
+    Tank tank(LinePort port) { return portTanks.get(port.key()); }
 
-    List<LinePort> ports() { return graph == null ? definition.ports() : graph.ports; }
+    List<LinePort> ports() { return graph != null ? graph.ports : fusionLayout != null ? fusionPorts : definition.ports(); }
+    FusionLayout fusionLayout() { return fusionLayout; }
+    boolean discardsOxygen() {
+        return fusionLayout != null && fusionLayout.discardOxygen()
+              && ChemicalDisposal.canDiscard(new ChemicalStack(FusionPort.OXYGEN.chemical(), 1));
+    }
+
+    private void setFusionLayout(FusionLayout layout) {
+        fusionLayout = layout;
+        fusionPorts = layout == null ? List.of() : layout.ports();
+    }
+
+    void editFusionLayout(FusionLayout layout) {
+        if (runtime == null || frozen() || level == null) throw new IllegalArgumentException("Not a D-T controller");
+        setFusionLayout(layout);
+        graphRevision++;
+        setChanged();
+        level.invalidateCapabilities(worldPosition);
+    }
 
     void replaceGraph(GraphDefinition next) {
         if (definition != LineDefinition.EMPTY || frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
@@ -100,7 +121,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (definition != LineDefinition.EMPTY || (graph != null && !graph.definition.nodes().isEmpty())) {
             throw new IllegalArgumentException("Import a blueprint into an empty controller");
         }
-        replaceGraph(blueprint.graph());
+        if (blueprint.fusion().isPresent()) {
+            if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot import a blueprint");
+            graph = null;
+            configure(LineDefinition.FUSION);
+            editFusionLayout(blueprint.fusion().orElseThrow());
+        } else replaceGraph(blueprint.items().orElseThrow());
     }
 
     int deviceCount() {
@@ -121,7 +147,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     void writePortView(CompoundTag view) {
         LinePort.ENERGY.writeView(view, battery.stored(), battery.capacity());
-        portTanks.forEach((port, tank) -> port.writeView(view, tank.amount(), tank.capacity()));
+        for (LinePort port : definition.ports()) {
+            var storage = tank(port);
+            if (storage != null) port.writeView(view, storage.amount(), storage.capacity());
+        }
         if (graph != null) for (LinePort port : graph.ports) {
             var tank = graph.tank(port);
             port.writeView(view, tank.amount(), tank.capacity());
@@ -164,6 +193,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     boolean enrichment() { return workshop != null; }
     boolean accepts(Type type) { return definition.cards().stream().anyMatch(card -> card.node().device() == type); }
     @Override public Component getDisplayName() {
+        if (fusionLayout != null && !fusionLayout.name().isBlank()) return Component.literal(fusionLayout.name());
         return definition.title();
     }
     @Override public LineMenu createMenu(int id, Inventory inventory, Player player) { return new LineMenu(id, inventory, this); }
@@ -172,7 +202,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }
 
     public IEnergyStorage energyPort(Direction side) {
-        var port = definition.portOn(TransmissionType.ENERGY, facing(), side);
+        var port = externalPort(TransmissionType.ENERGY, side);
         if (port == null) return null;
         return new IEnergyStorage() {
             @Override public int receiveEnergy(int limit, boolean simulate) {
@@ -182,7 +212,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             @Override public int getEnergyStored() { return inFe(battery.stored()); }
             @Override public int getMaxEnergyStored() { return inFe(battery.capacity()); }
             @Override public boolean canExtract() { return false; }
-            @Override public boolean canReceive() { return available() && port == definition.portOn(port.medium(), facing(), side); }
+            @Override public boolean canReceive() { return available() && port == externalPort(port.medium(), side); }
         };
     }
 
@@ -213,7 +243,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IFluidHandler waterPort(Direction side) {
-        var port = definition.portOn(TransmissionType.FLUID, facing(), side);
+        var port = externalPort(TransmissionType.FLUID, side);
         if (port == null || !port.input()) return null;
         Tank water = tank(port);
         return new IFluidHandler() {
@@ -235,7 +265,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
-        var port = definition.portOn(TransmissionType.CHEMICAL, facing(), side);
+        var port = externalPort(TransmissionType.CHEMICAL, side);
         return port == null || port.input() ? null : new OutputPort(side, port);
     }
 
@@ -290,12 +320,14 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     private void restore(CompoundTag state, HolderLookup.Provider registries) {
         int version = state.getInt("version");
-        if (version < 1 || version > 5) throw new IllegalArgumentException("Unsupported controller state version");
+        if (version < 1 || version > 6) throw new IllegalArgumentException("Unsupported controller state version");
         configure(version >= 4 ? LineDefinition.byId(state.getString("definition"))
               : state.getBoolean("enrichment") ? LineDefinition.ENRICHMENT : LineDefinition.FUSION);
-        portTanks.forEach((port, tank) -> {
-            if (port.medium() != TransmissionType.ITEM) tank.restore(state.getLong(port.key()));
-        });
+        if (runtime != null) setFusionLayout(state.contains("fusion_layout")
+              ? FusionLayout.CODEC.parse(NbtOps.INSTANCE, state.get("fusion_layout")).getOrThrow(IllegalArgumentException::new) : FusionLayout.builtin());
+        for (LinePort port : definition.ports()) {
+            if (port.medium() == TransmissionType.FLUID || port.medium() == TransmissionType.CHEMICAL) tank(port).restore(state.getLong(port.key()));
+        }
         long stored = state.getLong(LinePort.ENERGY.key());
         if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
         devices.load(registries, state.getCompound("devices"));
@@ -303,7 +335,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (workshop != null) workshop.load(state.getCompound("workshop"));
         if (runtime != null) runtime.load(state.getCompound("runtime"));
         graph = null;
-        graphRevision = 0;
+        graphRevision = Math.max(0, state.getLong("graph_revision"));
         if (state.contains("graph")) {
             if (version < 5 || definition != LineDefinition.EMPTY) throw new IllegalArgumentException("Invalid graph controller");
             var data = state.getCompound("graph");
@@ -331,11 +363,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             return;
         }
         CompoundTag state = new CompoundTag();
-        state.putInt("version", 5);
+        state.putInt("version", 6);
         state.putString("definition", definition.id());
-        portTanks.forEach((port, tank) -> {
-            if (port.medium() != TransmissionType.ITEM) state.putLong(port.key(), tank.amount());
-        });
+        for (LinePort port : definition.ports()) {
+            if (port.medium() == TransmissionType.FLUID || port.medium() == TransmissionType.CHEMICAL) state.putLong(port.key(), tank(port).amount());
+        }
         state.putLong(LinePort.ENERGY.key(), battery.stored());
         state.putString("energy_fraction", jouleRemainder.toPlainString());
         state.putBoolean("paused", paused);
@@ -344,10 +376,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.put("towers", towers.save());
         if (workshop != null) state.put("workshop", workshop.save());
         if (runtime != null) state.put("runtime", runtime.save());
+        if (fusionLayout != null) state.put("fusion_layout", FusionLayout.CODEC.encodeStart(NbtOps.INSTANCE, fusionLayout).getOrThrow());
         if (graph != null) {
             state.put("graph", graph.save(registries));
-            state.putLong("graph_revision", graphRevision);
         }
+        state.putLong("graph_revision", graphRevision);
         tag.put("mcpl_state", state);
     }
 
@@ -369,7 +402,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         CompoundTag saved = saveCustomOnly(registries);
         if (frozen() || !ChemicalDisposal.releasesRadiation()) return saved;
         CompoundTag state = saved.getCompound("mcpl_state");
-        portTanks.forEach((port, tank) -> ChemicalDisposal.spillStore(state, port.key(), tank, release));
+        portTanks.forEach((key, tank) -> ChemicalDisposal.spillStore(state, key, tank, release));
         if (runtime != null) runtime.spillChemicals(state.getCompound("runtime"), release);
         var items = new ItemStackHandler(DeviceBay.SLOTS);
         for (int slot = 0; slot < items.getSlots(); slot++) {
@@ -387,8 +420,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IItemHandler itemPort(Direction side) {
-        var port = ports().stream().filter(candidate -> candidate.medium() == TransmissionType.ITEM && candidate.isOn(facing(), side))
-              .findFirst().orElse(null);
+        var port = externalPort(TransmissionType.ITEM, side);
         if (port == null) return null;
         boolean input = port.input();
         Tank storage = graph == null ? tank(port) : graph.tank(port);
@@ -420,7 +452,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private boolean bound(LinePort port, Direction side) {
-        return available() && ports().stream().anyMatch(candidate -> candidate == port && candidate.isOn(facing(), side));
+        return available() && externalPort(port.medium(), side) == port;
+    }
+
+    private LinePort externalPort(TransmissionType medium, Direction side) {
+        if (graph != null && medium == TransmissionType.ENERGY) return LinePort.ENERGY.isOn(facing(), side) ? LinePort.ENERGY : null;
+        return ports().stream().filter(candidate -> candidate.medium() == medium && candidate.isOn(facing(), side)).findFirst().orElse(null);
     }
 
     String pack(Player player) {

@@ -55,6 +55,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private final LineDefinition definition;
     private CompoundTag view = new CompoundTag();
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
+    private FusionLayout fusionLayout;
     private String result = "";
     private String resultNode = "";
     private String editError = "";
@@ -77,6 +78,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line, LineDefinition definition) {
         super(McplMod.LINE_MENU.get(), id);
         this.definition = definition;
+        fusionLayout = definition == LineDefinition.FUSION ? FusionLayout.builtin() : null;
         this.line = line;
         owner = inventory.player;
         session = line == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
@@ -116,11 +118,24 @@ public final class LineMenu extends AbstractContainerMenu {
     public LineDefinition definition() { return definition; }
     public boolean enrichment() { return definition == LineDefinition.ENRICHMENT; }
     public GraphDefinition graphDefinition() { return graphDefinition; }
+    public @Nullable FusionLayout fusionLayout() { return fusionLayout; }
+    public java.util.List<FusionLayout.Card> cards() { return fusionLayout == null ? definition.cards() : fusionLayout.cards(); }
+    public java.util.List<FusionLayout.Link> links() { return fusionLayout == null ? definition.links() : fusionLayout.links(); }
+    public java.util.List<LinePort> ports() {
+        if (fusionLayout != null) return fusionLayout.ports();
+        if (graphDefinition.nodes().isEmpty()) return definition.ports();
+        var ports = new java.util.ArrayList<>(graphDefinition.itemPorts());
+        ports.add(LinePort.ENERGY);
+        return ports;
+    }
     void acceptView(CompoundTag state) {
         if (state == null) return;
         if (!state.getCompound("graph").equals(view.getCompound("graph"))) {
             graphDefinition = state.contains("graph") ? GraphDefinition.CODEC.parse(NbtOps.INSTANCE, state.get("graph"))
                   .result().orElse(GraphDefinition.EMPTY) : GraphDefinition.EMPTY;
+        }
+        if (state.contains("fusion_layout") && !state.getCompound("fusion_layout").equals(view.getCompound("fusion_layout"))) {
+            fusionLayout = FusionLayout.CODEC.parse(NbtOps.INSTANCE, state.get("fusion_layout")).result().orElse(FusionLayout.builtin());
         }
         view = state;
     }
@@ -131,12 +146,18 @@ public final class LineMenu extends AbstractContainerMenu {
     public void requestGraph(GraphDefinition graph, long revision) {
         if (view.getLong("session") == 0) return;
         String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, false, json));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 0, json));
     }
 
     public void requestBlueprint(String text, long revision) {
         if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return;
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, true, text));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text));
+    }
+
+    public void requestFusion(FusionLayout layout, long revision) {
+        if (view.getLong("session") == 0) return;
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 2,
+              new LineBlueprint(layout).encode()));
     }
 
     void applyGraph(Player player, LinePackets.Edit request) {
@@ -146,13 +167,22 @@ public final class LineMenu extends AbstractContainerMenu {
         if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
         else {
             try {
-                if (request.blueprint()) line.importBlueprint(LineBlueprint.decode(request.graph()));
-                else {
-                    var json = com.google.gson.JsonParser.parseString(request.graph());
-                    var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
-                    line.replaceGraph(graph);
+                switch (request.kind()) {
+                    case 0 -> {
+                        var json = com.google.gson.JsonParser.parseString(request.graph());
+                        var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
+                        line.replaceGraph(graph);
+                    }
+                    case 1 -> line.importBlueprint(LineBlueprint.decode(request.graph()));
+                    case 2 -> line.editFusionLayout(LineBlueprint.decode(request.graph()).fusion()
+                          .orElseThrow(() -> new IllegalArgumentException("Expected a D-T configuration")));
+                    default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 result = "mcpl.graph.applied";
+                if (line.definition() != definition && player instanceof ServerPlayer server) {
+                    server.openMenu(line, buffer -> buffer.writeUtf(line.definition().id()));
+                    return;
+                }
             } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();
                 editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));
@@ -466,6 +496,9 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("result_node", resultNode);
         data.putLong("graph_revision", line.graphRevision());
         data.putString("graph_error", editError);
+        if (line.fusionLayout() != null) {
+            data.put("fusion_layout", FusionLayout.CODEC.encodeStart(NbtOps.INSTANCE, line.fusionLayout()).getOrThrow());
+        }
         data.putString("maintenance", line.devices.maintenanceStatus());
         data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
         putGroups(data, line.devices);

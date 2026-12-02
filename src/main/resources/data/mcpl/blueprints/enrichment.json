@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "graph": {
+    "name": "Iron enrichment",
+    "nodes": [
+      {"id":1,"kind":"INPUT","output":"minecraft:raw_iron","face":"left","x":28,"y":82},
+      {"id":2,"kind":"MACHINE","input":"minecraft:raw_iron","output":"mekanism:dust_iron","recipe":"mekanism:processing/iron/dust/from_raw_ore","x":126,"y":82},
+      {"id":3,"kind":"OUTPUT","input":"mekanism:dust_iron","face":"right","x":224,"y":82}
+    ],
+    "links": [{"from":1,"to":2},{"from":2,"to":3}]
+  }
+}

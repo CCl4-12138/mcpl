@@ -128,6 +128,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
                     if (getWindows().isEmpty()) addWindow(new GraphEditorWindow(this));
                 });
+            } else if (menu.fusionLayout() != null) {
+                addNativeControl("mcpl.fusion.options", "mcpl.fusion.options", 105, 10, 100, this::openFusionOptions);
             }
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.MACHINE) {
@@ -135,6 +137,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             else addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
             machine.addWidgets(this, this::addRenderableWidget);
             if (!menu.enrichment() && machine.targetNode() < LineMenu.GRAPH_TARGET) {
+                if (Node.values()[machine.targetNode()] == Node.SEPARATE) {
+                    addNativeControl("mcpl.fusion.oxygen_option", "mcpl.fusion.oxygen_option", 103, 22, 65, this::openFusionOptions);
+                }
                 addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 172, 22, 60,
                       () -> openTanks(0, switch (Node.values()[machine.targetNode()]) {
                           case PUMP -> List.of("pump_water", "pump_output");
@@ -174,6 +179,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     private void openTanks(int tower, List<String> stores) {
         if (getWindows().isEmpty() && !stores.isEmpty()) addWindow(new LineTankWindow(this, tower, stores));
+    }
+
+    private void openFusionOptions() {
+        if (getWindows().isEmpty() && menu.fusionLayout() != null) addWindow(new FusionOptionsWindow(this));
     }
     private void addNativeControl(String name, String tooltip, int x, int y, int width, Runnable action) {
         var button = new MekanismButton(this, x, y, width, 16, Component.translatable(name),
@@ -241,7 +250,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }
         if (page == Page.FLOW && button == 0) {
-            Node clicked = LineFlowPanel.nodeAt(menu.definition(), x - leftPos, y - topPos);
+            Node clicked = LineFlowPanel.nodeAt(menu, x - leftPos, y - topPos);
             if (clicked != null) {
                 if (clicked.isPort()) {
                     openSides(clicked.port().medium());
@@ -268,7 +277,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
-        if (page == Page.FLOW && menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.tooltip(graphics, font, menu.definition(), menu.view(), x, y, x - leftPos, y - topPos);
+        if (page == Page.FLOW && menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.tooltip(graphics, font, menu, menu.view(), x, y, x - leftPos, y - topPos);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
@@ -319,7 +328,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.FLOW) {
-            if (menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.draw(graphics, font, menu.definition(), view, x - leftPos, y - topPos);
+            if (menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.draw(graphics, font, menu, view, x - leftPos, y - topPos);
             else GraphPanel.draw(graphics, font, menu, x - leftPos, y - topPos);
             return;
         }

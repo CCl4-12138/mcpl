@@ -1,8 +1,8 @@
 package cn.mcpl.client;
 
-import cn.mcpl.game.LineDefinition;
-import cn.mcpl.game.LineDefinition.Card;
-import cn.mcpl.game.LineDefinition.Link;
+import cn.mcpl.game.LineMenu;
+import cn.mcpl.game.FusionLayout.Card;
+import cn.mcpl.game.FusionLayout.Link;
 import cn.mcpl.game.LineFlow.Node;
 import java.util.List;
 import java.util.Locale;
@@ -30,7 +30,7 @@ final class LineFlowPanel {
 
     private static boolean contains(Link link, int x, int y, int labelWidth) {
         if (Math.abs(x - link.labelX()) <= labelWidth / 2 + 3 && y >= link.labelY() - 2 && y < link.labelY() + 10) return true;
-        int[] points = link.points();
+        int[] points = link.points().stream().mapToInt(Integer::intValue).toArray();
         for (int i = 2; i < points.length; i += 2) {
             if (x >= Math.min(points[i - 2], points[i]) - 2 && x <= Math.max(points[i - 2], points[i]) + 2
                   && y >= Math.min(points[i - 1], points[i + 1]) - 2 && y <= Math.max(points[i - 1], points[i + 1]) + 2) return true;
@@ -40,27 +40,26 @@ final class LineFlowPanel {
 
     private LineFlowPanel() {}
 
-    static Node nodeAt(LineDefinition definition, double x, double y) {
-        for (Card card : definition.cards()) if (contains(card, x, y)) return card.node();
+    static Node nodeAt(LineMenu menu, double x, double y) {
+        for (Card card : menu.cards()) if (contains(card, x, y)) return card.node();
         return null;
     }
 
-    static void draw(GuiGraphics graphics, Font font, LineDefinition definition, CompoundTag view, int x, int y) {
-        centered(graphics, font, Component.translatable("mcpl.graph.title").getString(), WIDTH / 2, 14, 0xff333333);
+    static void draw(GuiGraphics graphics, Font font, LineMenu menu, CompoundTag view, int x, int y) {
         graphics.fill(6, 36, 312, 202, 0xffa5a5a5);
         graphics.renderOutline(6, 36, 306, 166, 0xff656565);
         graphics.fill(7, 200, 311, 201, 0xffdddddd);
-        if (definition.cards().isEmpty()) {
+        if (menu.cards().isEmpty()) {
             centered(graphics, font, Component.translatable("mcpl.line.empty").getString(), WIDTH / 2, 110, SUBTEXT);
         }
-        if (!definition.links().isEmpty()) graphics.drawString(font, Component.translatable("mcpl.graph.units"), 10, 51, SUBTEXT, false);
+        if (!menu.links().isEmpty()) graphics.drawString(font, Component.translatable("mcpl.graph.units"), 10, 51, SUBTEXT, false);
         var flows = view.getCompound("flows");
-        for (Link link : definition.links()) {
+        for (Link link : menu.links()) {
             var sample = flows.getCompound(link.edge().key());
             int color = sample.getDouble("average") > 0 ? 0xff205943 : 0xff595959;
             drawLink(graphics, link, color);
         }
-        for (Card card : definition.cards()) {
+        for (Card card : menu.cards()) {
             Node node = card.node();
             boolean hovered = contains(card, x, y);
             int accent = node.isPort() ? 0xff455f85 : node.towerStage() >= 0 ? 0xff805e38 : 0xff555555;
@@ -77,7 +76,7 @@ final class LineFlowPanel {
                 centered(graphics, font, "×" + deviceCount(view, node), card.x() + 34, card.y() + 14, TEXT);
             }
         }
-        for (Link link : definition.links()) {
+        for (Link link : menu.links()) {
             double average = flows.getCompound(link.edge().key()).getDouble("average");
             String text = label(link, average);
             int halfWidth = font.width(text) / 2 + 3;
@@ -86,7 +85,7 @@ final class LineFlowPanel {
         }
 
         boolean enabled = view.getBoolean("enabled");
-        String status = view.getBoolean("frozen") ? "mcpl.error.frozen" : definition.cards().isEmpty() ? "mcpl.line.empty"
+        String status = view.getBoolean("frozen") ? "mcpl.error.frozen" : menu.cards().isEmpty() ? "mcpl.line.empty"
               : view.getLong("session") == 0 ? "mcpl.reason.idle"
               : enabled ? "mcpl.status.enabled" : view.getBoolean("paused") ? "mcpl.status.paused" : "mcpl.dashboard.redstone_wait";
         graphics.fill(9, 214, 13, 218, enabled ? 0xff3e852f : 0xff846937);
@@ -114,7 +113,7 @@ final class LineFlowPanel {
     }
 
     private static void drawLink(GuiGraphics graphics, Link link, int color) {
-        int[] points = link.points();
+        int[] points = link.points().stream().mapToInt(Integer::intValue).toArray();
         for (int i = 2; i < points.length; i += 2) {
             int x1 = points[i - 2], y1 = points[i - 1], x2 = points[i], y2 = points[i + 1];
             graphics.fill(Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2) + 1, Math.max(y1, y2) + 1, color);
@@ -129,8 +128,8 @@ final class LineFlowPanel {
         }
     }
 
-    static void tooltip(GuiGraphics graphics, Font font, LineDefinition definition, CompoundTag view, int x, int y, int localX, int localY) {
-        Node node = nodeAt(definition, localX, localY);
+    static void tooltip(GuiGraphics graphics, Font font, LineMenu menu, CompoundTag view, int x, int y, int localX, int localY) {
+        Node node = nodeAt(menu, localX, localY);
         if (node != null) {
             String key = node.key();
             if (node.isPort()) {
@@ -149,7 +148,7 @@ final class LineFlowPanel {
             return;
         }
         var flows = view.getCompound("flows");
-        for (Link link : definition.links()) {
+        for (Link link : menu.links()) {
             var sample = flows.getCompound(link.edge().key());
             double average = sample.getDouble("average");
             if (!contains(link, localX, localY, font.width(label(link, average)))) continue;

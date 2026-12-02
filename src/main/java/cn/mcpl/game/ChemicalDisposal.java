@@ -25,6 +25,8 @@ final class ChemicalDisposal {
         return !(tank instanceof ChemicalStore store) || !protectedMaterial(store.stack(store.amount()));
     }
 
+    static boolean canDiscard(ChemicalStack stack) { return !protectedMaterial(stack); }
+
     private static boolean protectedMaterial(ChemicalStack stack) {
         return !stack.isEmpty() && (stack.isRadioactive() || stack.is(MekanismChemicals.NUCLEAR_WASTE)
               || stack.is(MekanismChemicals.SPENT_NUCLEAR_WASTE));

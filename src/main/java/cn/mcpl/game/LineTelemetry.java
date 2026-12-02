@@ -104,7 +104,7 @@ final class LineTelemetry {
               possible[BRINE] > 0, "tower", "heat");
         reason[DISTILL] = state(host, counts[DISTILL], recipes.lithium() != null, towerInput[1], towerOutput[1],
               possible[DISTILL] > 0, "tower", "heat");
-        reason[SEPARATE] = runtime.bufferOxygen.space() == 0 && counts[SEPARATE] != 0 && host.canRun() ? "oxygen_full"
+        reason[SEPARATE] = !host.discardsOxygen() && runtime.bufferOxygen.space() == 0 && counts[SEPARATE] != 0 && host.canRun() ? "oxygen_full"
               : state(host, counts[SEPARATE], recipes.separation() != null, runtime.heavyWater.amount() > 0,
                     runtime.deuterium.space() > 0, true, "machine", "power");
         reason[ROTARY] = state(host, counts[ROTARY], recipes.rotary() != null, runtime.liquidLithium.amount() > 0,

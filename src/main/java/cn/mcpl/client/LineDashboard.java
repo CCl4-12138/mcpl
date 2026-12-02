@@ -150,7 +150,7 @@ final class LineDashboard {
     }
 
     void draw(GuiGraphics graphics, Font font, CompoundTag view) {
-        var name = menu.graphDefinition().name();
+        var name = menu.fusionLayout() == null ? menu.graphDefinition().name() : menu.fusionLayout().name();
         centered(graphics, font, name.isBlank() ? menu.definition().title() : Component.literal(name), WIDTH / 2, 10, WIDTH - 16);
         drawLabels(graphics, font, inputs, 13);
         drawLabels(graphics, font, outputs, 101);

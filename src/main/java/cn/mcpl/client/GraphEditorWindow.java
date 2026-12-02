@@ -79,6 +79,8 @@ final class GraphEditorWindow extends GuiWindow {
         button(screen, 237, 110, 49, Component.translatable("mcpl.graph.disconnect"), () -> connect(true));
         button(screen, 132, 156, 75, Component.translatable("mcpl.blueprint.copy"), this::copyBlueprint);
         button(screen, 211, 156, 75, Component.translatable("mcpl.blueprint.paste"), this::pasteBlueprint);
+        button(screen, 8, 156, 54, Component.translatable("mcpl.blueprint.iron"), () -> builtin("enrichment"));
+        button(screen, 65, 156, 56, Component.translatable("mcpl.blueprint.fusion"), () -> builtin("fusion_fuel"));
     }
 
     private static List<RecipeChoice> recipes(Level level) {
@@ -227,6 +229,13 @@ final class GraphEditorWindow extends GuiWindow {
         } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
             message = "mcpl.blueprint.invalid";
         }
+    }
+
+    private void builtin(String id) {
+        menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision);
+        message = "mcpl.graph.sending";
+        submitted = true;
+        importing = true;
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {

@@ -30,16 +30,8 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 public final class LineBlock extends BaseEntityBlock {
     public static final MapCodec<LineBlock> CODEC = simpleCodec(LineBlock::new);
     static final String DEFINITION_TAG = "mcpl_definition";
-    private final LineDefinition initialDefinition;
 
-    public LineBlock(Properties properties) { this(properties, LineDefinition.EMPTY); }
-
-    public LineBlock(Properties properties, LineDefinition initialDefinition) {
-        super(properties);
-        this.initialDefinition = initialDefinition;
-    }
-
-    LineDefinition initialDefinition() { return initialDefinition; }
+    public LineBlock(Properties properties) { super(properties); }
 
     public static ItemStack controllerItem(LineDefinition definition) {
         ItemStack stack = new ItemStack(McplMod.CONTROLLER_ITEM.get());
@@ -76,7 +68,7 @@ public final class LineBlock extends BaseEntityBlock {
     protected List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
         BlockEntity entity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         return List.of(entity instanceof LineBlockEntity line ? line.brokenDrop(builder.getLevel().registryAccess())
-              : controllerItem(initialDefinition));
+              : controllerItem(LineDefinition.EMPTY));
     }
 
     @Override

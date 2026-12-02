@@ -42,10 +42,17 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 public final class FusionGameTests {
     private FusionGameTests() {}
 
+    private static void placePreset(GameTestHelper helper, BlockPos position, LineDefinition definition) {
+        var block = McplMod.CONTROLLER.get();
+        helper.setBlock(position, block);
+        LineBlockEntity line = helper.getBlockEntity(position);
+        block.setPlacedBy(helper.getLevel(), line.getBlockPos(), line.getBlockState(), null, LineBlock.controllerItem(definition));
+    }
+
     @GameTest(template = "internal_test")
     public static void localTankOperationsWorkOnHeldContainers(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity line = helper.getBlockEntity(origin);
         line.tank(FusionPort.WATER).insert(2_500, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.BUCKET));
@@ -75,9 +82,9 @@ public final class FusionGameTests {
         var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID)).orElse(null);
         helper.assertTrue(recipe != null, "The controller crafting recipe did not load");
         ItemStack configured = recipe.value().getResultItem(world.registryAccess());
-        helper.assertTrue(ItemStack.matches(configured, LineBlock.controllerItem(LineDefinition.FUSION)),
-              "Crafting did not produce the same configured controller as the creative tab");
-        block.setPlacedBy(world, position, line.getBlockState(), null, configured);
+        helper.assertTrue(ItemStack.matches(configured, LineBlock.controllerItem(LineDefinition.EMPTY)),
+              "Crafting did not produce a blank controller");
+        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
         helper.assertTrue(line.definition() == LineDefinition.FUSION && line.definition().cards().size() == 10
               && line.definition().links().size() == 10 && world.getCapability(fluids, position, Direction.EAST) != null,
               "The configured controller did not activate the D-T layout and input");
@@ -208,7 +215,11 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 60)
     public static void versionOnePortsAndTubeExtraction(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        var block = McplMod.LINE.get();
+        var block = McplMod.CONTROLLER.get();
+        var old = ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID);
+        helper.assertTrue(net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(old) == block
+              && net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.get(old) == McplMod.LINE_ENTITY.get(),
+              "Legacy block or block entity ID did not resolve to the common controller");
         helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
         LineBlockEntity line = helper.getBlockEntity(origin);
         CompoundTag state = new CompoundTag();
@@ -230,7 +241,7 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 5
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 6
               && roundTrip.getString("definition").equals(LineDefinition.FUSION.id())
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
@@ -250,6 +261,40 @@ public final class FusionGameTests {
                   && oxygen.getAmount() + line.tank(FusionPort.OXYGEN).amount() == 459,
                   "Chemical extraction did not conserve saved port contents");
         });
+    }
+
+    @GameTest(template = "internal_test")
+    public static void fusionBlueprintBindsPortsAndDiscardsOnlyNewOxygen(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var blueprint = LineBlueprint.builtin("fusion_fuel");
+        line.importBlueprint(LineBlueprint.decode(blueprint.encode()));
+        var layout = line.fusionLayout();
+        helper.assertTrue(line.definition() == LineDefinition.FUSION && line.devices.count() == 0
+              && line.towers.towers.isEmpty() && line.battery.stored() == 0 && layout.links().size() == 10,
+              "The D-T example carried assets or missing layout");
+        var bindings = new java.util.ArrayList<>(layout.bindings());
+        bindings.set(0, new FusionLayout.Binding("water", RelativeSide.RIGHT.getSerializedName()));
+        Direction oldSide = RelativeSide.LEFT.getDirection(line.facing());
+        var oldWater = line.waterPort(oldSide);
+        line.editFusionLayout(new FusionLayout("Moved water", layout.cards(), layout.links(), bindings, true));
+        helper.assertTrue(line.waterPort(oldSide) == null
+              && line.waterPort(RelativeSide.RIGHT.getDirection(line.facing())) != null
+              && oldWater.fill(new FluidStack(Fluids.WATER, 1000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0,
+              "An old water capability remained writable after rebinding");
+        helper.assertTrue(line.devices.installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed"),
+              "Could not install the separator in the imported example");
+        line.battery.add(line.deviceCapacity(), false);
+        line.tank(FusionPort.OXYGEN).insert(Long.MAX_VALUE, false);
+        line.runtime.bufferOxygen.insert(Long.MAX_VALUE, false);
+        line.runtime.heavyWater.insert(100, false);
+        long oxygen = line.runtime.bufferOxygen.amount();
+        long power = line.battery.stored();
+        line.runtime.tick(helper.getLevel());
+        helper.assertTrue(line.battery.stored() < power && line.runtime.deuterium.amount() > 0 && line.runtime.bufferOxygen.amount() == oxygen,
+              "Discarding new oxygen did not unblock separation or changed stored oxygen");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")
@@ -328,7 +373,7 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 60)
     public static void towerBackpackTransactions(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity line = helper.getBlockEntity(origin);
         var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
         var parts = TowerAssembly.parts(3, 1);
@@ -370,7 +415,7 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 100)
     public static void forceRemovalPreservesSharedAndProtectedStock(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity line = helper.getBlockEntity(origin);
         var filterPump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 2);
         helper.assertTrue(line.devices.installDirect(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed"), "Could not install pumps");
@@ -416,7 +461,7 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test")
     public static void ordinaryRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity line = helper.getBlockEntity(origin);
         helper.assertTrue(line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
               && line.devices.installDirect(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
@@ -442,7 +487,7 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test")
     public static void brokenControllerReleasesSpentWaste(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         var level = helper.getLevel();
         var pos = helper.absolutePos(origin);
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -461,9 +506,9 @@ public final class FusionGameTests {
         helper.assertTrue(line.pack(player).equals("mcpl.ok.packed") && manager.getRadiationLevel(level, pos) == before,
               "Deliberate packing accidentally released radiation");
         var packed = player.getInventory().getItem(0);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity restored = helper.getBlockEntity(origin);
-        McplMod.LINE.get().setPlacedBy(level, pos, restored.getBlockState(), null, packed);
+        McplMod.CONTROLLER.get().setPlacedBy(level, pos, restored.getBlockState(), null, packed);
         helper.assertTrue(restored.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == 50,
               "Deliberate packing destroyed spent waste");
         var drops = Block.getDrops(restored.getBlockState(), level, pos, restored);
@@ -473,9 +518,9 @@ public final class FusionGameTests {
         helper.assertTrue(radiationEnabled ? manager.getRadiationLevel(level, pos) > before : manager.getRadiationLevel(level, pos) == before,
               "Breaking released the wrong radiation for the server setting");
 
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity after = helper.getBlockEntity(origin);
-        McplMod.LINE.get().setPlacedBy(level, pos, after.getBlockState(), null, drops.getFirst());
+        McplMod.CONTROLLER.get().setPlacedBy(level, pos, after.getBlockState(), null, drops.getFirst());
         helper.assertTrue(after.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == (radiationEnabled ? 0 : 50)
               && after.devices.items.getStackInSlot(1).getCount() == 7 && after.tank(FusionPort.WATER).amount() == 37,
               "Broken controller duplicated waste or lost unrelated inventory");
@@ -487,8 +532,8 @@ public final class FusionGameTests {
     public static void sharedUpgradeBalancesSurviveLegacyMigration(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
-        helper.setBlock(destination, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
+        placePreset(helper, destination, LineDefinition.FUSION);
         LineBlockEntity original = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var registries = helper.getLevel().registryAccess();
@@ -522,8 +567,8 @@ public final class FusionGameTests {
     public static void sharedUpgradeAllocationWaitsAndReturnsItems(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
-        helper.setBlock(destination, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
+        placePreset(helper, destination, LineDefinition.FUSION);
         LineBlockEntity original = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var filter = MekanismItems.FILTER_UPGRADE.asItem();
@@ -578,7 +623,7 @@ public final class FusionGameTests {
     public static void gradeStackAllocatesAndRetrievesAcrossConfigurations(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
+        placePreset(helper, origin, LineDefinition.ENRICHMENT);
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -628,8 +673,8 @@ public final class FusionGameTests {
     public static void nativeFactoriesEnrichInParallelAndSurvivePacking(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
-        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        placePreset(helper, origin, LineDefinition.ENRICHMENT);
+        placePreset(helper, destination, LineDefinition.ENRICHMENT);
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var type = Type.ENRICHER;
@@ -670,8 +715,8 @@ public final class FusionGameTests {
     public static void tierInstallersReserveExactMachinesAndConsumeOnConversion(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
-        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        placePreset(helper, origin, LineDefinition.ENRICHMENT);
+        placePreset(helper, destination, LineDefinition.ENRICHMENT);
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         Type type = Type.ENRICHER;
@@ -720,8 +765,8 @@ public final class FusionGameTests {
     public static void largeGradeRetrievalKeepsRemainingProgress(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        helper.setBlock(origin, McplMod.LINE.get());
-        helper.setBlock(destination, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
+        placePreset(helper, destination, LineDefinition.FUSION);
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var pumps = new ItemStack(Type.PUMP.item(), 64);
@@ -757,7 +802,7 @@ public final class FusionGameTests {
               && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == cursor.get().getMaxStackSize(),
               "The cursor did not receive exactly one legal item stack");
         helper.setBlock(origin, Blocks.AIR);
-        helper.setBlock(origin, McplMod.LINE.get());
+        placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity reloaded = helper.getBlockEntity(origin);
         reloaded.loadWithComponents(restored.saveCustomOnly(registries), registries);
         var remaining = reloaded.devices.groups.firstEntry().getValue();
