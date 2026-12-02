@@ -21,6 +21,7 @@
   "mcpl.tab.overview": "流程图",
   "mcpl.tab.dashboard": "主界面",
   "mcpl.dashboard.flow": "流程图",
+  "mcpl.dashboard.pack": "打包整机",
   "mcpl.dashboard.output_rate": "移入此出口储罐：%s mB/t（最近 100 tick）",
   "mcpl.dashboard.producing": "正在出料",
   "mcpl.dashboard.processing": "正在加工",

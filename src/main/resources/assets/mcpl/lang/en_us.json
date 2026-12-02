@@ -21,6 +21,7 @@
   "mcpl.tab.overview": "Flowchart",
   "mcpl.tab.dashboard": "Controller",
   "mcpl.dashboard.flow": "Flow",
+  "mcpl.dashboard.pack": "Pack",
   "mcpl.dashboard.output_rate": "Into this output tank: %s mB/t (last 100 ticks)",
   "mcpl.dashboard.producing": "Output flowing",
   "mcpl.dashboard.processing": "Processing",

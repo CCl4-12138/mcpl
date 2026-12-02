@@ -3,6 +3,7 @@ package cn.mcpl.client;
 import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.LinePort;
 import cn.mcpl.game.LineMenu;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,10 +38,13 @@ final class LineDashboard {
     private static final int TANK_Y = 33;
     private static final int TANK_WIDTH = 18;
     private static final int TANK_HEIGHT = 58;
+    private static final int GRAPH_TANK_HEIGHT = 52;
+    private static final int PORT_SPACING = 24;
+    private static final int GRAPH_INPUT_X = 9;
+    private static final int GRAPH_OUTPUT_X = 143;
     private final LineMenu menu;
     private List<LinePort> inputs = List.of();
     private List<LinePort> outputs = List.of();
-    private List<LinePort> ports = List.of();
     private final HashMap<LinePort, VariableCapacityFluidTank> fluidTanks = new HashMap<>();
     private final HashMap<LinePort, IChemicalTank> chemicalTanks = new HashMap<>();
     private CompoundTag displayed;
@@ -53,7 +57,7 @@ final class LineDashboard {
         displayed = null;
         fluidTanks.clear();
         chemicalTanks.clear();
-        ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
+        var ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
         inputs = ports.stream().filter(LinePort::input).toList();
         outputs = ports.stream().filter(port -> !port.input()).toList();
         for (LinePort port : ports) {
@@ -75,8 +79,10 @@ final class LineDashboard {
 
     void addGauges(LineScreen screen, Consumer<GuiElement> addWidget) {
         rebuildPorts();
-        if (graph()) addGauges(screen, addWidget, ports, 9);
-        else {
+        if (graph()) {
+            addGauges(screen, addWidget, inputs, GRAPH_INPUT_X);
+            addGauges(screen, addWidget, outputs, graphOutputStart());
+        } else {
             addGauges(screen, addWidget, inputs, 13);
             addGauges(screen, addWidget, outputs, 101);
         }
@@ -91,7 +97,7 @@ final class LineDashboard {
                 long capacity = LinePort.ENERGY.capacity(view);
                 return capacity <= 0 ? 0 : Math.min(1, LinePort.ENERGY.amount(view) / (double) capacity);
             }
-        }, 162, TANK_Y, TANK_HEIGHT - 2));
+        }, 162, TANK_Y, tankHeight() - 2));
     }
 
     private void addGauges(LineScreen screen, Consumer<GuiElement> addWidget, List<LinePort> ports, int firstX) {
@@ -103,7 +109,7 @@ final class LineDashboard {
             var node = graph() ? menu.graphDefinition().nodes().stream()
                   .filter(candidate -> Integer.toString(candidate.id()).equals(port.key())).findFirst().orElseThrow() : null;
             if (fluid != null) {
-                var gauge = new GuiFluidGauge(() -> fluid, () -> List.of(fluid), style, screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+                var gauge = new GuiFluidGauge(() -> fluid, () -> List.of(fluid), style, screen, x, TANK_Y, TANK_WIDTH, tankHeight()) {
                     @Override public List<Component> getTooltipText() { return portTooltip(port); }
                     @Override public void onClick(double x, double y, int button) {
                         if (node != null) screen.openGraphTanks(node, 0);
@@ -113,7 +119,7 @@ final class LineDashboard {
                 addWidget.accept(gauge.setLabel(name(port)));
             } else if (port.medium() == TransmissionType.CHEMICAL) {
                 var chemical = chemicalTanks.get(port);
-                var gauge = new GuiChemicalGauge(() -> chemical, () -> List.of(chemical), style, screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+                var gauge = new GuiChemicalGauge(() -> chemical, () -> List.of(chemical), style, screen, x, TANK_Y, TANK_WIDTH, tankHeight()) {
                     @Override public List<Component> getTooltipText() { return portTooltip(port); }
                     @Override public void onClick(double x, double y, int button) {
                         if (node != null) screen.openGraphTanks(node, 0);
@@ -133,15 +139,23 @@ final class LineDashboard {
 
     private boolean graph() { return !menu.graphDefinition().nodes().isEmpty(); }
 
+    private int tankHeight() { return graph() ? GRAPH_TANK_HEIGHT : TANK_HEIGHT; }
+
+    private int graphOutputStart() { return GRAPH_OUTPUT_X - (outputs.size() - 1) * PORT_SPACING; }
+
     private int gaugeX(List<LinePort> row, int firstX, int index) {
-        return firstX + (graph() ? index * 24 : row.size() == 1 ? 12 : index * 25);
+        return firstX + (graph() ? index * PORT_SPACING : row.size() == 1 ? 12 : index * 25);
     }
 
     private List<Component> portTooltip(LinePort port) {
         var view = menu.view();
         var amount = Component.translatable("mcpl.gauge.amount", port.amount(view), port.capacity(view));
-        return port.rateKey() == null ? List.of(amount) : List.of(amount,
-              Component.translatable("mcpl.dashboard.output_rate", String.format(Locale.ROOT, "%.2f", port.outputRate(view))));
+        var tooltip = new ArrayList<Component>();
+        tooltip.add(amount);
+        if (graph()) tooltip.add(faceLabel(port.face().getSerializedName()));
+        if (port.rateKey() != null) tooltip.add(Component.translatable("mcpl.dashboard.output_rate",
+              String.format(Locale.ROOT, "%.2f", port.outputRate(view))));
+        return tooltip;
     }
 
     static Component energyLabel(CompoundTag view) {
@@ -176,8 +190,12 @@ final class LineDashboard {
     void draw(GuiGraphics graphics, Font font, CompoundTag view) {
         var name = menu.fusionLayout() == null ? menu.graphDefinition().name() : menu.fusionLayout().name();
         centered(graphics, font, name.isBlank() ? menu.definition().title() : Component.literal(name), WIDTH / 2, 10, WIDTH - 16);
-        if (graph()) drawLabels(graphics, font, ports, 9);
-        else {
+        if (graph()) {
+            drawGraphHeading(graphics, font, inputs, GRAPH_INPUT_X, GraphDefinition.Kind.INPUT);
+            drawGraphHeading(graphics, font, outputs, graphOutputStart(), GraphDefinition.Kind.OUTPUT);
+            drawLabels(graphics, font, inputs, GRAPH_INPUT_X);
+            drawLabels(graphics, font, outputs, graphOutputStart());
+        } else {
             drawLabels(graphics, font, inputs, 13);
             drawLabels(graphics, font, outputs, 101);
         }
@@ -186,13 +204,26 @@ final class LineDashboard {
         graphics.drawString(font, text, 17, 110, TEXT, false);
     }
 
+    private void drawGraphHeading(GuiGraphics graphics, Font font, List<LinePort> ports, int firstX, GraphDefinition.Kind kind) {
+        if (ports.isEmpty()) return;
+        int width = (ports.size() - 1) * PORT_SPACING + TANK_WIDTH;
+        centered(graphics, font, Component.translatable("mcpl.graph.kind." + kind), firstX + width / 2, 23, 48);
+    }
+
     private void drawLabels(GuiGraphics graphics, Font font, List<LinePort> ports, int firstX) {
         for (int i = 0; i < ports.size(); i++) {
             int x = gaugeX(ports, firstX, i) + TANK_WIDTH / 2;
-            centered(graphics, font, name(ports.get(i)), x, 94, graph() ? 23 : ports.size() > 1 ? 25 : 50);
-            if (graph()) centered(graphics, font, Component.literal(ports.get(i).input() ? "→" : "←"), x, 23, 22);
+            var port = ports.get(i);
+            if (graph()) {
+                centered(graphics, font, name(port), x, 88, PORT_SPACING - 1);
+                centered(graphics, font, faceLabel(port.face().getSerializedName()), x, 99, PORT_SPACING - 1);
+            } else {
+                centered(graphics, font, name(port), x, 94, ports.size() > 1 ? 25 : 50);
+            }
         }
     }
+
+    static Component faceLabel(String face) { return Component.translatable("mcpl.side.face." + face); }
 
     private Component name(LinePort port) {
         if (!graph()) return Component.translatable("mcpl.gauge." + port.key());

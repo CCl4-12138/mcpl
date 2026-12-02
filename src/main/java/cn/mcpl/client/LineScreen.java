@@ -112,13 +112,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             };
             addRenderableWidget(redstone);
             addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
-            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 62, 81, 36, () -> openPage(Page.FLOW));
-            addNativeControl("mcpl.control.pack", "mcpl.control.pack", 8, 121, 65, () -> send(LineMenu.PACK, 0, 0, 0));
+            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 66, 121, 44, () -> openPage(Page.FLOW));
+            addNativeControl("mcpl.dashboard.pack", "mcpl.control.pack", 8, 121, 56, () -> send(LineMenu.PACK, 0, 0, 0));
             if (menu.definition().ports().stream().anyMatch(port -> port.medium() == TransmissionType.CHEMICAL)) {
                 addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 8, 22, 52,
                       () -> openTanks(0, List.of("water", "port_fuel", "port_oxygen")));
             }
-            addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 112, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             if (menu.definition() == cn.mcpl.game.LineDefinition.EMPTY) {
@@ -168,7 +168,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 long count = graphCount(node, input);
                 gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
             }
-        }.hover(slot -> List.of(item.getHoverName(), Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096)))
+        }.hover(slot -> {
+            var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096);
+            return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))
+                  : List.of(item.getHoverName(), amount);
+        })
           .setRenderHover(true).click((element, mx, my) -> {
               send(LineMenu.GRAPH_ITEM, node.id(), 0, input ? 0 : 1);
               return true;
