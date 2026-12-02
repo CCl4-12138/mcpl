@@ -75,6 +75,9 @@ final class LineMachinePanel {
         if (graphNode != null) {
             screen.addGraphSlot(addWidget, graphNode, true, 198, 19);
             screen.addGraphSlot(addWidget, graphNode, false, 220, 19);
+            if (graphNode.ports().stream().anyMatch(port -> port.material().medium() != cn.mcpl.game.GraphMaterial.Medium.ITEM)) {
+                addButton(screen, addWidget, 170, 22, 61, Component.translatable("mcpl.buffer.title"), () -> screen.openGraphTanks(graphNode, 0));
+            }
         }
 
         var upgrades = supportedUpgrades();

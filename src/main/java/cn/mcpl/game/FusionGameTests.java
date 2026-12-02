@@ -471,6 +471,68 @@ public final class FusionGameTests {
               recipe, "", x, y, type);
     }
 
+    @GameTest(template = "internal_test")
+    public static void graphChemicalMachinesRespectByproductPowerAndSun(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        level.setDayTime(6000);
+        level.setWeatherParameters(6000, 0, false, false);
+        var heavy = material(GraphMaterial.Medium.FLUID, "mekanism:heavy_water");
+        var liquid = material(GraphMaterial.Medium.FLUID, "mekanism:lithium");
+        var lithium = material(GraphMaterial.Medium.CHEMICAL, "mekanism:lithium");
+        var d = material(GraphMaterial.Medium.CHEMICAL, "mekanismgenerators:deuterium");
+        var t = material(GraphMaterial.Medium.CHEMICAL, "mekanismgenerators:tritium");
+        var oxygen = material(GraphMaterial.Medium.CHEMICAL, "mekanism:oxygen");
+        var fuel = material(GraphMaterial.Medium.CHEMICAL, "mekanismgenerators:fusion_fuel");
+        var separate = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, java.util.List.of(
+              new GraphDefinition.Port(GraphDefinition.IN, true, heavy), new GraphDefinition.Port(GraphDefinition.OUT, false, d),
+              new GraphDefinition.Port(GraphRecipes.SECONDARY, false, oxygen)), "mekanismgenerators:separator/heavy_water", "", 8, 40, GraphDefinition.Machine.SEPARATING);
+        var infusion = new GraphDefinition.Node(4, GraphDefinition.Kind.MACHINE, java.util.List.of(
+              new GraphDefinition.Port(GraphDefinition.IN, true, d), new GraphDefinition.Port(GraphRecipes.SECOND_IN, true, t),
+              new GraphDefinition.Port(GraphDefinition.OUT, false, fuel)), "mekanismgenerators:chemical_infusing/fusion_fuel", "", 162, 40, GraphDefinition.Machine.INFUSING);
+        var nodes = new java.util.ArrayList<>(java.util.List.of(separate,
+              graphMachine(2, GraphDefinition.Machine.ROTARY, "mekanism:rotary/lithium", liquid, lithium, 8, 75),
+              graphMachine(3, GraphDefinition.Machine.ACTIVATING, "mekanismgenerators:activating/tritium", lithium, t, 85, 75), infusion,
+              external(5, false, fuel, "front", 242, 40)));
+        var links = java.util.List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(3, GraphDefinition.OUT, 4, GraphRecipes.SECOND_IN), new GraphDefinition.Link(4, 5));
+        line.replaceGraph(new GraphDefinition("Chemical nodes", nodes, links));
+        for (var node : line.graph.nodes.values()) {
+            if (node.devices() == null) continue;
+            var type = node.definition().machine().device();
+            helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"), "Failed to install " + type);
+        }
+        var separator = line.graph.nodes.get(1);
+        separator.input().insert(128, false);
+        var secondary = separator.tanks().get(GraphRecipes.SECONDARY);
+        secondary.insert(secondary.capacity(), false);
+        line.graph.nodes.get(2).input().insert(128, false);
+        line.battery.add(line.deviceCapacity(), false);
+        var activator = line.graph.nodes.get(3);
+        var solarGroup = activator.devices().groups().iterator().next();
+        // Use a one-operation batch with one effective tick already recorded.
+        activator.input().insert(1, false);
+        solarGroup.batch = Batch.start(Work.pair(activator.input(), 1, activator.output(), 1), 1, 2, 0);
+        solarGroup.batch.advance(1, 2);
+        level.setDayTime(18000);
+        level.updateSkyBrightness();
+        line.graph.tick(line, level);
+        level.setDayTime(6000);
+        level.updateSkyBrightness();
+        helper.assertTrue(separator.output().amount() == 0, "A full oxygen tank did not stop electrolysis");
+        helper.assertTrue(solarGroup.batch != null && activator.output().amount() == 0, "The night cycle advanced a solar batch");
+        var ports = new java.util.ArrayList<>(separate.ports());
+        ports.set(2, new GraphDefinition.Port(GraphRecipes.SECONDARY, false, oxygen, true));
+        nodes.set(0, new GraphDefinition.Node(separate.id(), separate.kind(), ports, separate.recipe(), "", separate.x(), separate.y(), separate.machine()));
+        line.replaceGraph(new GraphDefinition("Chemical nodes", nodes, links));
+        for (int tick = 0; tick < 12; tick++) line.graph.tick(line, level);
+        helper.assertTrue(line.graph.nodes.get(5).input().amount() > 0 && solarGroup.batch == null
+              && secondary.amount() == secondary.capacity(), "Expected D-T production with unchanged stored oxygen after unblocking");
+        helper.succeed();
+    }
+
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
         helper.setBlock(pos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);

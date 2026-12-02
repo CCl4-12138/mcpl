@@ -21,13 +21,11 @@ import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.util.ChemicalUtil;
-import mekanism.common.util.WorldUtils;
 import mekanism.generators.common.registries.GeneratorsChemicals;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.biome.Biome;
 
 final class FusionRuntime {
     static final int MOVE_LIMIT = 64_000;
@@ -319,17 +317,9 @@ final class FusionRuntime {
     }
 
     private double solarRate(Level level) {
-        var pos = host.getBlockPos();
-        Biome biome = level.getBiomeManager().getBiome(pos).value();
-        boolean precipitation = biome.getPrecipitationAt(pos) != Biome.Precipitation.NONE;
-        // The public Mek heat API applies the position adjustment and clamps extreme modded biomes.
-        float temperatureOffset = (float) ((HeatAPI.AMBIENT_TEMP - HeatAPI.getAmbientTemp(level, pos)) / 25);
-        float climate = 1.0F + 0.3F * temperatureOffset
-              + (precipitation ? -0.3F * biome.getModifiedClimateSettings().downfall() : 0);
-        solarPeak = Math.max(0, MekanismConfig.general.maxSolarNeutronActivatorRate.get() * climate);
-        if (!WorldUtils.canSeeSun(level, pos.above())) return 0;
-        float rate = (float) solarPeak * WorldUtils.getSunBrightness(level, 1.0F);
-        return Math.max(0, precipitation && (level.isRaining() || level.isThundering()) ? rate * 0.2F : rate);
+        var solar = SolarConditions.measure(level, host.getBlockPos());
+        solarPeak = solar.peak();
+        return solar.rate();
     }
 
     CompoundTag save() {

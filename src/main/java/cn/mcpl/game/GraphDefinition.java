@@ -26,7 +26,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
     public enum Kind { INPUT, MACHINE, OUTPUT }
 
     public enum Machine {
-        ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null);
+        ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
+        ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }

@@ -49,6 +49,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int STACK_ALLOCATE = 32;
     public static final int DUMP = 33;
     public static final int GRAPH_ITEM = 34;
+    public static final int GRAPH_DRAIN = 35;
+    public static final int GRAPH_DUMP = 36;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -140,7 +142,7 @@ public final class LineMenu extends AbstractContainerMenu {
         view = state;
     }
     public LinePackets.Command request(int action, int target, int amount, int options) {
-        return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
+        return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
     }
 
     public void requestGraph(GraphDefinition graph, long revision) {
@@ -224,6 +226,8 @@ public final class LineMenu extends AbstractContainerMenu {
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
+        if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP)
+              && packet.revision() != line.graphRevision()) return;
         lastSequence = packet.sequence();
         int target = packet.target();
         int count = packet.amount();
@@ -299,6 +303,8 @@ public final class LineMenu extends AbstractContainerMenu {
             case DRAIN -> LineRecovery.drain(line, count, target, getCarried(), this::setCarried);
             case DUMP -> LineRecovery.dump(line, count, target, settings);
             case GRAPH_ITEM -> moveGraphItem(target, settings == 0);
+            case GRAPH_DRAIN -> LineRecovery.graphDrain(line, target, count, getCarried(), this::setCarried);
+            case GRAPH_DUMP -> LineRecovery.graphDump(line, target, count, settings);
             case CANCEL_BATCH -> LineRecovery.cancelBatch(line, target, settings != 0);
             case CANCEL_MAINTENANCE -> line.devices.cancelMaintenance();
             case PACK -> line.pack(player);
@@ -563,8 +569,10 @@ public final class LineMenu extends AbstractContainerMenu {
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
-            if (node.input() != null) state.putLong("input", node.input().amount());
-            if (node.output() != null) state.putLong("output", node.output().amount());
+            node.tanks().forEach((key, tank) -> {
+                state.putLong(key, tank.amount());
+                state.putLong(key + "_capacity", tank.capacity());
+            });
             if (node.devices() != null) {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());
@@ -579,8 +587,10 @@ public final class LineMenu extends AbstractContainerMenu {
         });
         view.put("graph_nodes", states);
         var lines = new long[graph.definition.links().size()];
-        for (int i = 0; i < lines.length; i++) lines[i] = graph.moved(i);
+        for (int i = 0; i < lines.length; i++) lines[i] = graph.average(i);
         view.putLongArray("graph_flows", lines);
+        view.putBoolean("processing", graph.hadWork());
+        view.putBoolean("output_active", graph.hadOutput());
     }
 
     private static void putGroups(CompoundTag view, DeviceBay bay) {

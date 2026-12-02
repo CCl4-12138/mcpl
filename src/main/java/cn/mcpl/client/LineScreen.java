@@ -47,6 +47,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private TransmissionType sideMedium = TransmissionType.FLUID;
     private GraphDefinition displayedGraph = GraphDefinition.EMPTY;
     private Node selectedTowerNode;
+    private GraphDefinition.Node selectedGraphTower;
     private static final int INK = 0xff263a3e;
 
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
@@ -115,12 +116,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 8, 22, 52,
                       () -> openTanks(0, List.of("water", "port_fuel", "port_oxygen")));
             }
-            int slot = 0;
-            for (var node : menu.graphDefinition().nodes()) {
-                if (node.external() && !node.externalPort().material().item().isEmpty()) {
-                    addGraphSlot(this::addRenderableWidget, node, node.kind() == GraphDefinition.Kind.OUTPUT, 9 + slot++ * 26, 42);
-                }
-            }
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
@@ -152,9 +147,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
-            if (selectedTowerNode != null) addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> openTanks(0,
-                  selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid")));
-            towers.addWidgets(this, this::addRenderableWidget, id -> openTanks(id, List.of("input", "output")));
+            addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> {
+                if (selectedGraphTower != null) openGraphTanks(selectedGraphTower, 0);
+                else openTanks(0, selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid"));
+            });
+            towers.addWidgets(this, this::addRenderableWidget, id -> {
+                if (selectedGraphTower != null) openGraphTanks(selectedGraphTower, id);
+                else openTanks(id, List.of("input", "output"));
+            });
         }
     }
 
@@ -179,6 +179,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     private void openTanks(int tower, List<String> stores) {
         if (getWindows().isEmpty() && !stores.isEmpty()) addWindow(new LineTankWindow(this, tower, stores));
+    }
+
+    void openGraphTanks(GraphDefinition.Node node, int tower) {
+        if (getWindows().isEmpty() && node.ports().stream().anyMatch(port -> port.material().medium() != cn.mcpl.game.GraphMaterial.Medium.ITEM)) {
+            addWindow(new LineTankWindow(this, node, tower));
+        }
     }
 
     private void openFusionOptions() {
@@ -246,6 +252,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             if (node != null && node.kind() == GraphDefinition.Kind.MACHINE) {
                 if (node.machine() == GraphDefinition.Machine.EVAPORATING) {
                     selectedTowerNode = null;
+                    selectedGraphTower = node;
                     towers.select(node);
                     openPage(Page.TOWER);
                 } else {
@@ -261,6 +268,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 if (clicked.isPort()) {
                     openSides(clicked.port().medium());
                 } else if (clicked.towerStage() >= 0) {
+                    selectedGraphTower = null;
                     selectedTowerNode = clicked;
                     towers.select(clicked);
                     openPage(Page.TOWER);
@@ -278,6 +286,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (displayedGraph != menu.graphDefinition()) {
             displayedGraph = menu.graphDefinition();
             if (page == Page.CONTROLLER) openPage(Page.CONTROLLER);
+            else if (page == Page.TOWER && selectedGraphTower != null || page == Page.MACHINE && machine.targetNode() >= LineMenu.GRAPH_TARGET) {
+                openPage(Page.FLOW);
+            }
         }
         if (page == Page.CONTROLLER) dashboard.sync();
         if (page == Page.TOWER) towers.sync();

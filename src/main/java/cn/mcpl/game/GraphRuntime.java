@@ -34,6 +34,9 @@ final class GraphRuntime {
     private final EnergyScheduler energy = new EnergyScheduler();
     private int transportCursor;
     private final long[] moved;
+    private final long[] average;
+    private boolean hadWork;
+    private boolean hadOutput;
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition) {
         this(host, definition, null);
@@ -69,6 +72,7 @@ final class GraphRuntime {
         routes = List.copyOf(bySource.values());
         ports = definition.materialPorts();
         moved = new long[definition.links().size()];
+        average = new long[moved.length];
         if (previous != null) {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
@@ -117,6 +121,14 @@ final class GraphRuntime {
         for (var node : processors) node.processor().collect(node.definition(), node.tanks(), level, power);
         power.apply(host, energy);
         for (var node : processors) node.processor().finish(level);
+        hadWork = hadOutput = false;
+        for (int i = 0; i < moved.length; i++) {
+            average[i] = (average[i] * 19 + moved[i] * 100) / 20;
+            if (average[i] > 0) {
+                hadWork = true;
+                if (nodes.get(definition.links().get(i).to()).definition().kind() == Kind.OUTPUT) hadOutput = true;
+            }
+        }
     }
 
     private void transfer(LineBlockEntity host, List<Integer> route) {
@@ -177,9 +189,14 @@ final class GraphRuntime {
     void spillChemicals(CompoundTag snapshot, java.util.function.DoubleConsumer release) {
         var state = snapshot.getCompound("nodes");
         nodes.forEach((id, node) -> {
+            var entry = state.getCompound(Integer.toString(id));
             if (node.definition().external()) {
                 String key = node.definition().externalPort().id();
-                ChemicalDisposal.spillStore(state.getCompound(Integer.toString(id)), "amount", node.tanks().get(key), release);
+                ChemicalDisposal.spillStore(entry, "amount", node.tanks().get(key), release);
+            } else if (node.processor() != null) {
+                var inventory = entry.getCompound("inventory");
+                node.tanks().forEach((key, tank) -> ChemicalDisposal.spillStore(inventory, key, tank, release));
+                node.processor().spillChemicals(entry.getCompound("processor"), release);
             }
         });
     }
@@ -204,4 +221,7 @@ final class GraphRuntime {
     }
 
     long moved(int link) { return moved[link]; }
+    long average(int link) { return average[link]; }
+    boolean hadWork() { return hadWork; }
+    boolean hadOutput() { return hadOutput; }
 }

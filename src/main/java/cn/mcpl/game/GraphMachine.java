@@ -10,10 +10,10 @@ import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
+import mekanism.common.util.ChemicalUtil;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -50,10 +50,26 @@ final class GraphMachine {
         }
         devices.finishMaintenance();
         if (!host.canRun()) return;
-        Process process = operation == null ? null : process(operation, tanks);
+        Process process = operation == null ? null : process(node, operation, tanks);
+        if (reason.equals("ready") && process != null) reason = processReason(process);
+        double sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING ? SolarConditions.measure(level, host.getBlockPos()).rate() : 0;
+        if (node.machine() == GraphDefinition.Machine.ACTIVATING && sunlight == 0 && reason.equals("ready")) reason = "sun";
         for (var group : devices.groups()) {
-            if (devices.waitingForMaintenance(group) || !group.spec().filter()) continue;
-            int period = group.batch == null ? MekDevices.pumpPeriod(group.spec()) : group.batch.period();
+            if (devices.waitingForMaintenance(group)) continue;
+            switch (node.machine()) {
+                case PUMP -> queuePump(node, group, process, power);
+                case ACTIVATING -> runActivation(group, process, sunlight);
+                case SEPARATING, ROTARY, INFUSING -> {
+                    if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
+                }
+                default -> { }
+            }
+        }
+    }
+
+    private void queuePump(Node node, DeviceBay.Group group, Process process, LinePower power) {
+        if (!group.spec().filter()) return;
+        int period = group.batch == null ? MekDevices.pumpPeriod(group.spec()) : group.batch.period();
             long cost = group.batch == null ? MekDevices.stepCost(Type.PUMP, group.spec()) : group.batch.stepCost();
             int maximum = group.batch == null ? process == null ? 0 : (int) process.limit(group.idle()) : group.batch.remaining();
             power.request(node.id(), group.id(), cost, maximum, grant -> {
@@ -69,8 +85,46 @@ final class GraphMachine {
                     host.setChanged();
                 }
             });
+    }
+
+    private void queueImmediate(Node node, DeviceBay.Group group, Process process, long multiplier, LinePower power) {
+        Type type = node.machine().device();
+        long expense;
+        try {
+            expense = type == Type.SEPARATOR ? Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), multiplier)
+                  : MekDevices.stepCost(type, group.spec());
+        } catch (ArithmeticException error) {
+            reason = "power";
+            return;
         }
-        if (reason.equals("ready") && process != null) reason = processReason(process);
+        int maximum = (int) process.limit((long) group.count() << group.spec().speed());
+        if (maximum > 0 && expense > host.battery.stored()) reason = "power";
+        power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense));
+    }
+
+    private void runActivation(DeviceBay.Group group, Process process, double rate) {
+        if (rate <= 0) return;
+        if (group.batch != null) {
+            group.batch.advance(group.batch.remaining(), Work.ticks(rate));
+            if (group.batch.finished()) group.batch = null;
+            host.setChanged();
+        } else if (process != null) {
+            if (rate >= 1) execute(process, Work.operations(rate, group.count(), FusionRuntime.WORK_LIMIT), 0);
+            else {
+                int count = (int) process.limit(group.count());
+                if (count == 0) return;
+                int period = Work.ticks(rate);
+                group.batch = Batch.start(process, count, period, 0);
+                group.batch.advance(count, period);
+                if (group.batch.finished()) group.batch = null;
+                host.setChanged();
+            }
+        }
+    }
+
+    private void execute(Process process, int grant, long cost) {
+        int count = (int) process.limit(grant);
+        if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) host.setChanged();
     }
 
     private static String processReason(Process process) {
@@ -79,11 +133,15 @@ final class GraphMachine {
         return "ready";
     }
 
-    private static Process process(GraphRecipes.Operation operation, Map<String, Tank> tanks) {
+    private static Process process(Node node, GraphRecipes.Operation operation, Map<String, Tank> tanks) {
         var inputs = new HashMap<Tank, Long>();
         var outputs = new HashMap<Tank, Long>();
         operation.inputs().forEach((key, amount) -> inputs.put(tanks.get(key), amount));
-        operation.outputs().forEach((key, amount) -> outputs.put(tanks.get(key), amount));
+        operation.outputs().forEach((key, amount) -> {
+            Tank output = tanks.get(key);
+            if (!node.port(key).discard() || output instanceof ChemicalStore store
+                  && !ChemicalDisposal.canDiscard(store.stack(amount))) outputs.put(output, amount);
+        });
         return new Process(inputs, outputs);
     }
 
@@ -162,6 +220,17 @@ final class GraphMachine {
             state.put("batches", batches);
         }
         return state;
+    }
+
+    void spillChemicals(CompoundTag state, java.util.function.DoubleConsumer release) {
+        if (devices == null) return;
+        state.getList("batches", Tag.TAG_COMPOUND).removeIf(raw -> {
+            var group = devices.groups.get(((CompoundTag) raw).getInt("group"));
+            double magnitude = ChemicalDisposal.heldRadiation(group.batch);
+            if (magnitude <= 0) return false;
+            release.accept(magnitude);
+            return true;
+        });
     }
 
     void load(HolderLookup.Provider registries, Map<String, Tank> tanks, CompoundTag state) {

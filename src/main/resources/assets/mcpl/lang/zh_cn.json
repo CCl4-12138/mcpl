@@ -327,5 +327,13 @@
   "mcpl.tank.fuel": "D-T 燃料",
   "mcpl.tank.oxygen": "氧气",
   "mcpl.tank.port_fuel": "D-T 出口",
-  "mcpl.tank.port_oxygen": "氧气出口"
+  "mcpl.tank.port_oxygen": "氧气出口",
+  "mcpl.graph.machine_type": "机型",
+  "mcpl.graph.port": "端口",
+  "mcpl.graph.discard": "销毁",
+  "mcpl.graph.no_material": "找不到匹配的物料",
+  "mcpl.graph.material": "搜索物料",
+  "mcpl.graph.choose_port": "请选择对应的输入或输出端口。",
+  "mcpl.graph.incompatible": "两个端口的物料不匹配。",
+  "mcpl.graph.choose_byproduct": "请选择要设置的副产物端口。"
 }

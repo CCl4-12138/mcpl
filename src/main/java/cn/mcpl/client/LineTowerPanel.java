@@ -177,7 +177,7 @@ final class LineTowerPanel {
         }
         lastPower = power;
         powerField.active = powerButton.active = tower.getBoolean("heater");
-        recoveryButton.active = selectedId != 0 && graphNode == null;
+        recoveryButton.active = selectedId != 0;
         dismantleButton.active = forceDismantleButton.active = selectedId != 0;
         boolean blocked = tower.getBoolean("busy") || tower.getLong("input") != 0 || tower.getLong("output") != 0;
         dismantleButton.setTooltip(Tooltip.create(Component.translatable(blocked ? "mcpl.error.tower_full" : "mcpl.tip.discard_heat")));

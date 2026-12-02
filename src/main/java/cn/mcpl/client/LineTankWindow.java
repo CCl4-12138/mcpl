@@ -1,5 +1,7 @@
 package cn.mcpl.client;
 
+import cn.mcpl.game.GraphDefinition;
+import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.LineRecovery;
 import java.util.List;
@@ -16,13 +18,24 @@ final class LineTankWindow extends GuiWindow {
     private final LineScreen screen;
     private final int towerId;
     private final List<String> stores;
+    private final GraphDefinition.Node node;
     private int selected;
 
     LineTankWindow(LineScreen screen, int towerId, List<String> stores) {
+        this(screen, towerId, stores, null);
+    }
+
+    LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId) {
+        this(screen, towerId, node.ports().stream().filter(port -> port.material().medium() != Medium.ITEM)
+              .map(GraphDefinition.Port::id).toList(), node);
+    }
+
+    private LineTankWindow(LineScreen screen, int towerId, List<String> stores, GraphDefinition.Node node) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 16, WIDTH, 102, WindowType.UNSPECIFIED);
         this.screen = screen;
         this.towerId = towerId;
         this.stores = stores;
+        this.node = node;
         button(9, 25, 18, Component.literal("<"), () -> selected = Math.floorMod(selected - 1, stores.size()));
         button(131, 25, 18, Component.literal(">"), () -> selected = (selected + 1) % stores.size());
         button(9, 61, 77, Component.translatable("mcpl.buffer.take"), () -> send(LineMenu.DRAIN, 0));
@@ -34,32 +47,42 @@ final class LineTankWindow extends GuiWindow {
               (button, mx, my) -> { action.run(); return true; }));
     }
 
-    private int selection() { return towerId == 0 ? LineRecovery.STORES.indexOf(stores.get(selected)) : selected; }
+    private int selection() {
+        if (node != null) return node.id() << 4 | node.ports().indexOf(node.port(stores.get(selected)));
+        return towerId == 0 ? LineRecovery.STORES.indexOf(stores.get(selected)) : selected;
+    }
 
     private long amount() {
         var view = screen.getMenu().view();
-        if (towerId == 0) return view.getCompound("tanks").getLong(stores.get(selected));
+        if (node != null) view = view.getCompound("graph_nodes").getCompound(Integer.toString(node.id()));
+        if (towerId == 0) return node == null ? view.getCompound("tanks").getLong(stores.get(selected)) : view.getLong(stores.get(selected));
         var towers = view.getList("towers", Tag.TAG_COMPOUND);
         for (int i = 0; i < towers.size(); i++) {
             var tower = towers.getCompound(i);
-            if (tower.getInt("id") == towerId) return tower.getLong(selected == 0 ? "input" : "output");
+            if (tower.getInt("id") == towerId) return tower.getLong(node == null ? selected == 0 ? "input" : "output" : stores.get(selected));
         }
         return 0;
     }
 
     private Component label() {
+        if (node != null) return node.port(stores.get(selected)).material().name();
         return Component.translatable(towerId == 0 ? "mcpl.tank." + stores.get(selected) : "mcpl.recover.tank_" + selected);
     }
 
     private void confirmDump() {
-        int amount = Math.toIntExact(amount());
-        if (amount <= 0) return;
+        long amount = amount();
+        if (amount <= 0 || amount > Integer.MAX_VALUE) return;
         int index = selection();
         GuiConfirmationDialog.show(screen, Component.translatable("mcpl.buffer.dump_confirm", label(), amount),
-              () -> screen.send(LineMenu.DUMP, towerId, index, amount), GuiConfirmationDialog.DialogType.DANGER);
+              () -> send(LineMenu.DUMP, index, (int) amount), GuiConfirmationDialog.DialogType.DANGER);
     }
 
-    private void send(int action, int options) { screen.send(action, towerId, selection(), options); }
+    private void send(int action, int options) { send(action, selection(), options); }
+
+    private void send(int action, int selection, int options) {
+        if (node == null) screen.send(action, towerId, selection, options);
+        else screen.send(action == LineMenu.DUMP ? LineMenu.GRAPH_DUMP : LineMenu.GRAPH_DRAIN, selection, towerId, options);
+    }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderForeground(graphics, mouseX, mouseY);

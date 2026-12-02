@@ -27,8 +27,15 @@ public final class LineRecovery {
     private LineRecovery() {}
 
     static String dump(LineBlockEntity host, int selection, int towerId, long expected) {
+        return dump(host, access(host, selection, towerId), expected);
+    }
+
+    static String graphDump(LineBlockEntity host, int selection, int towerId, long expected) {
+        return dump(host, graphAccess(host, selection, towerId), expected);
+    }
+
+    private static String dump(LineBlockEntity host, @Nullable Access access, long expected) {
         if (!host.paused()) return "mcpl.error.pause_required";
-        var access = access(host, selection, towerId);
         if (access == null || expected <= 0 || access.tank().amount() != expected) return "mcpl.error.selection";
         if (!ChemicalDisposal.canDiscard(access.tank())) return "mcpl.error.protected_material";
         access.tank().extract(expected, false);
@@ -37,8 +44,15 @@ public final class LineRecovery {
     }
 
     static String drain(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive) {
+        return drain(host, access(host, selection, towerId), carried, receive);
+    }
+
+    static String graphDrain(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive) {
+        return drain(host, graphAccess(host, selection, towerId), carried, receive);
+    }
+
+    private static String drain(LineBlockEntity host, @Nullable Access access, ItemStack carried, Consumer<ItemStack> receive) {
         if (!host.paused()) return "mcpl.error.pause_required";
-        var access = access(host, selection, towerId);
         if (access == null) return "mcpl.error.selection";
         if (access.tank().amount() == 0) return "mcpl.error.empty";
         if (carried.isEmpty() || carried.getCount() != 1) return "mcpl.error.container";
@@ -60,6 +74,25 @@ public final class LineRecovery {
         receive.accept(container);
         host.setChanged();
         return "mcpl.ok.drained";
+    }
+
+    private static @Nullable Access graphAccess(LineBlockEntity host, int selection, int towerId) {
+        if (host.graph == null || selection <= 0) return null;
+        var node = host.graph.nodes.get(selection >>> 4);
+        var ports = node == null ? List.<GraphDefinition.Port>of() : node.definition().ports();
+        int index = selection & 15;
+        if (index >= ports.size()) return null;
+        var port = ports.get(index);
+        var material = port.material();
+        if (material.medium() == GraphMaterial.Medium.ITEM) return null;
+        Tank tank = node.tanks().get(port.id());
+        if (towerId != 0) {
+            var bay = node.towers();
+            var tower = bay == null ? null : bay.towers.get(towerId);
+            if (tower == null) return null;
+            tank = port.input() ? tower.input : tower.output;
+        }
+        return new Access(tank, material.medium() == GraphMaterial.Medium.FLUID ? material.fluid() : null, material.chemical());
     }
 
     private static @Nullable Access access(LineBlockEntity host, int selection, int towerId) {

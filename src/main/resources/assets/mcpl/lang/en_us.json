@@ -327,5 +327,13 @@
   "mcpl.tank.fuel": "D-T fuel",
   "mcpl.tank.oxygen": "Oxygen",
   "mcpl.tank.port_fuel": "D-T output port",
-  "mcpl.tank.port_oxygen": "Oxygen output port"
+  "mcpl.tank.port_oxygen": "Oxygen output port",
+  "mcpl.graph.machine_type": "Type",
+  "mcpl.graph.port": "Port",
+  "mcpl.graph.discard": "Discard",
+  "mcpl.graph.no_material": "No matching material",
+  "mcpl.graph.material": "Search material",
+  "mcpl.graph.choose_port": "Select the matching input or output port.",
+  "mcpl.graph.incompatible": "The selected ports carry different materials.",
+  "mcpl.graph.choose_byproduct": "Select the secondary output to change its policy."
 }
