@@ -21,78 +21,105 @@ import net.minecraft.world.level.Level;
 
 /** Item buffers for the fixed raw iron enrichment preset. */
 final class EnrichmentRuntime {
-    private static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
+    static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
     private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
     static final int BUFFER_CAPACITY = 4096;
     final Tank input = new Tank(BUFFER_CAPACITY);
     final Tank output = new Tank(BUFFER_CAPACITY);
     final FactoryInstallers installers;
+    final DeviceBay devices;
     private final LineBlockEntity host;
+    private final int node;
+    private final ResourceLocation recipeId;
+    private final ItemStack inputItem;
+    private final ItemStack outputItem;
     private final EnergyScheduler energy = new EnergyScheduler();
 
-    private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
+    private record Job(EnrichmentRuntime machine, DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
     EnrichmentRuntime(LineBlockEntity host) {
+        this(host, host.devices, 0, RECIPE, prototype(true), prototype(false));
+    }
+
+    EnrichmentRuntime(LineBlockEntity host, DeviceBay devices, int node, ResourceLocation recipeId, ItemStack inputItem, ItemStack outputItem) {
         this.host = host;
-        installers = new FactoryInstallers(host);
+        this.devices = devices;
+        this.node = node;
+        this.recipeId = recipeId;
+        this.inputItem = inputItem;
+        this.outputItem = outputItem;
+        installers = new FactoryInstallers(host, devices);
     }
 
     static ItemStack prototype(boolean input) {
         return new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(DUST));
     }
 
+    static ItemStack recipeOutput(Level level, ResourceLocation id, ItemStack raw) {
+        var actual = level.getRecipeManager().byKey(id).map(holder -> holder.value()).orElse(null);
+        if (!(actual instanceof ItemStackToItemStackRecipe recipe) || recipe.getType() != MekanismRecipeType.ENRICHING.get()) return ItemStack.EMPTY;
+        long needed = recipe.getInput().getNeededAmount(raw);
+        return needed <= 0 || needed > raw.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(raw.copyWithCount((int) needed));
+    }
+
     private Process recipe(Level level) {
-        var actual = level.getRecipeManager().byKey(RECIPE).map(holder -> holder.value()).orElse(null);
+        var actual = level.getRecipeManager().byKey(recipeId).map(holder -> holder.value()).orElse(null);
         if (!(actual instanceof ItemStackToItemStackRecipe recipe) || recipe.getType() != MekanismRecipeType.ENRICHING.get()) return null;
-        ItemStack raw = prototype(true);
+        ItemStack raw = inputItem;
         long needed = recipe.getInput().getNeededAmount(raw);
         if (needed <= 0 || needed > raw.getMaxStackSize()) return null;
         ItemStack result = recipe.getOutput(raw.copyWithCount((int) needed));
-        return result.isEmpty() || !ItemStack.isSameItemSameComponents(prototype(false), result) ? null
+        return result.isEmpty() || !ItemStack.isSameItemSameComponents(outputItem, result) ? null
               : Work.pair(input, needed, output, result.getCount());
     }
 
     String reason(Level level) {
         if (!host.canRun()) return "paused";
-        if (host.devices.groups().isEmpty()) return "machine";
+        if (devices.groups().isEmpty()) return "machine";
         Process recipe = recipe(level);
         if (recipe == null) return "recipe";
         if (input.amount() < recipe.inputs().get(input)) return "input";
         if (output.space() < recipe.outputs().get(output)) return "output";
-        return host.devices.groups().stream().anyMatch(group -> MekDevices.enrichmentCost(group.spec()) <= host.battery.stored())
+        return devices.groups().stream().anyMatch(group -> MekDevices.enrichmentCost(group.spec()) <= host.battery.stored())
               ? "ready" : "power";
     }
 
     void tick(Level level) {
-        installers.finish();
+        schedule(host, level, List.of(this), energy);
+    }
+
+    static void schedule(LineBlockEntity host, Level level, List<EnrichmentRuntime> machines, EnergyScheduler energy) {
+        for (var machine : machines) machine.installers.finish();
         if (!host.canRun()) return;
-        Process recipe = recipe(level);
         List<Job> jobs = new ArrayList<>();
         List<EnergyScheduler.Request> demand = new ArrayList<>();
-        for (DeviceBay.Group group : host.devices.groups()) {
-            if (host.devices.waitingForMaintenance(group) || installers.holds(group)) continue;
-            Job job = job(group, recipe);
-            if (job == null) continue;
-            if (job.cost() == 0) advance(job, job.maximum());
-            else {
-                jobs.add(job);
-                demand.add(new EnergyScheduler.Request(group.id(), job.cost(), job.maximum()));
+        for (var machine : machines) {
+            Process recipe = machine.recipe(level);
+            for (DeviceBay.Group group : machine.devices.groups()) {
+                if (machine.devices.waitingForMaintenance(group) || machine.installers.holds(group)) continue;
+                Job job = machine.job(group, recipe);
+                if (job == null) continue;
+                if (job.cost() == 0) machine.advance(job, job.maximum());
+                else {
+                    jobs.add(job);
+                    demand.add(new EnergyScheduler.Request((long) machine.node << 32 | group.id(), job.cost(), job.maximum()));
+                }
             }
         }
         int[] grants = energy.allocate(demand, host.battery.stored(), host.battery.capacity());
-        for (int i = 0; i < grants.length; i++) if (grants[i] > 0) advance(jobs.get(i), grants[i]);
+        for (int i = 0; i < grants.length; i++) if (grants[i] > 0) jobs.get(i).machine().advance(jobs.get(i), grants[i]);
     }
 
     private Job job(DeviceBay.Group group, Process recipe) {
         if (group.batch != null) {
-            return new Job(group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
+            return new Job(this, group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
         }
         if (recipe == null) return null;
         int lanes = group.count() * group.channels();
         int period = MekDevices.enrichmentPeriod(group.spec());
         int operations = MekDevices.enrichmentOperations(group.spec());
         int maximum = (int) recipe.limit((long) lanes * operations);
-        return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.enrichmentCost(group.spec()), maximum, period == 1);
+        return maximum == 0 ? null : new Job(this, group, recipe, period, MekDevices.enrichmentCost(group.spec()), maximum, period == 1);
     }
 
     private void advance(Job job, int grant) {
@@ -122,7 +149,7 @@ final class EnrichmentRuntime {
         data.putLong("power_cursor", energy.cursor());
         data.putLong("power_waiting", energy.waiting());
         ListTag entries = new ListTag();
-        for (DeviceBay.Group group : host.devices.groups()) {
+        for (DeviceBay.Group group : devices.groups()) {
             if (group.batch == null) continue;
             var batch = BatchSaves.save(group.batch, input, output);
             batch.putInt("group", group.id());
@@ -139,7 +166,7 @@ final class EnrichmentRuntime {
         energy.restore(data.getLong("power_cursor"), data.contains("power_waiting") ? data.getLong("power_waiting") : -1);
         for (Tag raw : data.getList("batches", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
-            var group = host.devices.groups.get(entry.getInt("group"));
+            var group = devices.groups.get(entry.getInt("group"));
             if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid enrichment batch group");
             group.batch = BatchSaves.load(entry, input, output, group.count() * group.channels());
         }

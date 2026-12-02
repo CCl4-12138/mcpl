@@ -211,7 +211,7 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 4
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 5
               && roundTrip.getString("definition").equals(LineDefinition.FUSION.id())
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
@@ -231,6 +231,50 @@ public final class FusionGameTests {
                   && oxygen.getAmount() + line.tank(FusionPort.OXYGEN).amount() == 459,
                   "Chemical extraction did not conserve saved port contents");
         });
+    }
+
+    @GameTest(template = "internal_test")
+    public static void editableGraphKeepsTwoMachineInventoriesAndBatches(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var target = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(target, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(target);
+        var nodes = java.util.List.of(
+              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.LEFT.getSerializedName(), 8, 40),
+              new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
+                    EnrichmentRuntime.RECIPE.toString(), "", 83, 40),
+              new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.RIGHT.getSerializedName(), 162, 40),
+              new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.TOP.getSerializedName(), 8, 86),
+              new GraphDefinition.Node(5, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
+                    EnrichmentRuntime.RECIPE.toString(), "", 83, 86),
+              new GraphDefinition.Node(6, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.BOTTOM.getSerializedName(), 162, 86));
+        var definition = new GraphDefinition("Parallel test", nodes, java.util.List.of(
+              new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(4, 5), new GraphDefinition.Link(5, 6)));
+        line.replaceGraph(definition);
+        var first = line.graph.nodes.get(2).machine();
+        var second = line.graph.nodes.get(5).machine();
+        var type = Type.ENRICHER;
+        helper.assertTrue(first.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+              "Two enrichment nodes did not accept independent machines");
+        line.battery.add(line.deviceCapacity(), false);
+        line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
+        line.itemPort(RelativeSide.TOP.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 9), false);
+        var level = helper.getLevel();
+        line.graph.tick(line, level);
+        helper.assertTrue(first.output.reserved() == 4 && second.output.reserved() == 12,
+              "Each recipe must reserve outputs from its own input and device lanes");
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(definition), "Saved graph could not be restored");
+        helper.assertTrue(restored.graph.nodes.get(2).machine().output.reserved() == 4
+              && restored.graph.nodes.get(5).machine().output.reserved() == 12, "Machine reservations crossed during restore");
+        for (int tick = 0; tick < 220; tick++) restored.graph.tick(restored, level);
+        helper.assertTrue(restored.graph.nodes.get(3).input().amount() == 4 && restored.graph.nodes.get(6).input().amount() == 12,
+              "The graph did not deliver each machine's output to its own port");
+        helper.succeed();
     }
 
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {

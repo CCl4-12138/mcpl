@@ -14,12 +14,16 @@ final class FactoryInstallers {
     record Target(int group, int count) {}
 
     private final LineBlockEntity host;
+    private final DeviceBay devices;
     private int from;
     private int stock;
     private List<Target> planned = List.of();
     private String status = "";
 
-    FactoryInstallers(LineBlockEntity host) { this.host = host; }
+    FactoryInstallers(LineBlockEntity host, DeviceBay devices) {
+        this.host = host;
+        this.devices = devices;
+    }
 
     int from() { return from; }
     int stock() { return stock; }
@@ -56,7 +60,7 @@ final class FactoryInstallers {
 
     List<Target> candidates() {
         var result = new ArrayList<Target>();
-        for (var group : host.devices.groups()) {
+        for (var group : devices.groups()) {
             if (group.spec().tier() == from) result.add(new Target(group.id(), group.count()));
         }
         return result;
@@ -67,7 +71,7 @@ final class FactoryInstallers {
     }
 
     String request(int count, int token) {
-        if (busy() || host.devices.hasMaintenance() || host.devices.allocation(Type.ENRICHER) != null) return "mcpl.error.maintenance";
+        if (busy() || devices.hasMaintenance() || devices.allocation(Type.ENRICHER) != null) return "mcpl.error.maintenance";
         if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.pilot_preview";
         var selected = new ArrayList<Target>();
         int remaining = count;
@@ -94,7 +98,7 @@ final class FactoryInstallers {
 
     void finish() {
         if (!busy()) return;
-        status = host.devices.convertFactoryGroups(planned, from);
+        status = devices.convertFactoryGroups(planned, from);
         if (status.equals("mcpl.ok.factory_converted")) {
             stock -= plannedCount();
             planned = List.of();
@@ -128,7 +132,7 @@ final class FactoryInstallers {
         for (Tag raw : data.getList("targets", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             var target = new Target(entry.getInt("group"), entry.getInt("count"));
-            var group = host.devices.groups.get(target.group());
+            var group = devices.groups.get(target.group());
             if (!seen.add(target.group()) || group == null || group.spec().tier() != from
                   || target.count() <= 0 || target.count() > group.count()) {
                 throw new IllegalArgumentException("Invalid saved factory conversion target");
@@ -136,7 +140,7 @@ final class FactoryInstallers {
             targets.add(target);
         }
         planned = List.copyOf(targets);
-        if (plannedCount() > stock || busy() && (host.devices.hasMaintenance() || host.devices.allocation(Type.ENRICHER) != null)) {
+        if (plannedCount() > stock || busy() && (devices.hasMaintenance() || devices.allocation(Type.ENRICHER) != null)) {
             throw new IllegalArgumentException("Invalid saved factory conversion reservation");
         }
         status = busy() ? "mcpl.ok.queued" : "";

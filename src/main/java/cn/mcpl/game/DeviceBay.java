@@ -35,6 +35,7 @@ final class DeviceBay {
     private final EnumMap<Type, Allocation> allocations = new EnumMap<>(Type.class);
     final TreeMap<Integer, Group> groups = new TreeMap<>();
     private final LineBlockEntity host;
+    private final Type nodeDevice;
     private int nextId = 1;
     private Pending pending;
     private String maintenanceStatus = "";
@@ -59,7 +60,12 @@ final class DeviceBay {
     }
 
     DeviceBay(LineBlockEntity host) {
+        this(host, null);
+    }
+
+    DeviceBay(LineBlockEntity host, Type nodeDevice) {
         this.host = host;
+        this.nodeDevice = nodeDevice;
         items = new ItemStackHandler(SLOTS) {
             @Override protected void onContentsChanged(int slot) { host.setChanged(); }
 
@@ -69,6 +75,8 @@ final class DeviceBay {
             }
         };
     }
+
+    boolean accepts(Type type) { return nodeDevice == null ? host.accepts(type) : nodeDevice == type; }
 
     static boolean fitsStorage(ItemStack stack, HolderLookup.Provider registries) {
         return stack.isEmpty() || stack.saveOptional(registries).sizeInBytes() <= MAX_STACK_BYTES;
@@ -320,7 +328,7 @@ final class DeviceBay {
 
     String installShared(ItemStack source, int count, Type expected) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
-        if (!host.accepts(expected)) return "mcpl.error.node_machine";
+        if (!accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         try {
             var admission = MekDevices.read(source);
@@ -442,10 +450,13 @@ final class DeviceBay {
         return removeReady(group, count, receive);
     }
 
-    private boolean pendingFactoryConversion() { return host.enrichment() && host.workshop.installers.busy(); }
+    private boolean pendingFactoryConversion() {
+        var installers = host.installersFor(this);
+        return installers != null && installers.busy();
+    }
 
     String convertFactoryGroups(List<FactoryInstallers.Target> plan, int from) {
-        if (!host.enrichment() || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
+        if (!accepts(Type.ENRICHER) || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
         record Conversion(Group source, Spec destination, int count) {}
         var changes = new ArrayList<Conversion>();
         var newGroups = new HashSet<Spec>();
@@ -613,7 +624,7 @@ final class DeviceBay {
     }
 
     private boolean canAdd(int count, Group destination) {
-        return count <= MAX_DEVICES - groups().stream().mapToInt(Group::count).sum()
+        return count <= MAX_DEVICES - host.deviceCount()
               && (destination != null || groups.size() < MAX_GROUPS);
     }
 
@@ -630,8 +641,12 @@ final class DeviceBay {
         if (group.count() == 0) groups.remove(group.id());
     }
 
-    long capacity() {
-        long capacity = LineBlockEntity.BASE_CAPACITY;
+    int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
+
+    long capacity() { return host.deviceCapacity(); }
+
+    long addedCapacity() {
+        long capacity = 0;
         for (Group group : groups()) {
             capacity = Math.addExact(capacity, Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), group.count()));
         }
@@ -699,7 +714,7 @@ final class DeviceBay {
             int id = tag.getInt("id");
             int count = tag.getInt("count");
             total = Math.addExact(total, count);
-            if (!MekDevices.type(spec.type()).valid(spec) || !host.accepts(MekDevices.type(spec.type()))
+            if (!MekDevices.type(spec.type()).valid(spec) || !accepts(MekDevices.type(spec.type()))
                   || total > MAX_DEVICES || groups.putIfAbsent(id, new Group(new DeviceGroup(id, spec, count))) != null) {
                 throw new IllegalArgumentException("Invalid saved group");
             }

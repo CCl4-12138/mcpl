@@ -7,6 +7,7 @@ import cn.mcpl.integration.MekDevices.Type;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
+import java.util.List;
 import java.util.function.DoubleConsumer;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
@@ -20,6 +21,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.core.component.DataComponents;
@@ -47,6 +49,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private LineDefinition definition;
     FusionRuntime runtime;
     EnrichmentRuntime workshop;
+    GraphRuntime graph;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
     private int receivedThisTick;
@@ -80,9 +83,39 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     Tank tank(LinePort port) { return portTanks.get(port); }
 
+    List<LinePort> ports() { return graph == null ? definition.ports() : graph.ports; }
+
+    void replaceGraph(GraphDefinition next) {
+        if (definition != LineDefinition.EMPTY || frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
+        next.validateRecipes(level);
+        graph = new GraphRuntime(this, next);
+        setChanged();
+        level.invalidateCapabilities(worldPosition);
+    }
+
+    int deviceCount() {
+        return devices.count() + (graph == null ? 0 : graph.machines().stream().mapToInt(machine -> machine.devices.count()).sum());
+    }
+
+    long deviceCapacity() {
+        long total = Math.addExact(BASE_CAPACITY, devices.addedCapacity());
+        if (graph != null) for (var machine : graph.machines()) total = Math.addExact(total, machine.devices.addedCapacity());
+        return total;
+    }
+
+    FactoryInstallers installersFor(DeviceBay bay) {
+        if (workshop != null && bay == devices) return workshop.installers;
+        if (graph != null) for (var machine : graph.machines()) if (machine.devices == bay) return machine.installers;
+        return null;
+    }
+
     void writePortView(CompoundTag view) {
         LinePort.ENERGY.writeView(view, battery.stored(), battery.capacity());
         portTanks.forEach((port, tank) -> port.writeView(view, tank.amount(), tank.capacity()));
+        if (graph != null) for (LinePort port : graph.ports) {
+            var tank = graph.tank(port);
+            port.writeView(view, tank.amount(), tank.capacity());
+        }
     }
 
     public static void tick(Level level, BlockPos pos, BlockState state, LineBlockEntity line) {
@@ -94,6 +127,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         devices.finishMaintenance();
         if (workshop != null) workshop.tick(level);
         if (runtime != null) runtime.tick(level);
+        if (graph != null) graph.tick(this, level);
     }
 
     boolean energyFits(long capacity, long added) {
@@ -110,7 +144,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     boolean paused() { return paused; }
     boolean redstoneControl() { return redstoneControl; }
     boolean frozen() { return frozenState != null; }
-    boolean canRun() { return definition != LineDefinition.EMPTY && !paused && !frozen() && level != null
+    boolean canRun() { return (definition != LineDefinition.EMPTY || graph != null && !graph.definition.nodes().isEmpty())
+          && !paused && !frozen() && level != null
           && (!redstoneControl || level.hasNeighborSignal(worldPosition)); }
     void togglePause() { paused = !paused; setChanged(); }
     void toggleRedstone() { redstoneControl = !redstoneControl; setChanged(); }
@@ -245,7 +280,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     private void restore(CompoundTag state, HolderLookup.Provider registries) {
         int version = state.getInt("version");
-        if (version < 1 || version > 4) throw new IllegalArgumentException("Unsupported controller state version");
+        if (version < 1 || version > 5) throw new IllegalArgumentException("Unsupported controller state version");
         configure(version >= 4 ? LineDefinition.byId(state.getString("definition"))
               : state.getBoolean("enrichment") ? LineDefinition.ENRICHMENT : LineDefinition.FUSION);
         portTanks.forEach((port, tank) -> {
@@ -257,6 +292,16 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         towers.load(state.getCompound("towers"));
         if (workshop != null) workshop.load(state.getCompound("workshop"));
         if (runtime != null) runtime.load(state.getCompound("runtime"));
+        graph = null;
+        if (state.contains("graph")) {
+            if (version < 5 || definition != LineDefinition.EMPTY) throw new IllegalArgumentException("Invalid graph controller");
+            var data = state.getCompound("graph");
+            var definition = GraphDefinition.CODEC.parse(NbtOps.INSTANCE, data.get("definition"))
+                  .getOrThrow(IllegalArgumentException::new);
+            graph = new GraphRuntime(this, definition);
+            graph.load(registries, data);
+        }
+        if (deviceCount() > DeviceBay.MAX_DEVICES) throw new IllegalArgumentException("Too many installed devices");
         battery.spend(battery.stored());
         battery.setCapacity(Math.max(devices.capacity(), stored));
         battery.add(stored, false);
@@ -274,7 +319,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             return;
         }
         CompoundTag state = new CompoundTag();
-        state.putInt("version", 4);
+        state.putInt("version", 5);
         state.putString("definition", definition.id());
         portTanks.forEach((port, tank) -> {
             if (port.medium() != TransmissionType.ITEM) state.putLong(port.key(), tank.amount());
@@ -287,6 +332,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.put("towers", towers.save());
         if (workshop != null) state.put("workshop", workshop.save());
         if (runtime != null) state.put("runtime", runtime.save());
+        if (graph != null) state.put("graph", graph.save(registries));
         tag.put("mcpl_state", state);
     }
 
@@ -326,10 +372,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IItemHandler itemPort(Direction side) {
-        var port = definition.portOn(TransmissionType.ITEM, facing(), side);
+        var port = ports().stream().filter(candidate -> candidate.medium() == TransmissionType.ITEM && candidate.isOn(facing(), side))
+              .findFirst().orElse(null);
         if (port == null) return null;
         boolean input = port.input();
-        Tank storage = tank(port);
+        Tank storage = graph == null ? tank(port) : graph.tank(port);
         return new IItemHandler() {
             @Override public int getSlots() { return 1; }
             @Override public ItemStack getStackInSlot(int slot) {
@@ -358,7 +405,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private boolean bound(LinePort port, Direction side) {
-        return available() && port == definition.portOn(port.medium(), facing(), side);
+        return available() && ports().stream().anyMatch(candidate -> candidate == port && candidate.isOn(facing(), side));
     }
 
     String pack(Player player) {
