@@ -23,8 +23,9 @@ import net.minecraft.world.level.Level;
 final class EnrichmentRuntime {
     private static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
     private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
-    final Tank input = new Tank(4096);
-    final Tank output = new Tank(4096);
+    static final int BUFFER_CAPACITY = 4096;
+    final Tank input = new Tank(BUFFER_CAPACITY);
+    final Tank output = new Tank(BUFFER_CAPACITY);
     final FactoryInstallers installers;
     private final LineBlockEntity host;
     private final EnergyScheduler energy = new EnergyScheduler();

@@ -1,8 +1,8 @@
 package cn.mcpl.client;
 
-import cn.mcpl.game.FusionPort;
+import cn.mcpl.game.LineDefinition;
+import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
@@ -33,21 +33,25 @@ final class LineSideWindow extends GuiWindow {
     private static final int HEIGHT = 126;
 
     private final Supplier<CompoundTag> view;
+    private final LineDefinition definition;
     private TransmissionType medium;
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.view = view;
-        this.medium = medium;
+        definition = screen.getMenu().definition();
+        var media = definition.ports().stream().map(LinePort::medium).distinct().toList();
+        this.medium = media.contains(medium) ? medium : media.getFirst();
         interactionStrategy = InteractionStrategy.NONE;
         int y = relativeY + 26;
-        for (TransmissionType type : List.of(TransmissionType.FLUID, TransmissionType.CHEMICAL, TransmissionType.ENERGY)) {
+        for (TransmissionType type : media) {
             var tab = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, type.getTransmission() + ".png"), screen,
                   type, relativeX - 26, y, 26, 18, true) {
                 @Override protected void colorTab(GuiGraphics graphics) {
                     MekanismRenderer.color(graphics, switch (type) {
                         case FLUID -> SpecialColors.TAB_FLUID_CONFIG;
                         case CHEMICAL -> SpecialColors.TAB_CHEMICAL_CONFIG;
+                        case ITEM -> SpecialColors.TAB_ITEM_CONFIG;
                         default -> SpecialColors.TAB_ENERGY_CONFIG;
                     });
                 }
@@ -117,9 +121,8 @@ final class LineSideWindow extends GuiWindow {
         }
     }
 
-    private @Nullable FusionPort portOn(RelativeSide face) {
-        FusionPort port = FusionPort.forFace(face);
-        return port != null && port.medium() == medium ? port : null;
+    private @Nullable LinePort portOn(RelativeSide face) {
+        return definition.portOn(medium, face);
     }
 
     private static Component typeName(TransmissionType type) {
@@ -135,13 +138,11 @@ final class LineSideWindow extends GuiWindow {
         graphics.drawString(font, text, relativeX + (WIDTH - font.width(text)) / 2, relativeY + y, 0xff333333, false);
     }
 
-    private static EnumColor color(@Nullable FusionPort port) {
-        return switch (port) {
-            case WATER -> DataType.INPUT.getColor();
-            case FUEL -> DataType.OUTPUT_1.getColor();
-            case OXYGEN -> DataType.OUTPUT_2.getColor();
-            case ENERGY -> DataType.ENERGY.getColor();
-            case null -> DataType.NONE.getColor();
-        };
+    private EnumColor color(@Nullable LinePort port) {
+        if (port == null) return DataType.NONE.getColor();
+        if (port.medium() == TransmissionType.ENERGY) return DataType.ENERGY.getColor();
+        if (port.input()) return DataType.INPUT.getColor();
+        var first = definition.ports().stream().filter(candidate -> candidate.medium() == port.medium() && !candidate.input()).findFirst();
+        return first.orElseThrow() == port ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
     }
 }

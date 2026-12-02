@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "mcpl:block/fusion_line" },
+    "facing=east": { "model": "mcpl:block/fusion_line", "y": 90 },
+    "facing=south": { "model": "mcpl:block/fusion_line", "y": 180 },
+    "facing=west": { "model": "mcpl:block/fusion_line", "y": 270 }
+  }
+}

@@ -3,6 +3,7 @@ package cn.mcpl.client;
 import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
+import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
 import java.util.List;
 import mekanism.client.SpecialColors;
@@ -26,9 +27,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -60,9 +59,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         dashboard = new LineDashboard(menu);
         machine = new LineMachinePanel(menu);
         towers = new LineTowerPanel(menu);
-        if (menu.enrichment()) {
+        Node entry = menu.definition().entryNode();
+        if (entry != null) {
             page = Page.MACHINE;
-            machine.select(Node.ENRICH);
+            machine.select(entry);
         }
         imageWidth = LineDashboard.WIDTH;
         imageHeight = LineDashboard.HEIGHT;
@@ -72,7 +72,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @SubscribeEvent
     public static void register(RegisterMenuScreensEvent event) {
         event.register(McplMod.LINE_MENU.get(), LineScreen::new);
-        event.register(McplMod.ENRICHMENT_MENU.get(), LineScreen::new);
     }
 
     @Override protected void init() {
@@ -118,7 +117,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addRenderableWidget(redstone);
             addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
             addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 62, 81, 36, () -> openPage(Page.FLOW));
-            addNativeControl("mcpl.tab.recovery", "mcpl.tab.recovery", 8, 121, 51, () -> openRecovery(0));
+            if (menu.definition().ports().stream().anyMatch(port -> port.medium() == TransmissionType.FLUID
+                  || port.medium() == TransmissionType.CHEMICAL)) {
+                addNativeControl("mcpl.tab.recovery", "mcpl.tab.recovery", 8, 121, 51, () -> openRecovery(0));
+            }
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
@@ -166,9 +168,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     private ItemStack workshopIcon(boolean input) {
-        ItemStack item = new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron")));
-        int count = (int) Math.min(item.getMaxStackSize(), menu.view().getLong(input ? "ore" : "dust"));
+        LinePort port = workshopPort(input);
+        ItemStack item = port.item();
+        int count = (int) Math.min(item.getMaxStackSize(), port.amount(menu.view()));
         return item.copyWithCount(Math.max(1, count));
+    }
+
+    private LinePort workshopPort(boolean input) {
+        return menu.definition().ports().stream().filter(port -> port.medium() == TransmissionType.ITEM
+              && port.input() == input).findFirst().orElseThrow();
     }
 
     private void openSides(TransmissionType medium) {
@@ -246,7 +254,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
         if (page == Page.FLOW && button == 0) {
-            Node clicked = LineFlowPanel.nodeAt(x - leftPos, y - topPos);
+            Node clicked = LineFlowPanel.nodeAt(menu.definition(), x - leftPos, y - topPos);
             if (clicked != null) {
                 if (clicked.isPort()) {
                     openSides(clicked.port().medium());
@@ -270,7 +278,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
-        if (page == Page.FLOW) LineFlowPanel.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
+        if (page == Page.FLOW) LineFlowPanel.tooltip(graphics, font, menu.definition(), menu.view(), x, y, x - leftPos, y - topPos);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
@@ -292,7 +300,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 send(LineMenu.FACTORY_DEPOSIT, 0, 0, slotId);
                 return;
             }
-            if (menu.enrichment() && getWindows().isEmpty() && slot.getItem().is(Items.RAW_IRON)) {
+            if (menu.enrichment() && getWindows().isEmpty() && slot.getItem().is(workshopPort(true).item().getItem())) {
                 send(LineMenu.WORKSHOP_INPUT, 0, 0, slotId);
                 return;
             }
@@ -353,12 +361,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override protected void drawForegroundText(GuiGraphics graphics, int x, int y) {
         CompoundTag view = menu.view();
         if (page == Page.CONTROLLER) {
-            LineDashboard.draw(graphics, font, title, view);
+            dashboard.draw(graphics, font, view);
             draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
             return;
         }
         if (page == Page.FLOW) {
-            LineFlowPanel.draw(graphics, font, view, x - leftPos, y - topPos);
+            LineFlowPanel.draw(graphics, font, menu.definition(), view, x - leftPos, y - topPos);
             return;
         }
         if (page == Page.MACHINE) {

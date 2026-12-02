@@ -21,17 +21,17 @@ public final class LineFlow {
         private final String key;
         private final Type device;
         private final int towerStage;
-        private final FusionPort port;
+        private final LinePort port;
 
         Node(String key, Type device, int towerStage) {
             this(key, device, towerStage, null);
         }
 
-        Node(FusionPort port) {
+        Node(LinePort port) {
             this(port.key(), null, -1, port);
         }
 
-        Node(String key, Type device, int towerStage, FusionPort port) {
+        Node(String key, Type device, int towerStage, LinePort port) {
             this.key = key;
             this.device = device;
             this.towerStage = towerStage;
@@ -41,7 +41,7 @@ public final class LineFlow {
         public String key() { return key; }
         public Type device() { return device; }
         public int towerStage() { return towerStage; }
-        public FusionPort port() { return port; }
+        public LinePort port() { return port; }
         public boolean isPort() { return port != null; }
     }
 

@@ -24,6 +24,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -44,11 +45,23 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 360)
     public static void waterToFusionAndRestore(GameTestHelper helper) {
         BlockPos origin = new BlockPos(1, 1, 1);
-        var block = McplMod.LINE.get();
+        var block = McplMod.CONTROLLER.get();
         helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
         LineBlockEntity line = helper.getBlockEntity(origin);
         var world = helper.getLevel();
         BlockPos position = helper.absolutePos(origin);
+        var fluids = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
+        helper.assertTrue(line.definition() == LineDefinition.EMPTY && !line.canRun() && !line.accepts(Type.PUMP)
+              && world.getCapability(fluids, position, Direction.EAST) == null, "A plain controller exposed the D-T layout or capabilities");
+        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID)).orElse(null);
+        helper.assertTrue(recipe != null, "The controller crafting recipe did not load");
+        ItemStack configured = recipe.value().getResultItem(world.registryAccess());
+        helper.assertTrue(ItemStack.matches(configured, LineBlock.controllerItem(LineDefinition.FUSION)),
+              "Crafting did not produce the same configured controller as the creative tab");
+        block.setPlacedBy(world, position, line.getBlockState(), null, configured);
+        helper.assertTrue(line.definition() == LineDefinition.FUSION && line.definition().cards().size() == 10
+              && line.definition().links().size() == 10 && world.getCapability(fluids, position, Direction.EAST) != null,
+              "The configured controller did not activate the D-T layout and input");
         world.setDayTime(6000);
         world.setWeatherParameters(6000, 0, false, false);
 
@@ -131,15 +144,15 @@ public final class FusionGameTests {
         line.devices.items.setStackInSlot(legacyStaging, new ItemStack(Items.DIAMOND, 7));
         line.devices.items.setStackInSlot(legacyReturn, new ItemStack(Items.IRON_INGOT, 5));
         var drops = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line);
-        helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.LINE_ITEM.get()), "Controller must drop exactly one packed item");
+        helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.CONTROLLER_ITEM.get()), "Controller must drop exactly one packed item");
         ItemStack packed = drops.getFirst();
         BlockPos destination = new BlockPos(3, 1, 1);
         helper.setBlock(destination, Blocks.AIR);
-        helper.setBlock(destination, McplMod.LINE.get());
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity restored = helper.getBlockEntity(destination);
         helper.assertTrue(packed.has(DataComponents.CUSTOM_DATA), "Controller dropped without its saved state");
-        McplMod.LINE.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
-        helper.assertTrue(!restored.frozen(), "Packed controller did not restore");
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.FUSION, "Packed controller did not restore");
         helper.assertTrue(restored.tank(FusionPort.FUEL).amount() == amount
               && restored.tank(FusionPort.OXYGEN).amount() == line.tank(FusionPort.OXYGEN).amount()
               && restored.tank(FusionPort.WATER).amount() == line.tank(FusionPort.WATER).amount()
@@ -198,7 +211,8 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 3
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 4
+              && roundTrip.getString("definition").equals(LineDefinition.FUSION.id())
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
               && roundTrip.getString("energy_fraction").equals("0.25")
@@ -480,7 +494,7 @@ public final class FusionGameTests {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
         helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
-        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var type = Type.ENRICHER;
@@ -551,9 +565,9 @@ public final class FusionGameTests {
               && line.battery.stored() == 1_000_000 - 4 * MekDevices.enrichmentCost(basic),
               "Enrichment did not start 1 ordinary and 3 factory lanes");
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
-        helper.assertTrue(packed.is(McplMod.ENRICHMENT_ITEM.get()), "Enrichment controller lost its preset identity in the drop");
-        McplMod.ENRICHMENT_LINE.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
-        helper.assertTrue(!restored.frozen() && restored.workshop.output.reserved() == 16
+        helper.assertTrue(packed.is(McplMod.CONTROLLER_ITEM.get()), "Enrichment did not pack into the common controller item");
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.ENRICHMENT && restored.workshop.output.reserved() == 16
               && restored.devices.groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
         int period = MekDevices.enrichmentPeriod(basic);
         for (int tick = 1; tick < period; tick++) restored.workshop.tick(level);

@@ -4,10 +4,11 @@ import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
-import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
+import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -47,7 +48,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int STACK_ALLOCATE = 32;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
-    private final boolean enrichment;
+    private final LineDefinition definition;
     private CompoundTag view = new CompoundTag();
     private String result = "";
     private String resultNode = "";
@@ -59,15 +60,17 @@ public final class LineMenu extends AbstractContainerMenu {
     private final Player owner;
     private final long session;
 
-    public LineMenu(int id, Inventory inventory) { this(id, inventory, null); }
-
-    public LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line) {
-        this(id, inventory, line, line != null && line.enrichment());
+    public static LineMenu openClient(int id, Inventory inventory, FriendlyByteBuf data) {
+        return new LineMenu(id, inventory, null, LineDefinition.byId(data.readUtf(64)));
     }
 
-    public LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line, boolean enrichment) {
-        super(enrichment ? McplMod.ENRICHMENT_MENU.get() : McplMod.LINE_MENU.get(), id);
-        this.enrichment = enrichment;
+    public LineMenu(int id, Inventory inventory, LineBlockEntity line) {
+        this(id, inventory, line, line.definition());
+    }
+
+    private LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line, LineDefinition definition) {
+        super(McplMod.LINE_MENU.get(), id);
+        this.definition = definition;
         this.line = line;
         owner = inventory.player;
         session = line == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
@@ -104,13 +107,14 @@ public final class LineMenu extends AbstractContainerMenu {
     public static boolean isPlayerSlot(int index) { return index >= DeviceBay.SLOTS && index < PLAYER_END; }
 
     public CompoundTag view() { return view; }
-    public boolean enrichment() { return enrichment; }
+    public LineDefinition definition() { return definition; }
+    public boolean enrichment() { return definition == LineDefinition.ENRICHMENT; }
     void acceptView(CompoundTag state) { if (state != null) view = state; }
     public LinePackets.Command request(int action, int target, int amount, int options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
     }
 
-    @Override public boolean stillValid(Player player) { return line == null || line.contains(player); }
+    @Override public boolean stillValid(Player player) { return line == null || line.definition() == definition && line.contains(player); }
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
@@ -175,12 +179,12 @@ public final class LineMenu extends AbstractContainerMenu {
             case WORKSHOP_INPUT, WORKSHOP_OUTPUT -> moveWorkshopItem(player, packet.action() == WORKSHOP_INPUT, settings);
             case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, settings);
             case FACTORY_APPLY -> {
-                if (!enrichment) yield "mcpl.error.selection";
+                if (!enrichment()) yield "mcpl.error.selection";
                 resultNode = Type.ENRICHER.key();
                 yield line.workshop.installers.request(count, settings);
             }
             case FACTORY_CANCEL -> {
-                if (!enrichment) yield "mcpl.error.selection";
+                if (!enrichment()) yield "mcpl.error.selection";
                 resultNode = Type.ENRICHER.key();
                 yield line.workshop.installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
@@ -191,7 +195,7 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield line.devices.cancelAllocation(type) ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
             case ASSEMBLE -> {
-                if (enrichment) yield "mcpl.error.selection";
+                if (line.runtime == null) yield "mcpl.error.selection";
                 if (target == 0 || target == 1) resultNode = target == 0 ? Node.BRINE.key() : Node.DISTILL.key();
                 yield line.towers.assemble(target, settings, count, ItemPlan.backpack(player.getInventory()));
             }
@@ -211,7 +215,7 @@ public final class LineMenu extends AbstractContainerMenu {
                 setTowerResult(target);
                 yield line.towers.power(target, settings);
             }
-            case DRAIN -> LineRecovery.drain(line, count, target, settings);
+            case DRAIN -> line.runtime == null ? "mcpl.error.selection" : LineRecovery.drain(line, count, target, settings);
             case CANCEL_BATCH -> LineRecovery.cancelBatch(line, target, settings != 0);
             case CANCEL_MAINTENANCE -> line.devices.cancelMaintenance();
             case PACK -> line.pack(player);
@@ -265,9 +269,11 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private String moveWorkshopItem(Player player, boolean input, int options) {
-        if (!enrichment) return "mcpl.error.selection";
+        if (!enrichment()) return "mcpl.error.selection";
         resultNode = Type.ENRICHER.key();
-        var port = line.itemPort((input ? RelativeSide.LEFT : RelativeSide.RIGHT).getDirection(line.facing()));
+        var binding = definition.ports().stream().filter(port -> port.medium() == TransmissionType.ITEM && port.input() == input).findFirst();
+        if (binding.isEmpty()) return "mcpl.error.selection";
+        var port = line.itemPort(binding.get().face().getDirection(line.facing()));
         if (input) {
             if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
             Slot slot = options == -1 ? null : slots.get(options);
@@ -291,7 +297,7 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private String moveInstaller(Player player, boolean deposit, int options) {
-        if (!enrichment) return "mcpl.error.selection";
+        if (!enrichment()) return "mcpl.error.selection";
         resultNode = Type.ENRICHER.key();
         var bay = line.workshop.installers;
         if (deposit) {
@@ -358,7 +364,7 @@ public final class LineMenu extends AbstractContainerMenu {
         CompoundTag data = new CompoundTag();
         data.putLong("session", session);
         data.putBoolean("frozen", line.frozen());
-        for (FusionPort port : FusionPort.ALL) port.writeView(line, data);
+        line.writePortView(data);
         data.putLong("position", line.getBlockPos().asLong());
         data.putString("facing", line.facing().getSerializedName());
         data.putBoolean("paused", line.paused());
@@ -386,9 +392,7 @@ public final class LineMenu extends AbstractContainerMenu {
         }
         data.put("groups", groups);
         if (!line.frozen()) putUpgradePools(data);
-        if (enrichment && !line.frozen()) {
-            data.putLong("ore", line.workshop.input.amount());
-            data.putLong("dust", line.workshop.output.amount());
+        if (enrichment() && !line.frozen()) {
             data.putString("workshop_status", line.workshop.reason(line.getLevel()));
             putFactoryPreview(data);
         }
@@ -414,7 +418,7 @@ public final class LineMenu extends AbstractContainerMenu {
             towers.add(entry);
         }
         data.put("towers", towers);
-        if (!line.frozen()) {
+        if (line.runtime != null && !line.frozen()) {
             long now = line.getLevel().getGameTime();
             data.putBoolean("processing", line.runtime.processedRecently(now));
             data.putBoolean("output_active", line.runtime.outputRecently(now));

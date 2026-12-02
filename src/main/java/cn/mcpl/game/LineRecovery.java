@@ -58,7 +58,7 @@ final class LineRecovery {
         return port == null ? host.runtime.store(key) : host.tank(port);
     }
 
-    private static @Nullable FusionPort recoveryPort(String key) {
+    private static @Nullable LinePort recoveryPort(String key) {
         return switch (key) {
             case "water" -> FusionPort.WATER;
             case "port_fuel" -> FusionPort.FUEL;

@@ -266,7 +266,7 @@ final class LineMachinePanel {
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, menu.enrichment() ? Component.translatable("block.mcpl.enrichment_line")
+        centered(graphics, font, menu.enrichment() ? menu.definition().title()
               : Component.translatable("block.mekanism." + type().key()), WIDTH / 2, 8, WIDTH - 12);
         for (int rank = 0; rank < tierCount(); rank++) {
             int x = machineX(rank);
