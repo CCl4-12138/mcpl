@@ -34,21 +34,21 @@ public final class LinePackets {
         @Override public Type<View> type() { return TYPE; }
     }
 
-    public record Edit(int menu, long session, long revision, String graph) implements CustomPacketPayload {
-        static final int MAX_TEXT = 32_768;
+    public record Edit(int menu, long session, long revision, boolean blueprint, String graph) implements CustomPacketPayload {
         static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
               (buf, edit) -> {
                   buf.writeVarInt(edit.menu);
                   buf.writeLong(edit.session);
                   buf.writeLong(edit.revision);
-                  buf.writeUtf(edit.graph, MAX_TEXT);
-              }, buf -> new Edit(buf.readVarInt(), buf.readLong(), buf.readLong(), buf.readUtf(MAX_TEXT)));
+                  buf.writeBoolean(edit.blueprint);
+                  buf.writeUtf(edit.graph, LineBlueprint.MAX_TEXT);
+              }, buf -> new Edit(buf.readVarInt(), buf.readLong(), buf.readLong(), buf.readBoolean(), buf.readUtf(LineBlueprint.MAX_TEXT)));
         @Override public Type<Edit> type() { return TYPE; }
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("15");
+        var registrar = event.registrar("16");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);

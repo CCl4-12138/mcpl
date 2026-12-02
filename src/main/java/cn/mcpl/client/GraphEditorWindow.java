@@ -5,6 +5,7 @@ import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.LineMenu;
+import cn.mcpl.game.LineBlueprint;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,7 +24,7 @@ import net.minecraft.world.level.Level;
 
 final class GraphEditorWindow extends GuiWindow {
     private static final int WIDTH = 296;
-    private static final int HEIGHT = 184;
+    private static final int HEIGHT = 200;
     private static final int ROWS = 6;
     private final LineMenu menu;
     private long revision;
@@ -39,6 +40,7 @@ final class GraphEditorWindow extends GuiWindow {
     private int recipeIndex;
     private String message = "";
     private boolean submitted;
+    private boolean importing;
 
     private record RecipeChoice(String id, String input, String output, String label) {}
 
@@ -75,6 +77,8 @@ final class GraphEditorWindow extends GuiWindow {
         button(screen, 132, 110, 49, Component.translatable("mcpl.graph.mark"), () -> source = selected);
         button(screen, 184, 110, 50, Component.translatable("mcpl.graph.connect"), () -> connect(false));
         button(screen, 237, 110, 49, Component.translatable("mcpl.graph.disconnect"), () -> connect(true));
+        button(screen, 132, 156, 75, Component.translatable("mcpl.blueprint.copy"), this::copyBlueprint);
+        button(screen, 211, 156, 75, Component.translatable("mcpl.blueprint.paste"), this::pasteBlueprint);
     }
 
     private static List<RecipeChoice> recipes(Level level) {
@@ -207,6 +211,24 @@ final class GraphEditorWindow extends GuiWindow {
         }
     }
 
+    private void copyBlueprint() {
+        Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(menu.graphDefinition()).encode());
+        message = "mcpl.blueprint.copied";
+    }
+
+    private void pasteBlueprint() {
+        String clipboard = Minecraft.getInstance().keyboardHandler.getClipboard().trim();
+        try {
+            LineBlueprint.decode(clipboard);
+            menu.requestBlueprint(clipboard, revision);
+            message = "mcpl.graph.sending";
+            submitted = true;
+            importing = true;
+        } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
+            message = "mcpl.blueprint.invalid";
+        }
+    }
+
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderForeground(graphics, mouseX, mouseY);
         for (int i = 0; i < ROWS; i++) {
@@ -235,12 +257,22 @@ final class GraphEditorWindow extends GuiWindow {
         if (submitted && result.equals("mcpl.graph.applied") && menu.view().getLong("graph_revision") > revision) {
             revision = menu.view().getLong("graph_revision");
             submitted = false;
+            if (importing) {
+                var graph = menu.graphDefinition();
+                nodes.clear();
+                nodes.addAll(graph.nodes());
+                links.clear();
+                links.addAll(graph.links());
+                name.setText(graph.name());
+                offset = selected = source = 0;
+                importing = false;
+            }
             message = "";
         }
-        String status = result.startsWith("mcpl.graph.") ? result : message;
+        String status = !message.isEmpty() && !submitted ? message : result.startsWith("mcpl.graph.") ? result : message;
         String detail = menu.view().getString("graph_error");
-        if (!status.isEmpty()) text(graphics, Component.translatable(status), 10, 157, 276);
-        if (!detail.isEmpty()) text(graphics, Component.literal(detail), 10, 169, 276);
+        if (!status.isEmpty()) text(graphics, Component.translatable(status), 10, 174, 276);
+        if (!detail.isEmpty()) text(graphics, Component.literal(detail), 10, 186, 276);
     }
 
     private void text(GuiGraphics graphics, Component text, int x, int y, int width) {

@@ -96,6 +96,13 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         level.invalidateCapabilities(worldPosition);
     }
 
+    void importBlueprint(LineBlueprint blueprint) {
+        if (definition != LineDefinition.EMPTY || (graph != null && !graph.definition.nodes().isEmpty())) {
+            throw new IllegalArgumentException("Import a blueprint into an empty controller");
+        }
+        replaceGraph(blueprint.graph());
+    }
+
     int deviceCount() {
         return devices.count() + (graph == null ? 0 : graph.machines().stream().mapToInt(machine -> machine.devices.count()).sum());
     }

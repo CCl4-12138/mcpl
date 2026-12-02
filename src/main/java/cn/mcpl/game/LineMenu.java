@@ -131,7 +131,12 @@ public final class LineMenu extends AbstractContainerMenu {
     public void requestGraph(GraphDefinition graph, long revision) {
         if (view.getLong("session") == 0) return;
         String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, json));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, false, json));
+    }
+
+    public void requestBlueprint(String text, long revision) {
+        if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return;
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, true, text));
     }
 
     void applyGraph(Player player, LinePackets.Edit request) {
@@ -141,9 +146,12 @@ public final class LineMenu extends AbstractContainerMenu {
         if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
         else {
             try {
-                var json = com.google.gson.JsonParser.parseString(request.graph());
-                var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
-                line.replaceGraph(graph);
+                if (request.blueprint()) line.importBlueprint(LineBlueprint.decode(request.graph()));
+                else {
+                    var json = com.google.gson.JsonParser.parseString(request.graph());
+                    var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
+                    line.replaceGraph(graph);
+                }
                 result = "mcpl.graph.applied";
             } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();

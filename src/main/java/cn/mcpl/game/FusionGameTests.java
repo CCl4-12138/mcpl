@@ -286,9 +286,21 @@ public final class FusionGameTests {
         line.graph.tick(line, level);
         helper.assertTrue(first.output.reserved() == 4 && second.output.reserved() == 12,
               "Each recipe must reserve outputs from its own input and device lanes");
-        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        String blueprint = new LineBlueprint(line.graph.definition).encode();
+        restored.importBlueprint(LineBlueprint.decode(blueprint));
+        helper.assertTrue(restored.graph.definition.equals(definition) && restored.deviceCount() == 0
+              && restored.battery.stored() == 0 && restored.graph.nodes.get(2).output().reserved() == 0,
+              "An imported blueprint carried assets");
+        try {
+            restored.importBlueprint(LineBlueprint.decode(blueprint));
+            helper.fail("Import replaced a configured controller");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(restored.graph.definition.equals(definition), "Rejected import changed the graph");
+        }
+        var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
         helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(definition), "Saved graph could not be restored");
-        helper.assertTrue(restored.graph.nodes.get(2).machine().output.reserved() == 4
+        helper.assertTrue(restored.graph.nodes.get(2).machine().output.reserved() == 4 && restored.deviceCount() == 2
               && restored.graph.nodes.get(5).machine().output.reserved() == 12, "Machine reservations crossed during restore");
         var active = restored.graph.nodes.get(2).machine();
         restored.replaceGraph(new GraphDefinition("Renamed", nodes, definition.links()));
