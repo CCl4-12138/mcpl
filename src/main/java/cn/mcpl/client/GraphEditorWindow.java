@@ -181,7 +181,7 @@ final class GraphEditorWindow extends GuiWindow {
         var node = find(selected);
         if (node == null || node.kind() == Kind.MACHINE) return;
         String next = nextFace(node.face(), node.id());
-        if (!next.isEmpty()) setNode(new Node(node.id(), node.kind(), node.ports(), node.recipe(), next, node.x(), node.y()));
+        if (!next.isEmpty()) setNode(new Node(node.id(), node.kind(), node.ports(), node.recipe(), next, node.x(), node.y(), node.machine()));
     }
 
     private String nextFace(String current, int node) {

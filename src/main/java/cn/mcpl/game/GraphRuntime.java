@@ -6,6 +6,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.integration.MekDevices.Type;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,15 +18,19 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 final class GraphRuntime {
-    record NodeState(Node definition, Map<String, Tank> tanks, EnrichmentRuntime machine) {
+    record NodeState(Node definition, Map<String, Tank> tanks, EnrichmentRuntime machine, GraphMachine processor) {
         Tank input() { return tanks.get(GraphDefinition.IN); }
         Tank output() { return tanks.get(GraphDefinition.OUT); }
+        DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
+        TowerBay towers() { return processor == null ? null : processor.towers; }
     }
 
     final GraphDefinition definition;
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     private final List<EnrichmentRuntime> machines;
+    private final List<NodeState> processors;
+    private final List<List<Integer>> routes;
     private final EnergyScheduler energy = new EnergyScheduler();
     private int transportCursor;
     private final long[] moved;
@@ -39,10 +44,11 @@ final class GraphRuntime {
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             if (old != null && compatible(old.definition(), node)) {
-                nodes.put(node.id(), new NodeState(node, old.tanks(), old.machine()));
+                nodes.put(node.id(), new NodeState(node, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
-            var machine = node.kind() == Kind.MACHINE ? new EnrichmentRuntime(host, new DeviceBay(host, Type.ENRICHER),
+            boolean enrichment = node.kind() == Kind.MACHINE && node.machine() == GraphDefinition.Machine.ENRICHING;
+            var machine = enrichment ? new EnrichmentRuntime(host, new DeviceBay(host, Type.ENRICHER),
                   node.id(), ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
@@ -50,9 +56,17 @@ final class GraphRuntime {
                       : port.input() ? machine.input : machine.output;
                 tanks.put(port.id(), tank);
             }
-            nodes.put(node.id(), new NodeState(node, tanks, machine));
+            var processor = node.kind() == Kind.MACHINE && !enrichment ? new GraphMachine(host, node) : null;
+            nodes.put(node.id(), new NodeState(node, tanks, machine, processor));
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
+        processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
+        var bySource = new LinkedHashMap<Tank, List<Integer>>();
+        for (int i = 0; i < definition.links().size(); i++) {
+            var link = definition.links().get(i);
+            bySource.computeIfAbsent(nodes.get(link.from()).tanks().get(link.fromPort()), key -> new ArrayList<>()).add(i);
+        }
+        routes = List.copyOf(bySource.values());
         ports = definition.materialPorts();
         moved = new long[definition.links().size()];
         if (previous != null) {
@@ -63,21 +77,28 @@ final class GraphRuntime {
                 }
             }
             energy.restore(previous.energy.cursor(), previous.energy.waiting());
+            transportCursor = previous.transportCursor;
         }
     }
 
     private static boolean compatible(Node a, Node b) {
-        return a.kind() == b.kind() && a.ports().equals(b.ports()) && a.recipe().equals(b.recipe());
+        return a.kind() == b.kind() && a.machine() == b.machine() && a.recipe().equals(b.recipe()) && a.ports().size() == b.ports().size()
+              && a.ports().stream().allMatch(port -> {
+                  var other = b.port(port.id());
+                  return other != null && other.input() == port.input() && other.material().equals(port.material());
+              });
     }
 
     private static boolean hasAssets(NodeState node) {
         if (node.tanks().values().stream().anyMatch(tank -> tank.amount() > 0 || tank.reserved() > 0)) return true;
-        var machine = node.machine();
-        return machine != null && (machine.devices.count() > 0 || machine.installers.stock() > 0
-              || !machine.devices.upgrades.save().isEmpty() || machine.devices.hasMaintenance());
+        var bay = node.devices();
+        return node.machine() != null && node.machine().installers.stock() > 0
+              || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty() || bay.hasMaintenance())
+              || node.towers() != null && !node.towers().towers.isEmpty();
     }
 
-    List<EnrichmentRuntime> machines() { return machines; }
+    List<DeviceBay> deviceBays() { return nodes.values().stream().map(NodeState::devices).filter(java.util.Objects::nonNull).toList(); }
+    int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().towers.size()).sum(); }
 
     Tank tank(LinePort port) {
         NodeState node = nodes.get(Integer.parseInt(port.key()));
@@ -88,18 +109,44 @@ final class GraphRuntime {
         for (var machine : machines) machine.devices.finishMaintenance();
         java.util.Arrays.fill(moved, 0);
         if (host.canRun()) {
-            var links = definition.links();
-            for (int i = 0; i < links.size(); i++) {
-                int index = (transportCursor + i) % links.size();
-                var link = links.get(index);
-                var source = nodes.get(link.from()).tanks().get(link.fromPort());
-                var target = nodes.get(link.to()).tanks().get(link.toPort());
-                moved[index] = Work.move(source, target, Math.min(source.capacity(), target.capacity()));
-                if (moved[index] > 0) host.setChanged();
-            }
-            if (links.size() > 1) transportCursor = (transportCursor + 1) % links.size();
+            for (var route : routes) transfer(host, route);
+            if (!routes.isEmpty()) transportCursor = (transportCursor + 1) % Integer.MAX_VALUE;
         }
-        EnrichmentRuntime.schedule(host, level, machines, energy);
+        var power = new LinePower();
+        for (var machine : machines) machine.collect(level, power);
+        for (var node : processors) node.processor().collect(node.definition(), node.tanks(), level, power);
+        power.apply(host, energy);
+        for (var node : processors) node.processor().finish(level);
+    }
+
+    private void transfer(LineBlockEntity host, List<Integer> route) {
+        var first = definition.links().get(route.getFirst());
+        Tank source = nodes.get(first.from()).tanks().get(first.fromPort());
+        long budget = Math.min(source.amount(), FusionRuntime.MOVE_LIMIT);
+        if (budget == 0) return;
+        var available = new ArrayList<Integer>(route.size());
+        for (int i = 0; i < route.size(); i++) {
+            int index = route.get((transportCursor % route.size() + i) % route.size());
+            var link = definition.links().get(index);
+            var node = nodes.get(link.to());
+            if (node.tanks().get(link.toPort()).space() > 0 && (node.processor() == null || node.processor().acceptsInput())) {
+                available.add(index);
+            }
+        }
+        while (budget > 0 && !available.isEmpty()) {
+            long share = Math.max(1, budget / available.size());
+            var destinations = available.iterator();
+            while (destinations.hasNext() && budget > 0) {
+                int index = destinations.next();
+                var link = definition.links().get(index);
+                Tank target = nodes.get(link.to()).tanks().get(link.toPort());
+                long amount = Work.move(source, target, Math.min(share, budget));
+                moved[index] += amount;
+                budget -= amount;
+                if (target.space() == 0) destinations.remove();
+            }
+        }
+        if (route.stream().anyMatch(i -> moved[i] > 0)) host.setChanged();
     }
 
     CompoundTag save(HolderLookup.Provider registries) {
@@ -111,6 +158,11 @@ final class GraphRuntime {
             if (node.machine() != null) {
                 entry.put("machine", node.machine().save());
                 entry.put("devices", node.machine().devices.save(registries));
+            } else if (node.processor() != null) {
+                var inventory = new CompoundTag();
+                node.tanks().forEach((key, tank) -> inventory.putLong(key, tank.amount()));
+                entry.put("inventory", inventory);
+                entry.put("processor", node.processor().save(registries, node.tanks()));
             } else if (node.input() != null) entry.putLong("amount", node.input().amount());
             else entry.putLong("amount", node.output().amount());
             state.put(Integer.toString(id), entry);
@@ -139,10 +191,15 @@ final class GraphRuntime {
             if (node.machine() != null) {
                 node.machine().devices.load(registries, entry.getCompound("devices"));
                 node.machine().load(entry.getCompound("machine"));
+            } else if (node.processor() != null) {
+                var inventory = entry.getCompound("inventory");
+                node.tanks().forEach((key, tank) -> tank.restore(inventory.getLong(key)));
+                node.processor().load(registries, node.tanks(), entry.getCompound("processor"));
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
         });
-        transportCursor = Math.floorMod(tag.getInt("transport"), Math.max(1, definition.links().size()));
+        if (towerCount() > TowerAssembly.MAX_PER_STAGE * 2) throw new IllegalArgumentException("Too many installed towers");
+        transportCursor = Math.max(0, tag.getInt("transport"));
         energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);
     }
 

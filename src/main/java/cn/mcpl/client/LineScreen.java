@@ -152,7 +152,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
-            addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> openTanks(0,
+            if (selectedTowerNode != null) addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> openTanks(0,
                   selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid")));
             towers.addWidgets(this, this::addRenderableWidget, id -> openTanks(id, List.of("input", "output")));
         }
@@ -244,8 +244,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.FLOW && button == 0 && !menu.graphDefinition().nodes().isEmpty()) {
             var node = GraphPanel.hit(menu.graphDefinition(), x - leftPos, y - topPos);
             if (node != null && node.kind() == GraphDefinition.Kind.MACHINE) {
-                machine.select(node);
-                openPage(Page.MACHINE);
+                if (node.machine() == GraphDefinition.Machine.EVAPORATING) {
+                    selectedTowerNode = null;
+                    towers.select(node);
+                    openPage(Page.TOWER);
+                } else {
+                    machine.select(node);
+                    openPage(Page.MACHINE);
+                }
                 return true;
             }
         }

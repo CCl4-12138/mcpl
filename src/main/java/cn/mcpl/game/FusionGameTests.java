@@ -400,6 +400,77 @@ public final class FusionGameTests {
         }
     }
 
+    @GameTest(template = "internal_test")
+    public static void graphPumpAndTowersKeepIndependentOperations(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var heavy = material(GraphMaterial.Medium.FLUID, "mekanism:heavy_water");
+        var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
+        var nodes = java.util.List.of(
+              external(1, true, water, "left", 10, 40),
+              graphMachine(2, GraphDefinition.Machine.PUMP, GraphRecipes.FILTERED_PUMP.toString(), water, heavy, 80, 40),
+              graphMachine(3, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 80, 70),
+              graphMachine(4, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 80, 100));
+        var links = java.util.List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(1, 3), new GraphDefinition.Link(1, 4));
+        line.replaceGraph(new GraphDefinition("Parallel pumps and towers", nodes, links));
+        var graph = line.graph;
+        var pump = graph.nodes.get(2).devices();
+        helper.assertTrue(pump.installShared(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+              "A filtered electric pump could not be installed in its graph node");
+        pump.planTierAllocation(Type.PUMP, 0, 1, Upgrade.FILTER, 1);
+        helper.assertTrue(pump.groups().iterator().next().spec().filter(), "The shared filter upgrade was not allocated to its pump");
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
+        inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 2));
+        inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 2));
+        inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
+        var warmBay = graph.nodes.get(3).towers();
+        var coldBay = graph.nodes.get(4).towers();
+        helper.assertTrue(warmBay.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
+              && coldBay.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"),
+              "Separate nodes did not assemble towers independently");
+        var warm = warmBay.towers.firstEntry().getValue();
+        var cold = coldBay.towers.firstEntry().getValue();
+        warm.heat = warm.heatCapacity * 305;
+        cold.heat = cold.heatCapacity * 295;
+        helper.assertTrue(coldBay.attach(cold.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Heater could not be installed");
+        line.battery.add(1_000, false);
+        graph.nodes.get(1).output().insert(6_000, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 2_000 && graph.moved(1) == 2_000 && graph.moved(2) == 2_000
+              && pump.groups().iterator().next().batch != null && warm.batch != null && cold.batch == null && cold.supplied > 0,
+              "Water, heat, power or work was shared incorrectly");
+        var packed = Block.getDrops(line.getBlockState(), helper.getLevel(), line.getBlockPos(), line).getFirst();
+        McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), restored.getBlockPos(), restored.getBlockState(), null, packed);
+        var warmCopy = restored.graph.nodes.get(3).towers().towers.firstEntry().getValue();
+        var coldCopy = restored.graph.nodes.get(4).towers().towers.firstEntry().getValue();
+        helper.assertTrue(warmCopy.heat == warm.heat && coldCopy.heaterHeat == cold.heaterHeat && warmCopy.batch != null
+              && coldCopy.batch == null && restored.graph.nodes.get(2).output().reserved() > 0,
+              "Packing lost heat or reserved work across independently installed nodes");
+        helper.succeed();
+    }
+
+    private static GraphMaterial material(GraphMaterial.Medium medium, String id) {
+        return new GraphMaterial(medium, ResourceLocation.parse(id));
+    }
+
+    private static GraphDefinition.Node external(int id, boolean input, GraphMaterial material, String face, int x, int y) {
+        var port = new GraphDefinition.Port(input ? GraphDefinition.OUT : GraphDefinition.IN, !input, material);
+        return new GraphDefinition.Node(id, input ? GraphDefinition.Kind.INPUT : GraphDefinition.Kind.OUTPUT, java.util.List.of(port), "", face, x, y);
+    }
+
+    private static GraphDefinition.Node graphMachine(int id, GraphDefinition.Machine type, String recipe,
+          GraphMaterial input, GraphMaterial output, int x, int y) {
+        return new GraphDefinition.Node(id, GraphDefinition.Kind.MACHINE,
+              java.util.List.of(new GraphDefinition.Port(GraphDefinition.IN, true, input), new GraphDefinition.Port(GraphDefinition.OUT, false, output)),
+              recipe, "", x, y, type);
+    }
+
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
         helper.setBlock(pos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);

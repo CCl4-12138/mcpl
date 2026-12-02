@@ -6,7 +6,6 @@ import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.MekDevices;
-import java.util.ArrayList;
 import java.util.List;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import mekanism.common.recipe.MekanismRecipeType;
@@ -89,25 +88,20 @@ final class EnrichmentRuntime {
     }
 
     static void schedule(LineBlockEntity host, Level level, List<EnrichmentRuntime> machines, EnergyScheduler energy) {
-        for (var machine : machines) machine.installers.finish();
+        var power = new LinePower();
+        for (var machine : machines) machine.collect(level, power);
+        power.apply(host, energy);
+    }
+
+    void collect(Level level, LinePower power) {
+        installers.finish();
         if (!host.canRun()) return;
-        List<Job> jobs = new ArrayList<>();
-        List<EnergyScheduler.Request> demand = new ArrayList<>();
-        for (var machine : machines) {
-            Process recipe = machine.recipe(level);
-            for (DeviceBay.Group group : machine.devices.groups()) {
-                if (machine.devices.waitingForMaintenance(group) || machine.installers.holds(group)) continue;
-                Job job = machine.job(group, recipe);
-                if (job == null) continue;
-                if (job.cost() == 0) machine.advance(job, job.maximum());
-                else {
-                    jobs.add(job);
-                    demand.add(new EnergyScheduler.Request((long) machine.node << 32 | group.id(), job.cost(), job.maximum()));
-                }
-            }
+        Process recipe = recipe(level);
+        for (DeviceBay.Group group : devices.groups()) {
+            if (devices.waitingForMaintenance(group) || installers.holds(group)) continue;
+            Job job = job(group, recipe);
+            if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant));
         }
-        int[] grants = energy.allocate(demand, host.battery.stored(), host.battery.capacity());
-        for (int i = 0; i < grants.length; i++) if (grants[i] > 0) jobs.get(i).machine().advance(jobs.get(i), grants[i]);
     }
 
     private Job job(DeviceBay.Group group, Process recipe) {

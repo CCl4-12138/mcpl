@@ -42,8 +42,10 @@ final class LineMachinePanel {
     }
 
     void select(cn.mcpl.game.GraphDefinition.Node node) {
-        select(Node.ENRICH);
+        this.node = java.util.Arrays.stream(Node.values()).filter(candidate -> candidate.device() == node.machine().device()).findFirst().orElseThrow();
         graphNode = node;
+        tier = 0;
+        chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
     }
 
     int targetNode() { return graphNode == null ? node.ordinal() : LineMenu.GRAPH_TARGET + graphNode.id(); }

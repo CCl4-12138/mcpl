@@ -132,18 +132,18 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     int deviceCount() {
-        return devices.count() + (graph == null ? 0 : graph.machines().stream().mapToInt(machine -> machine.devices.count()).sum());
+        return devices.count() + (graph == null ? 0 : graph.deviceBays().stream().mapToInt(DeviceBay::count).sum());
     }
 
     long deviceCapacity() {
         long total = Math.addExact(BASE_CAPACITY, devices.addedCapacity());
-        if (graph != null) for (var machine : graph.machines()) total = Math.addExact(total, machine.devices.addedCapacity());
+        if (graph != null) for (var bay : graph.deviceBays()) total = Math.addExact(total, bay.addedCapacity());
         return total;
     }
 
     FactoryInstallers installersFor(DeviceBay bay) {
         if (workshop != null && bay == devices) return workshop.installers;
-        if (graph != null) for (var machine : graph.machines()) if (machine.devices == bay) return machine.installers;
+        if (graph != null) for (var node : graph.nodes.values()) if (node.machine() != null && node.devices() == bay) return node.machine().installers;
         return null;
     }
 

@@ -67,6 +67,7 @@ final class TowerBay {
     String assemble(int stage, int height, int count, ItemPlan plan) {
         if (stage < 0 || stage > 1 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
               || count > TowerAssembly.MAX_PER_STAGE - towers.values().stream().filter(tower -> tower.stage == stage).count()
+              || host.graph != null && host.graph.towerCount() + count > TowerAssembly.MAX_PER_STAGE * 2
               || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
             return "mcpl.error.limit";
         }

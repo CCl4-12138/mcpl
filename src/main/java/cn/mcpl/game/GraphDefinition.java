@@ -1,6 +1,7 @@
 package cn.mcpl.game;
 
 import cn.mcpl.game.GraphMaterial.Medium;
+import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayDeque;
@@ -24,6 +25,14 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
 
     public enum Kind { INPUT, MACHINE, OUTPUT }
 
+    public enum Machine {
+        ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null);
+
+        private final Type device;
+        Machine(Type device) { this.device = device; }
+        public Type device() { return device; }
+    }
+
     public record Port(String id, boolean input, GraphMaterial material, boolean discard) {
         static final Codec<Port> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.STRING.fieldOf("id").forGetter(Port::id),
@@ -44,7 +53,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
         }
     }
 
-    public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y) {
+    public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, Machine machine) {
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("id").forGetter(Node::id),
               Codec.STRING.xmap(Kind::valueOf, Kind::name).fieldOf("kind").forGetter(Node::kind),
@@ -54,9 +63,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
               Codec.STRING.optionalFieldOf("recipe", "").forGetter(Node::recipe),
               Codec.STRING.optionalFieldOf("face", "").forGetter(Node::face),
               Codec.intRange(0, 4096).fieldOf("x").forGetter(Node::x),
-              Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y)
-        ).apply(builder, (id, kind, ports, legacyIn, legacyOut, recipe, face, x, y) ->
-              new Node(id, kind, ports.isEmpty() ? legacyPorts(legacyIn, legacyOut) : ports, recipe, face, x, y)));
+              Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y),
+              Codec.STRING.xmap(Machine::valueOf, Machine::name).optionalFieldOf("machine", Machine.ENRICHING).forGetter(Node::machine)
+        ).apply(builder, (id, kind, ports, legacyIn, legacyOut, recipe, face, x, y, machine) ->
+              new Node(id, kind, ports.isEmpty() ? legacyPorts(legacyIn, legacyOut) : ports, recipe, face, x, y, machine)));
 
         public Node {
             ports = List.copyOf(ports);
@@ -64,6 +74,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
 
         public Node(int id, Kind kind, String input, String output, String recipe, String face, int x, int y) {
             this(id, kind, legacyPorts(input, output), recipe, face, x, y);
+        }
+
+        public Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y) {
+            this(id, kind, ports, recipe, face, x, y, Machine.ENRICHING);
         }
 
         private static List<Port> legacyPorts(String input, String output) {
@@ -156,7 +170,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
         if (node.external()) {
             boolean outputNode = node.kind() == Kind.OUTPUT;
             if (node.ports().size() != 1 || node.externalPort().input() != outputNode || node.externalPort().discard()
-                  || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty()) {
+                  || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty() || node.machine() != Machine.ENRICHING) {
                 throw new IllegalArgumentException("Invalid external node " + node.id());
             }
         } else if (node.ports().stream().noneMatch(Port::input) || node.ports().stream().allMatch(Port::input)
@@ -168,11 +182,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
     void validateRecipes(Level level) {
         for (Node node : nodes) {
             if (node.kind() == Kind.MACHINE) {
-                ItemStack output = EnrichmentRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()), node.inputItem());
-                if (node.ports().size() != 2 || output.isEmpty()
-                      || !ItemStack.isSameItemSameComponents(output, node.outputItem())) {
-                    throw new IllegalArgumentException("Unavailable recipe for node " + node.id());
-                }
+                boolean valid;
+                if (node.machine() == Machine.ENRICHING) {
+                    ItemStack output = EnrichmentRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()), node.inputItem());
+                    valid = node.ports().size() == 2 && !output.isEmpty() && node.ports().stream().noneMatch(Port::discard)
+                          && ItemStack.isSameItemSameComponents(output, node.outputItem());
+                } else valid = GraphRecipes.resolve(level, node) != null;
+                if (!valid) throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
             }
         }
     }

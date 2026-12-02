@@ -1,0 +1,181 @@
+package cn.mcpl.game;
+
+import cn.mcpl.core.Batch;
+import cn.mcpl.core.Process;
+import cn.mcpl.core.Tank;
+import cn.mcpl.core.TowerHeat;
+import cn.mcpl.core.WaterRouter;
+import cn.mcpl.core.Work;
+import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.integration.MekDevices;
+import cn.mcpl.integration.MekDevices.Type;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import mekanism.api.heat.HeatAPI;
+import mekanism.common.config.MekanismConfig;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.world.level.Level;
+
+final class GraphMachine {
+    private final LineBlockEntity host;
+    final DeviceBay devices;
+    final TowerBay towers;
+    private final WaterRouter towerFeed = new WaterRouter();
+    private String reason = "machine";
+
+    GraphMachine(LineBlockEntity host, Node node) {
+        this.host = host;
+        Type device = node.machine().device();
+        devices = device == null ? null : new DeviceBay(host, device);
+        towers = device == null ? new TowerBay(host) : null;
+    }
+
+    boolean acceptsInput() {
+        if (towers != null) return !towers.towers.isEmpty();
+        return devices.groups().stream().anyMatch(group -> MekDevices.type(group.spec().type()) != Type.PUMP || group.spec().filter());
+    }
+
+    String reason() { return reason; }
+
+    void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
+        var operation = GraphRecipes.resolve(level, node);
+        reason = !host.canRun() ? "paused" : operation == null ? "recipe" : !acceptsInput() ? "machine" : "ready";
+        if (towers != null) {
+            collectTowers(node, tanks, operation, power);
+            return;
+        }
+        devices.finishMaintenance();
+        if (!host.canRun()) return;
+        Process process = operation == null ? null : process(operation, tanks);
+        for (var group : devices.groups()) {
+            if (devices.waitingForMaintenance(group) || !group.spec().filter()) continue;
+            int period = group.batch == null ? MekDevices.pumpPeriod(group.spec()) : group.batch.period();
+            long cost = group.batch == null ? MekDevices.stepCost(Type.PUMP, group.spec()) : group.batch.stepCost();
+            int maximum = group.batch == null ? process == null ? 0 : (int) process.limit(group.idle()) : group.batch.remaining();
+            power.request(node.id(), group.id(), cost, maximum, grant -> {
+                if (group.batch == null) {
+                    int admitted = (int) process.limit(maximum);
+                    if (admitted == 0) return;
+                    group.batch = Batch.start(process, admitted, period, cost);
+                }
+                int steps = Math.min(grant, group.batch.remaining());
+                if (host.battery.spend(Math.multiplyExact(cost, steps))) {
+                    group.batch.advance(steps, period);
+                    if (group.batch.finished()) group.batch = null;
+                    host.setChanged();
+                }
+            });
+        }
+        if (reason.equals("ready") && process != null) reason = processReason(process);
+    }
+
+    private static String processReason(Process process) {
+        if (process.inputs().entrySet().stream().anyMatch(entry -> entry.getKey().amount() < entry.getValue())) return "input";
+        if (process.outputs().entrySet().stream().anyMatch(entry -> entry.getKey().space() < entry.getValue())) return "output";
+        return "ready";
+    }
+
+    private static Process process(GraphRecipes.Operation operation, Map<String, Tank> tanks) {
+        var inputs = new HashMap<Tank, Long>();
+        var outputs = new HashMap<Tank, Long>();
+        operation.inputs().forEach((key, amount) -> inputs.put(tanks.get(key), amount));
+        operation.outputs().forEach((key, amount) -> outputs.put(tanks.get(key), amount));
+        return new Process(inputs, outputs);
+    }
+
+    private void collectTowers(Node node, Map<String, Tank> tanks, GraphRecipes.Operation operation, LinePower power) {
+        var general = MekanismConfig.general;
+        var inlet = tanks.get(GraphDefinition.IN);
+        var outlet = tanks.get(GraphDefinition.OUT);
+        if (host.canRun() && operation != null && towerFeed.distribute(inlet,
+              towers.towers.values().stream().map(tower -> tower.input).toList(), FusionRuntime.MOVE_LIMIT) > 0) host.setChanged();
+        long remaining = FusionRuntime.MOVE_LIMIT;
+        for (var tower : towers.towers.values()) {
+            tower.supplied = 0;
+            tower.produced = 0;
+            tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
+            if (!host.canRun()) continue;
+            long before = tower.output.amount();
+            runTower(tower, operation);
+            tower.produced = tower.output.amount() - before;
+            long moved = Work.move(tower.output, outlet, remaining);
+            remaining -= moved;
+            if (moved != 0) host.setChanged();
+            if (tower.heater != null && tower.power > 0) {
+                power.request(node.id(), tower.id, 1, (int) tower.power, grant -> {
+                    if (host.battery.spend(grant)) tower.supplied = grant;
+                });
+            }
+        }
+    }
+
+    private void runTower(TowerBay.Tower tower, GraphRecipes.Operation operation) {
+        if (tower.rate <= 0) return;
+        if (tower.batch != null) {
+            tower.batch.advance(1, Work.ticks(tower.rate));
+            if (tower.batch.finished()) tower.batch = null;
+            host.setChanged();
+        } else if (operation != null) {
+            Process process = Work.pair(tower.input, operation.inputs().get(GraphDefinition.IN),
+                  tower.output, operation.outputs().get(GraphDefinition.OUT));
+            if (tower.rate >= 1) {
+                int count = (int) process.limit(Work.operations(tower.rate, 1, FusionRuntime.WORK_LIMIT));
+                if (count > 0 && process.execute(count, 0, host.battery)) host.setChanged();
+            } else if (process.limit(1) > 0) {
+                int period = Work.ticks(tower.rate);
+                tower.batch = Batch.start(process, 1, period, 0);
+                tower.batch.advance(1, period);
+                host.setChanged();
+            }
+        }
+    }
+
+    void finish(Level level) {
+        if (towers == null) return;
+        var general = MekanismConfig.general;
+        double ambient = HeatAPI.getAmbientTemp(level, host.getBlockPos());
+        for (var tower : towers.towers.values()) {
+            double oldTower = tower.heat, oldHeater = tower.heaterHeat;
+            tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
+            if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
+        }
+    }
+
+    CompoundTag save(HolderLookup.Provider registries, Map<String, Tank> tanks) {
+        var state = new CompoundTag();
+        if (towers != null) {
+            state.put("towers", towers.save());
+            state.putInt("tower_feed", towerFeed.cursor());
+        } else {
+            state.put("devices", devices.save(registries));
+            ListTag batches = new ListTag();
+            for (var group : devices.groups()) {
+                if (group.batch == null) continue;
+                var batch = BatchSaves.save(group.batch, tanks.get(GraphDefinition.IN), tanks.get(GraphDefinition.OUT));
+                batch.putInt("group", group.id());
+                batches.add(batch);
+            }
+            state.put("batches", batches);
+        }
+        return state;
+    }
+
+    void load(HolderLookup.Provider registries, Map<String, Tank> tanks, CompoundTag state) {
+        if (towers != null) {
+            towers.load(state.getCompound("towers"));
+            towerFeed.restore(state.getInt("tower_feed"));
+        } else {
+            devices.load(registries, state.getCompound("devices"));
+            for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
+                var entry = (CompoundTag) raw;
+                var group = devices.groups.get(entry.getInt("group"));
+                if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
+                group.batch = BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphDefinition.OUT), group.count());
+            }
+        }
+    }
+}

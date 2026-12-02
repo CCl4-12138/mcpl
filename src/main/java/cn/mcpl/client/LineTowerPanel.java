@@ -1,6 +1,8 @@
 package cn.mcpl.client;
 
+import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.LineFlow.Node;
+import net.minecraft.world.level.material.Fluid;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.TowerAssembly;
 import cn.mcpl.integration.MekDevices.Type;
@@ -42,6 +44,7 @@ final class LineTowerPanel {
     private final VariableCapacityFluidTank output;
     private final List<MekanismButton> rows = new ArrayList<>();
     private Node node;
+    private GraphDefinition.Node graphNode;
     private CompoundTag current = new CompoundTag();
     private CompoundTag lastView;
     private List<CompoundTag> entries = List.of();
@@ -61,6 +64,17 @@ final class LineTowerPanel {
 
     void select(Node selection) {
         node = selection;
+        graphNode = null;
+        resetSelection();
+    }
+
+    void select(GraphDefinition.Node selection) {
+        graphNode = selection;
+        node = null;
+        resetSelection();
+    }
+
+    private void resetSelection() {
         selectedId = 0;
         firstRow = 0;
         assemblyHeight = TowerAssembly.MIN_HEIGHT;
@@ -117,7 +131,7 @@ final class LineTowerPanel {
         var style = GaugeType.STANDARD.with(isInput ? DataType.INPUT : DataType.OUTPUT);
         return new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, 48, 18, 50) {
             @Override public List<Component> getTooltipText() {
-                return List.of(new FluidStack(TowerAssembly.fluid(node.towerStage(), isInput), 1).getHoverName(),
+                return List.of(new FluidStack(fluid(isInput), 1).getHoverName(),
                       Component.translatable("mcpl.gauge.amount", current.getLong(isInput ? "input" : "output"), capacity(isInput)));
             }
         };
@@ -128,9 +142,10 @@ final class LineTowerPanel {
         if (view == lastView) return;
         lastView = view;
         var matches = new ArrayList<CompoundTag>();
-        for (Tag tag : view.getList("towers", Tag.TAG_COMPOUND)) {
+        var source = graphNode == null ? view : view.getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
+        for (Tag tag : source.getList("towers", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) tag;
-            if (entry.getInt("stage") == node.towerStage()) matches.add(entry);
+            if (graphNode != null || entry.getInt("stage") == node.towerStage()) matches.add(entry);
         }
         entries = matches;
         var tower = new CompoundTag();
@@ -162,7 +177,7 @@ final class LineTowerPanel {
         }
         lastPower = power;
         powerField.active = powerButton.active = tower.getBoolean("heater");
-        recoveryButton.active = selectedId != 0;
+        recoveryButton.active = selectedId != 0 && graphNode == null;
         dismantleButton.active = forceDismantleButton.active = selectedId != 0;
         boolean blocked = tower.getBoolean("busy") || tower.getLong("input") != 0 || tower.getLong("output") != 0;
         dismantleButton.setTooltip(Tooltip.create(Component.translatable(blocked ? "mcpl.error.tower_full" : "mcpl.tip.discard_heat")));
@@ -176,7 +191,7 @@ final class LineTowerPanel {
         }
         int displayAmount = capacity <= Integer.MAX_VALUE ? (int) amount
               : Math.max(1, (int) Math.round(amount / (double) capacity * Integer.MAX_VALUE));
-        tank.setStack(new FluidStack(TowerAssembly.fluid(node.towerStage(), isInput), displayAmount));
+        tank.setStack(new FluidStack(fluid(isInput), displayAmount));
     }
 
     private long capacity(boolean isInput) { return current.getLong(isInput ? "input_capacity" : "output_capacity"); }
@@ -242,13 +257,23 @@ final class LineTowerPanel {
         powerField.setText(Long.toString(current.getLong("power")));
     }
 
+    private Fluid fluid(boolean input) {
+        return graphNode == null ? TowerAssembly.fluid(node.towerStage(), input)
+              : graphNode.port(input ? GraphDefinition.IN : GraphDefinition.OUT).material().fluid();
+    }
+
     private void send(int action, int target, int amount, int options) {
-        if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, amount, options));
+        if (menu.view().getLong("session") == 0) return;
+        if (graphNode == null) PacketDistributor.sendToServer(menu.request(action, target, amount, options));
+        else PacketDistributor.sendToServer(menu.request(action, LineMenu.GRAPH_TARGET + graphNode.id(),
+              action == LineMenu.ASSEMBLE ? amount : target, options));
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, Component.translatable("mcpl.graph.node." + node.key()), WIDTH / 2, 9, WIDTH - 18);
-        centered(graphics, font, Component.translatable(node.towerStage() == 0 ? "mcpl.tower.brine" : "mcpl.tower.lithium"), 83, 39, 156);
+        centered(graphics, font, graphNode == null ? Component.translatable("mcpl.graph.node." + node.key())
+              : Component.translatable("block.mekanism.thermal_evaporation_controller"), WIDTH / 2, 9, WIDTH - 18);
+        centered(graphics, font, new FluidStack(fluid(true), 1).getHoverName().copy().append(" → ")
+              .append(new FluidStack(fluid(false), 1).getHoverName()), 83, 39, 156);
         graphics.fill(171, 46, 172, 222, 0xff969696);
         if (selectedId == 0) {
             centered(graphics, font, Component.translatable("mcpl.tower.empty"), 87, 87, 98);
@@ -266,7 +291,8 @@ final class LineTowerPanel {
     private String result() {
         var view = menu.view();
         if (view.getBoolean("frozen")) return "mcpl.error.frozen";
-        return node.key().equals(view.getString("result_node")) ? view.getString("result") : "";
+        String resultKey = graphNode == null ? node.key() : Integer.toString(graphNode.id());
+        return resultKey.equals(view.getString("result_node")) ? view.getString("result") : "";
     }
 
     private static MekanismButton button(LineScreen screen, int x, int y, int width, Component title, Runnable action) {
@@ -293,7 +319,7 @@ final class LineTowerPanel {
             addChild(button(screen, relativeX + WIDTH - 29, relativeY + 42, 20, Component.literal("+"),
                   () -> count = Math.min(TowerAssembly.MAX_PER_STAGE, count + 1)));
             addChild(button(screen, relativeX + (WIDTH - 90) / 2, relativeY + 106, 90, Component.translatable("mcpl.control.assemble"),
-                  () -> send(LineMenu.ASSEMBLE, node.towerStage(), count, assemblyHeight)));
+                  () -> send(LineMenu.ASSEMBLE, graphNode == null ? node.towerStage() : 0, count, assemblyHeight)));
         }
 
         @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {

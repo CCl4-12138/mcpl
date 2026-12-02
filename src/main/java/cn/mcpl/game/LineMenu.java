@@ -276,25 +276,25 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield nodeBay(target).cancelAllocation(type) ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
             case ASSEMBLE -> {
-                if (line.runtime == null) yield "mcpl.error.selection";
-                if (target == 0 || target == 1) resultNode = target == 0 ? Node.BRINE.key() : Node.DISTILL.key();
-                yield line.towers.assemble(target, settings, count, ItemPlan.backpack(player.getInventory()));
+                TowerBay bay = towerBay(target);
+                if (bay == null) yield "mcpl.error.selection";
+                int stage = target >= GRAPH_TARGET ? 0 : target;
+                if (target >= GRAPH_TARGET) resultNode = Integer.toString(target - GRAPH_TARGET);
+                else if (target == 0 || target == 1) resultNode = target == 0 ? Node.BRINE.key() : Node.DISTILL.key();
+                yield bay.assemble(stage, settings, count, ItemPlan.backpack(player.getInventory()));
             }
-            case DISMANTLE, FORCE_DISMANTLE -> {
-                setTowerResult(target);
-                yield line.towers.dismantle(target, ItemPlan.backpack(player.getInventory()), packet.action() == FORCE_DISMANTLE);
-            }
-            case HEATER -> {
-                setTowerResult(target);
-                yield attachHeater(target, settings);
-            }
-            case DETACH -> {
-                setTowerResult(target);
-                yield getCarried().isEmpty() ? line.towers.detach(target, this::setCarried) : "mcpl.error.selection";
-            }
-            case POWER -> {
-                setTowerResult(target);
-                yield line.towers.power(target, settings);
+            case DISMANTLE, FORCE_DISMANTLE, HEATER, DETACH, POWER -> {
+                TowerBay bay = towerBay(target);
+                if (bay == null) yield "mcpl.error.selection";
+                int id = target >= GRAPH_TARGET ? count : target;
+                if (target >= GRAPH_TARGET) resultNode = Integer.toString(target - GRAPH_TARGET);
+                else setTowerResult(id);
+                yield switch (packet.action()) {
+                    case DISMANTLE, FORCE_DISMANTLE -> bay.dismantle(id, ItemPlan.backpack(player.getInventory()), packet.action() == FORCE_DISMANTLE);
+                    case HEATER -> attachHeater(bay, id, settings);
+                    case DETACH -> getCarried().isEmpty() ? bay.detach(id, this::setCarried) : "mcpl.error.selection";
+                    default -> bay.power(id, settings);
+                };
             }
             case DRAIN -> LineRecovery.drain(line, count, target, getCarried(), this::setCarried);
             case DUMP -> LineRecovery.dump(line, count, target, settings);
@@ -308,16 +308,22 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
+    private @Nullable TowerBay towerBay(int target) {
+        if (target < GRAPH_TARGET) return line.runtime == null ? null : line.towers;
+        var node = graphNode(target);
+        return node == null ? null : node.towers();
+    }
+
     private void setTowerResult(int id) {
         var tower = line.towers.towers.get(id);
         if (tower != null) resultNode = tower.stage == 0 ? Node.BRINE.key() : Node.DISTILL.key();
     }
 
-    private String attachHeater(int id, int source) {
+    private String attachHeater(TowerBay bay, int id, int source) {
         if (source != -1 && !isPlayerSlot(source)) return "mcpl.error.selection";
         Slot slot = source == -1 ? null : slots.get(source);
         ItemStack stack = slot == null ? getCarried() : slot.getItem();
-        String status = line.towers.attach(id, stack);
+        String status = bay.attach(id, stack);
         if (status.equals("mcpl.ok.heater")) {
             ItemStack remainder = stack.copyWithCount(stack.getCount() - 1);
             if (slot == null) setCarried(remainder);
@@ -345,7 +351,10 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private @Nullable Type nodeType(int node) {
-        if (node >= GRAPH_TARGET) return graphMachine(node) == null ? null : Type.ENRICHER;
+        if (node >= GRAPH_TARGET) {
+            var state = graphNode(node);
+            return state == null || state.devices() == null ? null : state.definition().machine().device();
+        }
         var nodes = Node.values();
         if (node < 0 || node >= nodes.length) return null;
         Type type = nodes[node].device();
@@ -353,16 +362,14 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private String nodeKey(int target, Type type) { return target >= GRAPH_TARGET ? Integer.toString(target - GRAPH_TARGET) : type.key(); }
-    private @Nullable EnrichmentRuntime graphMachine(int target) {
-        if (line.graph == null || target < GRAPH_TARGET) return null;
-        var node = line.graph.nodes.get(target - GRAPH_TARGET);
-        return node == null ? null : node.machine();
+    private @Nullable GraphRuntime.NodeState graphNode(int target) {
+        return line.graph == null || target < GRAPH_TARGET ? null : line.graph.nodes.get(target - GRAPH_TARGET);
     }
-    private DeviceBay nodeBay(int target) { return target >= GRAPH_TARGET ? graphMachine(target).devices : line.devices; }
+    private DeviceBay nodeBay(int target) { return target >= GRAPH_TARGET ? graphNode(target).devices() : line.devices; }
     private @Nullable FactoryInstallers installerBay(int target) {
         if (target < GRAPH_TARGET) return line.workshop == null ? null : line.workshop.installers;
-        var machine = graphMachine(target);
-        return machine == null ? null : machine.installers;
+        var node = graphNode(target);
+        return node == null || node.machine() == null ? null : node.machine().installers;
     }
 
     private String moveGraphItem(int id, boolean first) {
@@ -507,8 +514,27 @@ public final class LineMenu extends AbstractContainerMenu {
             data.putString("workshop_status", line.workshop.reason(line.getLevel()));
             putFactoryPreview(data, line.workshop.installers);
         }
+        data.put("towers", towerView(line.towers));
+        if (line.runtime != null && !line.frozen()) {
+            long now = line.getLevel().getGameTime();
+            data.putBoolean("processing", line.runtime.processedRecently(now));
+            data.putBoolean("output_active", line.runtime.outputRecently(now));
+            data.put("stages", line.runtime.telemetry.view());
+            data.put("flows", line.runtime.flow.view());
+            CompoundTag tanks = new CompoundTag();
+            for (String key : LineRecovery.STORES) tanks.putLong(key, LineRecovery.store(line, key).amount());
+            data.put("tanks", tanks);
+        }
+        if (line.graph != null && !line.frozen()) putGraph(data);
+        if (!data.equals(view)) {
+            view = data;
+            PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));
+        }
+    }
+
+    private static ListTag towerView(TowerBay bay) {
         ListTag towers = new ListTag();
-        for (var tower : line.towers.towers.values()) {
+        for (var tower : bay.towers.values()) {
             CompoundTag entry = new CompoundTag();
             entry.putInt("id", tower.id);
             entry.putInt("height", tower.height);
@@ -528,22 +554,7 @@ public final class LineMenu extends AbstractContainerMenu {
             entry.putLong("produced", tower.produced);
             towers.add(entry);
         }
-        data.put("towers", towers);
-        if (line.runtime != null && !line.frozen()) {
-            long now = line.getLevel().getGameTime();
-            data.putBoolean("processing", line.runtime.processedRecently(now));
-            data.putBoolean("output_active", line.runtime.outputRecently(now));
-            data.put("stages", line.runtime.telemetry.view());
-            data.put("flows", line.runtime.flow.view());
-            CompoundTag tanks = new CompoundTag();
-            for (String key : LineRecovery.STORES) tanks.putLong(key, LineRecovery.store(line, key).amount());
-            data.put("tanks", tanks);
-        }
-        if (line.graph != null && !line.frozen()) putGraph(data);
-        if (!data.equals(view)) {
-            view = data;
-            PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));
-        }
+        return towers;
     }
 
     private void putGraph(CompoundTag view) {
@@ -554,12 +565,16 @@ public final class LineMenu extends AbstractContainerMenu {
             var state = new CompoundTag();
             if (node.input() != null) state.putLong("input", node.input().amount());
             if (node.output() != null) state.putLong("output", node.output().amount());
+            if (node.devices() != null) {
+                putGroups(state, node.devices());
+                putUpgradePools(state, node.devices());
+            }
             if (node.machine() != null) {
-                putGroups(state, node.machine().devices);
-                putUpgradePools(state, node.machine().devices);
                 putFactoryPreview(state, node.machine().installers);
                 state.putString("reason", node.machine().reason(line.getLevel()));
             }
+            if (node.processor() != null) state.putString("reason", node.processor().reason());
+            if (node.towers() != null) state.put("towers", towerView(node.towers()));
             states.put(Integer.toString(id), state);
         });
         view.put("graph_nodes", states);
