@@ -1,55 +1,99 @@
 package cn.mcpl.game;
 
+import cn.mcpl.game.GraphMaterial.Medium;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import mekanism.api.RelativeSide;
-import mekanism.common.lib.transmitter.TransmissionType;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
 public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
-    public static final GraphDefinition EMPTY = new GraphDefinition("",
-          List.of(), List.of());
+    public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
     public static final int MAX_PORTS = 6;
     public static final int MAX_NODES = 24;
     public static final int MAX_LINKS = 48;
+    public static final String IN = "input";
+    public static final String OUT = "output";
 
     public enum Kind { INPUT, MACHINE, OUTPUT }
 
-    public record Node(int id, Kind kind, String input, String output, String recipe, String face, int x, int y) {
+    public record Port(String id, boolean input, GraphMaterial material, boolean discard) {
+        static final Codec<Port> CODEC = RecordCodecBuilder.create(builder -> builder.group(
+              Codec.STRING.fieldOf("id").forGetter(Port::id),
+              Codec.BOOL.fieldOf("input").forGetter(Port::input),
+              GraphMaterial.CODEC.fieldOf("type").forGetter(Port::material),
+              Codec.BOOL.optionalFieldOf("discard", false).forGetter(Port::discard)
+        ).apply(builder, Port::new));
+
+        public Port(String id, boolean input, GraphMaterial material) { this(id, input, material, false); }
+
+        public Port {
+            if (id.isEmpty() || id.length() > 24 || !id.matches("[a-z_]+")) throw new IllegalArgumentException("Invalid port ID");
+            material.validate();
+            if (discard && (input || material.medium() == Medium.CHEMICAL
+                  && !ChemicalDisposal.canDiscard(new mekanism.api.chemical.ChemicalStack(material.chemical(), 1)))) {
+                throw new IllegalArgumentException("Cannot discard material at port " + id);
+            }
+        }
+    }
+
+    public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y) {
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("id").forGetter(Node::id),
               Codec.STRING.xmap(Kind::valueOf, Kind::name).fieldOf("kind").forGetter(Node::kind),
-              Codec.STRING.optionalFieldOf("input", "").forGetter(Node::input),
-              Codec.STRING.optionalFieldOf("output", "").forGetter(Node::output),
+              Port.CODEC.listOf(0, 8).optionalFieldOf("ports", List.of()).forGetter(Node::ports),
+              Codec.STRING.optionalFieldOf("input", "").forGetter(node -> ""),
+              Codec.STRING.optionalFieldOf("output", "").forGetter(node -> ""),
               Codec.STRING.optionalFieldOf("recipe", "").forGetter(Node::recipe),
               Codec.STRING.optionalFieldOf("face", "").forGetter(Node::face),
               Codec.intRange(0, 4096).fieldOf("x").forGetter(Node::x),
               Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y)
-        ).apply(builder, Node::new));
+        ).apply(builder, (id, kind, ports, legacyIn, legacyOut, recipe, face, x, y) ->
+              new Node(id, kind, ports.isEmpty() ? legacyPorts(legacyIn, legacyOut) : ports, recipe, face, x, y)));
 
-        public ItemStack inputItem() { return item(input); }
-        public ItemStack outputItem() { return item(output); }
-        boolean external() { return kind != Kind.MACHINE; }
+        public Node {
+            ports = List.copyOf(ports);
+        }
+
+        public Node(int id, Kind kind, String input, String output, String recipe, String face, int x, int y) {
+            this(id, kind, legacyPorts(input, output), recipe, face, x, y);
+        }
+
+        private static List<Port> legacyPorts(String input, String output) {
+            var ports = new ArrayList<Port>(2);
+            if (!input.isEmpty()) ports.add(new Port(IN, true, new GraphMaterial(Medium.ITEM, ResourceLocation.parse(input))));
+            if (!output.isEmpty()) ports.add(new Port(OUT, false, new GraphMaterial(Medium.ITEM, ResourceLocation.parse(output))));
+            return ports;
+        }
+
+        public Port port(String key) { return ports.stream().filter(port -> port.id().equals(key)).findFirst().orElse(null); }
+        public boolean external() { return kind != Kind.MACHINE; }
+        public Port externalPort() { return ports.getFirst(); }
+        public ItemStack inputItem() { return item(IN); }
+        public ItemStack outputItem() { return item(OUT); }
+        private ItemStack item(String key) { Port port = port(key); return port == null ? ItemStack.EMPTY : port.material().item(); }
         RelativeSide side() {
             for (RelativeSide candidate : RelativeSide.values()) if (candidate.getSerializedName().equals(face)) return candidate;
             throw new IllegalArgumentException("Invalid port side");
         }
     }
 
-    public record Link(int from, int to) {
+    public record Link(int from, String fromPort, int to, String toPort) {
         static final Codec<Link> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("from").forGetter(Link::from),
-              Codec.intRange(1, 65_535).fieldOf("to").forGetter(Link::to)
+              Codec.STRING.optionalFieldOf("from_port", OUT).forGetter(Link::fromPort),
+              Codec.intRange(1, 65_535).fieldOf("to").forGetter(Link::to),
+              Codec.STRING.optionalFieldOf("to_port", IN).forGetter(Link::toPort)
         ).apply(builder, Link::new));
+
+        public Link(int from, int to) { this(from, OUT, to, IN); }
     }
 
     public static final Codec<GraphDefinition> CODEC = RecordCodecBuilder.create(builder -> builder.group(
@@ -67,28 +111,29 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
 
     private static void validate(List<Node> nodes, List<Link> links) {
         Map<Integer, Node> byId = new HashMap<>();
-        var faces = new HashSet<RelativeSide>();
+        var faces = new HashSet<String>();
+        int external = 0;
         for (Node node : nodes) {
             if (node.id() < 1 || node.id() > 65_535 || byId.putIfAbsent(node.id(), node) != null
                   || node.x() < 0 || node.x() > 4096 || node.y() < 0 || node.y() > 4096) throw new IllegalArgumentException("Invalid node");
-            if (node.external() && !faces.add(node.side())) throw new IllegalArgumentException("Duplicate item port face");
-            if (node.kind() == Kind.INPUT && (!node.input().isEmpty() || node.outputItem().isEmpty() || !node.recipe().isEmpty())
-                  || node.kind() == Kind.OUTPUT && (!node.output().isEmpty() || node.inputItem().isEmpty() || !node.recipe().isEmpty())
-                  || node.kind() == Kind.MACHINE && (node.inputItem().isEmpty() || node.outputItem().isEmpty()
-                  || ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty())) {
-                throw new IllegalArgumentException("Invalid node material or recipe");
+            validatePorts(node);
+            if (node.external()) {
+                external++;
+                var medium = node.externalPort().material().medium();
+                if (!faces.add(medium.name() + node.side().getSerializedName())) throw new IllegalArgumentException("Duplicate face for " + medium);
             }
         }
-        if (faces.size() > MAX_PORTS) throw new IllegalArgumentException("Too many external ports");
+        if (external > MAX_PORTS) throw new IllegalArgumentException("Too many external ports");
         var incoming = new HashMap<Integer, Integer>();
         byId.keySet().forEach(id -> incoming.put(id, 0));
         var seen = new HashSet<Link>();
         for (Link link : links) {
             Node from = byId.get(link.from()), to = byId.get(link.to());
-            if (from == null || to == null || from == to || !seen.add(link)
-                  || from.outputItem().isEmpty() || to.inputItem().isEmpty()
-                  || !ItemStack.isSameItemSameComponents(from.outputItem(), to.inputItem())) {
-                throw new IllegalArgumentException("Invalid graph link");
+            Port out = from == null ? null : from.port(link.fromPort());
+            Port in = to == null ? null : to.port(link.toPort());
+            if (from == to || !seen.add(link) || out == null || in == null || out.input() || !in.input()
+                  || !out.material().equals(in.material())) {
+                throw new IllegalArgumentException("Invalid link " + link.from() + "/" + link.fromPort() + " → " + link.to() + "/" + link.toPort());
             }
             incoming.merge(to.id(), 1, Integer::sum);
         }
@@ -103,28 +148,47 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
         if (visited != nodes.size()) throw new IllegalArgumentException("Production graph contains a cycle");
     }
 
+    private static void validatePorts(Node node) {
+        var ids = new HashSet<String>();
+        if (node.ports().size() > 8 || node.ports().stream().anyMatch(port -> !ids.add(port.id()))) {
+            throw new IllegalArgumentException("Duplicate or excessive ports at node " + node.id());
+        }
+        if (node.external()) {
+            boolean outputNode = node.kind() == Kind.OUTPUT;
+            if (node.ports().size() != 1 || node.externalPort().input() != outputNode || node.externalPort().discard()
+                  || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty()) {
+                throw new IllegalArgumentException("Invalid external node " + node.id());
+            }
+        } else if (node.ports().stream().noneMatch(Port::input) || node.ports().stream().allMatch(Port::input)
+              || ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty()) {
+            throw new IllegalArgumentException("Invalid machine node " + node.id());
+        }
+    }
+
     void validateRecipes(Level level) {
         for (Node node : nodes) {
             if (node.kind() == Kind.MACHINE) {
                 ItemStack output = EnrichmentRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()), node.inputItem());
-                if (output.isEmpty() || !ItemStack.isSameItemSameComponents(output, node.outputItem())) {
+                if (node.ports().size() != 2 || output.isEmpty()
+                      || !ItemStack.isSameItemSameComponents(output, node.outputItem())) {
                     throw new IllegalArgumentException("Unavailable recipe for node " + node.id());
                 }
             }
         }
     }
 
-    public List<LinePort> itemPorts() {
+    public List<LinePort> materialPorts() {
         return nodes.stream().filter(Node::external).map(node -> {
+            var material = node.externalPort().material();
             boolean input = node.kind() == Kind.INPUT;
-            return new LinePort(Integer.toString(node.id()), TransmissionType.ITEM, node.side(), input,
-                  EnrichmentRuntime.BUFFER_CAPACITY, null, null, input ? node::outputItem : node::inputItem, null);
+            return new LinePort(Integer.toString(node.id()), material.medium().transmission, node.side(), input,
+                  bufferCapacity(material), material.medium() == Medium.FLUID ? material::fluid : null,
+                  material.medium() == Medium.CHEMICAL ? material::chemical : null,
+                  material.medium() == Medium.ITEM ? material::item : null, null);
         }).toList();
     }
 
-    private static ItemStack item(String id) {
-        var key = ResourceLocation.tryParse(id);
-        var item = key == null ? Items.AIR : BuiltInRegistries.ITEM.get(key);
-        return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+    static long bufferCapacity(GraphMaterial material) {
+        return material.medium() == Medium.ITEM ? EnrichmentRuntime.BUFFER_CAPACITY : 1_000_000;
     }
 }

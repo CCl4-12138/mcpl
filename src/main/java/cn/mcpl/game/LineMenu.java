@@ -124,7 +124,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public java.util.List<LinePort> ports() {
         if (fusionLayout != null) return fusionLayout.ports();
         if (graphDefinition.nodes().isEmpty()) return definition.ports();
-        var ports = new java.util.ArrayList<>(graphDefinition.itemPorts());
+        var ports = new java.util.ArrayList<>(graphDefinition.materialPorts());
         ports.add(LinePort.ENERGY);
         return ports;
     }

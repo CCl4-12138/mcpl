@@ -117,7 +117,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
             int slot = 0;
             for (var node : menu.graphDefinition().nodes()) {
-                if (node.kind() != GraphDefinition.Kind.MACHINE) {
+                if (node.external() && !node.externalPort().material().item().isEmpty()) {
                     addGraphSlot(this::addRenderableWidget, node, node.kind() == GraphDefinition.Kind.OUTPUT, 9 + slot++ * 26, 42);
                 }
             }

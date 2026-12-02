@@ -181,7 +181,7 @@ final class GraphEditorWindow extends GuiWindow {
         var node = find(selected);
         if (node == null || node.kind() == Kind.MACHINE) return;
         String next = nextFace(node.face(), node.id());
-        if (!next.isEmpty()) setNode(new Node(node.id(), node.kind(), node.input(), node.output(), node.recipe(), next, node.x(), node.y()));
+        if (!next.isEmpty()) setNode(new Node(node.id(), node.kind(), node.ports(), node.recipe(), next, node.x(), node.y()));
     }
 
     private String nextFace(String current, int node) {
@@ -256,7 +256,7 @@ final class GraphEditorWindow extends GuiWindow {
         text(graphics, recipe == null ? Component.translatable("mcpl.graph.no_recipe") : Component.literal(recipe.label()), 154, 70, 110);
         Node node = find(selected);
         if (node != null) {
-            String what = node.kind() == Kind.MACHINE ? node.recipe() : node.face() + " · " + (node.input().isEmpty() ? node.output() : node.input());
+            String what = node.kind() == Kind.MACHINE ? node.recipe() : node.face() + " · " + node.externalPort().material().name().getString();
             text(graphics, Component.literal(node.id() + " " + what), 132, 129, 154);
             String outgoing = links.stream().filter(link -> link.from() == source).map(link -> Integer.toString(link.to()))
                   .collect(java.util.stream.Collectors.joining(", "));

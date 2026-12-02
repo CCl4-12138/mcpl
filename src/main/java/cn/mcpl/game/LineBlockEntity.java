@@ -86,7 +86,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public LineDefinition definition() { return definition; }
     long graphRevision() { return graphRevision; }
 
-    Tank tank(LinePort port) { return portTanks.get(port.key()); }
+    Tank tank(LinePort port) {
+        return graph == null || port.medium() == TransmissionType.ENERGY ? portTanks.get(port.key()) : graph.tank(port);
+    }
 
     List<LinePort> ports() { return graph != null ? graph.ports : fusionLayout != null ? fusionPorts : definition.ports(); }
     FusionLayout fusionLayout() { return fusionLayout; }
@@ -244,38 +246,47 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     public IFluidHandler waterPort(Direction side) {
         var port = externalPort(TransmissionType.FLUID, side);
-        if (port == null || !port.input()) return null;
-        Tank water = tank(port);
+        if (port == null) return null;
+        Tank storage = tank(port);
         return new IFluidHandler() {
             @Override public int getTanks() { return 1; }
             @Override public FluidStack getFluidInTank(int tank) {
-                return tank == 0 && water.amount() > 0 ? new FluidStack(port.fluid(), (int) water.amount()) : FluidStack.EMPTY;
+                return tank == 0 && bound(port, side) && storage.amount() > 0 ? new FluidStack(port.fluid(), (int) storage.amount()) : FluidStack.EMPTY;
             }
-            @Override public int getTankCapacity(int tank) { return tank == 0 ? (int) water.capacity() : 0; }
-            @Override public boolean isFluidValid(int tank, FluidStack stack) { return tank == 0 && stack.getFluid() == port.fluid() && stack.getComponentsPatch().isEmpty(); }
+            @Override public int getTankCapacity(int tank) { return tank == 0 ? (int) storage.capacity() : 0; }
+            @Override public boolean isFluidValid(int tank, FluidStack stack) { return tank == 0 && port.input() && stack.getFluid() == port.fluid() && stack.getComponentsPatch().isEmpty(); }
             @Override public int fill(FluidStack stack, FluidAction action) {
                 if (!bound(port, side) || !isFluidValid(0, stack)) return 0;
-                int inserted = (int) water.insert(stack.getAmount(), action.simulate());
+                int inserted = (int) storage.insert(stack.getAmount(), action.simulate());
                 if (inserted != 0 && action.execute()) setChanged();
                 return inserted;
             }
-            @Override public FluidStack drain(FluidStack stack, FluidAction action) { return FluidStack.EMPTY; }
-            @Override public FluidStack drain(int amount, FluidAction action) { return FluidStack.EMPTY; }
+            @Override public FluidStack drain(FluidStack stack, FluidAction action) {
+                return stack.getFluid() == port.fluid() && stack.getComponentsPatch().isEmpty()
+                      ? drain(stack.getAmount(), action) : FluidStack.EMPTY;
+            }
+            @Override public FluidStack drain(int amount, FluidAction action) {
+                if (port.input() || !bound(port, side)) return FluidStack.EMPTY;
+                int taken = (int) storage.extract(amount, action.simulate());
+                if (taken == 0) return FluidStack.EMPTY;
+                if (action.execute()) setChanged();
+                return new FluidStack(port.fluid(), taken);
+            }
         };
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
         var port = externalPort(TransmissionType.CHEMICAL, side);
-        return port == null || port.input() ? null : new OutputPort(side, port);
+        return port == null ? null : new ChemicalPort(side, port);
     }
 
-    private final class OutputPort implements IChemicalHandler {
+    private final class ChemicalPort implements IChemicalHandler {
         private final Direction side;
         private final LinePort port;
         private final Tank output;
         private final Holder<Chemical> chemical;
 
-        private OutputPort(Direction side, LinePort port) {
+        private ChemicalPort(Direction side, LinePort port) {
             this.side = side;
             this.port = port;
             this.output = tank(port);
@@ -284,14 +295,19 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
         @Override public int getChemicalTanks() { return 1; }
         @Override public ChemicalStack getChemicalInTank(int tank) {
-            return tank == 0 && output.amount() > 0 ? new ChemicalStack(chemical, output.amount()) : ChemicalStack.EMPTY;
+            return tank == 0 && bound(port, side) && output.amount() > 0 ? new ChemicalStack(chemical, output.amount()) : ChemicalStack.EMPTY;
         }
-        @Override public void setChemicalInTank(int tank, ChemicalStack stack) { throw new UnsupportedOperationException("Extraction only"); }
+        @Override public void setChemicalInTank(int tank, ChemicalStack stack) { throw new UnsupportedOperationException("Use insert or extract"); }
         @Override public long getChemicalTankCapacity(int tank) { return tank == 0 ? output.capacity() : 0; }
-        @Override public boolean isValid(int tank, ChemicalStack stack) { return false; }
-        @Override public ChemicalStack insertChemical(int tank, ChemicalStack stack, Action action) { return stack; }
+        @Override public boolean isValid(int tank, ChemicalStack stack) { return tank == 0 && port.input() && stack.is(chemical); }
+        @Override public ChemicalStack insertChemical(int tank, ChemicalStack stack, Action action) {
+            if (!bound(port, side) || !isValid(tank, stack)) return stack;
+            long inserted = output.insert(stack.getAmount(), action.simulate());
+            if (inserted > 0 && action.execute()) setChanged();
+            return stack.copyWithAmount(stack.getAmount() - inserted);
+        }
         @Override public ChemicalStack extractChemical(int tank, long amount, Action action) {
-            if (tank != 0 || !bound(port, side)) return ChemicalStack.EMPTY;
+            if (tank != 0 || port.input() || !bound(port, side)) return ChemicalStack.EMPTY;
             long taken = output.extract(amount, action.simulate());
             if (taken == 0) return ChemicalStack.EMPTY;
             if (action.execute()) setChanged();
@@ -404,6 +420,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         CompoundTag state = saved.getCompound("mcpl_state");
         portTanks.forEach((key, tank) -> ChemicalDisposal.spillStore(state, key, tank, release));
         if (runtime != null) runtime.spillChemicals(state.getCompound("runtime"), release);
+        if (graph != null) graph.spillChemicals(state.getCompound("graph"), release);
         var items = new ItemStackHandler(DeviceBay.SLOTS);
         for (int slot = 0; slot < items.getSlots(); slot++) {
             items.setStackInSlot(slot, ChemicalDisposal.spillContainer(devices.items.getStackInSlot(slot), release));

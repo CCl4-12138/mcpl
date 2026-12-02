@@ -363,6 +363,43 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "internal_test")
+    public static void graphRoutesTypedPortsAndLoadsLegacyBlueprint(GameTestHelper helper) {
+        var position = new BlockPos(1, 1, 1);
+        helper.setBlock(position, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(position);
+        var legacy = LineBlueprint.builtin("enrichment").items().orElseThrow();
+        helper.assertTrue(legacy.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
+              && link.toPort().equals(GraphDefinition.IN)), "Legacy links did not resolve to named ports");
+        var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
+        var oxygen = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:oxygen"));
+        var definition = new GraphDefinition("Typed ports", java.util.List.of(
+              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, java.util.List.of(new GraphDefinition.Port("output", false, water)), "", "left", 8, 40),
+              new GraphDefinition.Node(2, GraphDefinition.Kind.OUTPUT, java.util.List.of(new GraphDefinition.Port("input", true, water)), "", "right", 162, 40),
+              new GraphDefinition.Node(3, GraphDefinition.Kind.INPUT, java.util.List.of(new GraphDefinition.Port("output", false, oxygen)), "", "left", 8, 86),
+              new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, java.util.List.of(new GraphDefinition.Port("input", true, oxygen)), "", "right", 162, 86)),
+              java.util.List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(3, 4)));
+        line.replaceGraph(definition);
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        var right = RelativeSide.RIGHT.getDirection(line.facing());
+        var fluidIn = line.waterPort(left);
+        var chemicalIn = line.chemicalPort(left);
+        var fluidAction = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1_250), fluidAction) == 1_250
+              && chemicalIn.insertChemical(0, new mekanism.api.chemical.ChemicalStack(MekanismChemicals.OXYGEN, 40), Action.EXECUTE).isEmpty(),
+              "Two media could not enter the same face");
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.waterPort(right).drain(2_000, fluidAction).getAmount() == 1_250
+              && line.chemicalPort(right).extractChemical(0, 80, Action.EXECUTE).getAmount() == 40,
+              "Typed graph did not expose each output to its matching capability");
+        try {
+            new GraphDefinition("Invalid", definition.nodes(), java.util.List.of(new GraphDefinition.Link(1, 4)));
+            helper.fail("Cross-medium link was accepted");
+        } catch (IllegalArgumentException expected) {
+            helper.succeed();
+        }
+    }
+
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
         helper.setBlock(pos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);
