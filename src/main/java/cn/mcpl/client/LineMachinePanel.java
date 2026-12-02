@@ -148,7 +148,7 @@ final class LineMachinePanel {
                 var tank = VariableCapacityFluidTank.input(() -> (int) state().getLong(capacity), stack -> true, null);
                 tankUpdates.add(current -> tank.setStack(new FluidStack(port.material().fluid(), (int) current.getLong(key))));
                 var gauge = new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
-                    @Override public List<Component> getTooltipText() { return tankAmount(key, capacity); }
+                    @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                     @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
                 };
                 addWidget.accept(gauge.setLabel(port.material().name()));
@@ -156,7 +156,7 @@ final class LineMachinePanel {
                 var tank = VariableCapacityChemicalTank.createAllValid(() -> state().getLong(capacity), null);
                 tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(), current.getLong(key))));
                 var gauge = new GuiChemicalGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
-                    @Override public List<Component> getTooltipText() { return tankAmount(key, capacity); }
+                    @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                     @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
                 };
                 addWidget.accept(gauge.setLabel(port.material().name()));
@@ -165,9 +165,10 @@ final class LineMachinePanel {
         syncTanks();
     }
 
-    private List<Component> tankAmount(String key, String capacity) {
+    private List<Component> tankTooltip(GraphDefinition.Node target, GraphDefinition.Port port) {
         var view = state();
-        return List.of(Component.translatable("mcpl.gauge.amount", view.getLong(key), view.getLong(capacity)));
+        return List.of(Component.translatable("mcpl.gauge.amount", view.getLong(port.id()), view.getLong(port.id() + "_capacity")),
+              GraphPanel.bufferFlow(menu, target, port));
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {

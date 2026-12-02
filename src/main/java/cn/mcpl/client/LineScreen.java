@@ -149,7 +149,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
-            addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> {
+            String tankLabel = selectedGraphTower == null ? "mcpl.buffer.title" : "mcpl.tower.node_buffers";
+            addNativeControl(tankLabel, tankLabel, 103, 21, 61, () -> {
                 if (selectedGraphTower != null) openGraphTanks(selectedGraphTower, 0);
                 else openTanks(0, selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid"));
             });
@@ -171,7 +172,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096);
             return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))
-                  : List.of(item.getHoverName(), amount);
+                  : List.of(item.getHoverName(), amount, GraphPanel.bufferFlow(menu, node, node.port(input ? GraphDefinition.IN : GraphDefinition.OUT)));
         })
           .setRenderHover(true).click((element, mx, my) -> {
               send(LineMenu.GRAPH_ITEM, node.id(), 0, input ? 0 : 1);

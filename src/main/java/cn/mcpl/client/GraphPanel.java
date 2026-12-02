@@ -133,8 +133,7 @@ final class GraphPanel {
             int color = rate > 0 ? FLOWING : IDLE;
             var segments = segments(graph.nodes(), link);
             paint(graphics, segments, color);
-            String unit = from.port(link.fromPort()).material().medium() == Medium.ITEM ? "/t" : " mB/t";
-            flows.add(new Flow((rate == 0 ? "0" : String.format(Locale.ROOT, "%.2f", rate / 100.0)) + unit, color, segments));
+            flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
@@ -158,6 +157,28 @@ final class GraphPanel {
                   Math.clamp(mouseY - 15, TOP, BOTTOM - 12), width, 12));
         }
         if (graph.nodes().isEmpty()) graphics.drawString(font, Component.translatable("mcpl.line.empty"), 126, 120, 0xff333333, false);
+    }
+
+    private static String rateText(long rate, Medium medium) {
+        String unit = medium == Medium.ITEM ? "/t" : " mB/t";
+        return (rate == 0 ? "0" : String.format(Locale.ROOT, "%.2f", rate / 100.0)) + unit;
+    }
+
+    static Component bufferFlow(LineMenu menu, Node node, Port port) {
+        long[] rates = menu.view().getLongArray("graph_flows");
+        var links = menu.graphDefinition().links();
+        long total = 0;
+        boolean connected = false;
+        for (int i = 0; i < links.size(); i++) {
+            var link = links.get(i);
+            if (port.input() ? link.to() == node.id() && link.toPort().equals(port.id())
+                  : link.from() == node.id() && link.fromPort().equals(port.id())) {
+                connected = true;
+                if (i < rates.length) total += rates[i];
+            }
+        }
+        if (!connected) return Component.translatable("mcpl.graph.buffer_unlinked");
+        return Component.translatable(port.input() ? "mcpl.graph.buffer_in" : "mcpl.graph.buffer_out", rateText(total, port.material().medium()));
     }
 
     private static ScreenRectangle findLabelPosition(Flow flow, int width, List<ScreenRectangle> occupied) {

@@ -46,6 +46,7 @@ final class LineTowerPanel {
     private Node node;
     private GraphDefinition.Node graphNode;
     private CompoundTag current = new CompoundTag();
+    private CompoundTag nodeBuffers = new CompoundTag();
     private CompoundTag lastView;
     private List<CompoundTag> entries = List.of();
     private int selectedId;
@@ -110,7 +111,8 @@ final class LineTowerPanel {
         next = button(screen, 209, 145, 27, Component.literal(">"), () -> scroll(1));
         addWidget.accept(previous);
         addWidget.accept(next);
-        recoveryButton = button(screen, 175, 180, 61, Component.translatable("mcpl.buffer.title"), () -> openRecovery.accept(selectedId));
+        recoveryButton = button(screen, 175, 180, 61, Component.translatable(graphNode == null ? "mcpl.buffer.title"
+              : "mcpl.tower.single_tanks"), () -> openRecovery.accept(selectedId));
         addWidget.accept(recoveryButton);
         dismantleButton = button(screen, 175, 197, 61, Component.translatable("mcpl.control.dismantle"), () -> send(LineMenu.DISMANTLE, selectedId, 0, 0));
         addWidget.accept(dismantleButton);
@@ -129,17 +131,18 @@ final class LineTowerPanel {
     private GuiFluidGauge gauge(LineScreen screen, boolean isInput, int x) {
         var tank = isInput ? input : output;
         var style = GaugeType.STANDARD.with(isInput ? DataType.INPUT : DataType.OUTPUT);
+        String key = isInput ? GraphDefinition.IN : GraphDefinition.OUT;
         return new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, 48, 18, 50) {
             @Override public List<Component> getTooltipText() {
-                return List.of(new FluidStack(fluid(isInput), 1).getHoverName(),
-                      Component.translatable("mcpl.gauge.amount", current.getLong(isInput ? "input" : "output"), capacity(isInput)));
+                var name = new FluidStack(fluid(isInput), 1).getHoverName();
+                var amount = Component.translatable("mcpl.gauge.amount", tankView().getLong(key), capacity(isInput));
+                if (graphNode == null) return List.of(name, amount);
+                return List.of(Component.translatable(isInput ? "mcpl.graph.buffer_input" : "mcpl.graph.buffer_output", name), amount,
+                      GraphPanel.bufferFlow(menu, graphNode, graphNode.port(key)));
             }
             @Override public void onClick(double x, double y, int button) {
-                if (graphNode != null && selectedId != 0) {
-                    screen.openGraphTanks(graphNode, selectedId, isInput ? GraphDefinition.IN : GraphDefinition.OUT);
-                } else {
-                    super.onClick(x, y, button);
-                }
+                if (graphNode != null) screen.openGraphTanks(graphNode, 0, key);
+                else super.onClick(x, y, button);
             }
         };
     }
@@ -150,6 +153,7 @@ final class LineTowerPanel {
         lastView = view;
         var matches = new ArrayList<CompoundTag>();
         var source = graphNode == null ? view : view.getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
+        nodeBuffers = source;
         for (Tag tag : source.getList("towers", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) tag;
             if (graphNode != null || entry.getInt("stage") == node.towerStage()) matches.add(entry);
@@ -191,7 +195,7 @@ final class LineTowerPanel {
     }
 
     private void updateTank(VariableCapacityFluidTank tank, boolean isInput) {
-        long amount = current.getLong(isInput ? "input" : "output"), capacity = capacity(isInput);
+        long amount = tankView().getLong(isInput ? GraphDefinition.IN : GraphDefinition.OUT), capacity = capacity(isInput);
         if (amount <= 0 || capacity <= 0) {
             tank.setStack(FluidStack.EMPTY);
             return;
@@ -201,7 +205,8 @@ final class LineTowerPanel {
         tank.setStack(new FluidStack(fluid(isInput), displayAmount));
     }
 
-    private long capacity(boolean isInput) { return current.getLong(isInput ? "input_capacity" : "output_capacity"); }
+    private CompoundTag tankView() { return graphNode == null ? current : nodeBuffers; }
+    private long capacity(boolean isInput) { return tankView().getLong(isInput ? "input_capacity" : "output_capacity"); }
     private int visualCapacity(boolean isInput) { return (int) Math.min(Integer.MAX_VALUE, capacity(isInput)); }
 
     private void selectRow(int row) {

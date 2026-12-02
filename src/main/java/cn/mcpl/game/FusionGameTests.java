@@ -341,13 +341,16 @@ public final class FusionGameTests {
         var first = line.graph.nodes.get(2).machine();
         var second = line.graph.nodes.get(5).machine();
         var type = Type.ENRICHER;
+        var level = helper.getLevel();
+        line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
+        line.graph.tick(line, level);
+        helper.assertTrue(line.graph.nodes.get(1).output().amount() == 3 && first.input.amount() == 0 && line.graph.moved(0) == 0,
+              "An empty enrichment node must leave material in the upstream buffer");
         helper.assertTrue(first.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
               && second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
               "Two enrichment nodes did not accept independent machines");
         line.battery.add(line.deviceCapacity(), false);
-        line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
         line.itemPort(RelativeSide.TOP.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 9), false);
-        var level = helper.getLevel();
         line.graph.tick(line, level);
         helper.assertTrue(first.output.reserved() == 4 && second.output.reserved() == 12,
               "Each recipe must reserve outputs from its own input and device lanes");
@@ -523,6 +526,52 @@ public final class FusionGameTests {
         pipe.getTransmitter().setConnectionTypeRaw(right.getOpposite(), ConnectionType.PULL);
         helper.succeedWhen(() -> helper.assertTrue(chest.countItem(Items.RAW_IRON) == 4 && chest.countItem(Items.OAK_LOG) == 3,
               "One Mekanism transporter must extract both materials from the shared output"));
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphTowerOutputStaysInNodeBufferUntilDownstreamCanReceive(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
+        var lithium = material(GraphMaterial.Medium.FLUID, "mekanism:lithium");
+        var nodes = List.of(external(1, true, water, "left", 10, 40),
+              graphMachine(2, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40),
+              graphMachine(3, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/lithium", brine, lithium, 160, 40));
+        line.replaceGraph(new GraphDefinition("Tower buffers", nodes, List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3))));
+        var graph = line.graph;
+        var upper = graph.nodes.get(2);
+        var lower = graph.nodes.get(3);
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
+        inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 2));
+        inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 2));
+        inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
+        helper.assertTrue(upper.towers().assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble upstream tower");
+        var hot = upper.towers().towers.firstEntry().getValue();
+        hot.heat = hot.heatCapacity * 3_000;
+        graph.nodes.get(1).output().insert(100_000, false);
+        var level = helper.getLevel();
+        graph.tick(line, level);
+        graph.tick(line, level);
+        long held = upper.output().amount();
+        helper.assertTrue(held > 0 && hot.output.amount() == 0 && lower.input().amount() == 0 && graph.moved(1) == 0,
+              "Brine must accumulate in the producing node while the next tower is missing");
+
+        helper.assertTrue(lower.towers().assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble downstream tower");
+        var cold = lower.towers().towers.firstEntry().getValue();
+        cold.heat = cold.heatCapacity * 295;
+        graph.tick(line, level);
+        helper.assertTrue(graph.moved(1) == held && lower.input().amount() + cold.input.amount() == held,
+              "Assembling the destination must allow the stored brine to transfer without losing it");
+        cold.input.insert(cold.input.capacity(), false);
+        lower.input().insert(lower.input().capacity(), false);
+        held = upper.output().amount();
+        graph.tick(line, level);
+        helper.assertTrue(graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == 0,
+              "A full downstream buffer must stop transfer while upstream production fills its own buffer");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")

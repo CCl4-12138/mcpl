@@ -24,6 +24,10 @@ final class GraphRuntime {
         Tank output() { return tanks.get(GraphDefinition.OUT); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
         TowerBay towers() { return processor == null ? null : processor.towers; }
+        boolean acceptsInput() {
+            if (machine != null) return !machine.devices.groups().isEmpty();
+            return processor == null || processor.acceptsInput();
+        }
     }
 
     final GraphDefinition definition;
@@ -144,7 +148,7 @@ final class GraphRuntime {
             int index = route.get((transportCursor % route.size() + i) % route.size());
             var link = definition.links().get(index);
             var node = nodes.get(link.to());
-            if (node.tanks().get(link.toPort()).space() > 0 && (node.processor() == null || node.processor().acceptsInput())) {
+            if (node.acceptsInput() && node.tanks().get(link.toPort()).space() > 0) {
                 available.add(index);
             }
         }
