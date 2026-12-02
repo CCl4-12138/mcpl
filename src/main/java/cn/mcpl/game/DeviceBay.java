@@ -31,6 +31,7 @@ final class DeviceBay {
     final ItemStackHandler items;
     final UpgradePool upgrades = new UpgradePool();
     private final EnumMap<Type, ItemStackHandler> nodeReturns = new EnumMap<>(Type.class);
+    private final EnumMap<Type, Allocation> allocations = new EnumMap<>(Type.class);
     final TreeMap<Integer, Group> groups = new TreeMap<>();
     private final LineBlockEntity host;
     private int nextId = 1;
@@ -38,6 +39,7 @@ final class DeviceBay {
     private String maintenanceStatus = "";
 
     private record Pending(int group, int count, Spec target, boolean local) {}
+    record Allocation(int group, int count, Upgrade upgrade, int level) {}
 
     static final class Group {
         final DeviceGroup device;
@@ -84,6 +86,120 @@ final class DeviceBay {
         return group.spec().type().equals(type.key())
               ? Math.max(0, UpgradePool.delta(group.spec(), pending.target(), upgrade, pending.count())) : 0;
     }
+    int held(Type type, Upgrade upgrade) {
+        return allocated(type, upgrade) + prepaid(type, upgrade) + upgrades.available(type, upgrade);
+    }
+
+    Allocation allocation(Type type) { return allocations.get(type); }
+
+    private int required(Allocation target) {
+        Group group = groups.get(target.group());
+        if (group == null) return 0;
+        return Math.max(0, (target.level() - UpgradePool.count(group.spec(), target.upgrade())) * target.count());
+    }
+
+    int missing(Type type) {
+        Allocation target = allocations.get(type);
+        return target == null ? 0 : Math.max(0, required(target) - upgrades.available(type, target.upgrade()));
+    }
+
+    int reserved(Type type, Upgrade upgrade) {
+        Allocation target = allocations.get(type);
+        if (target == null || target.upgrade() != upgrade || missing(type) > 0) return 0;
+        return required(target);
+    }
+
+    int withdrawable(Type type, Upgrade upgrade) {
+        return upgrades.available(type, upgrade) - reserved(type, upgrade);
+    }
+
+    int deposit(Type type, Upgrade upgrade, ItemStack source) {
+        if (!type.supports(upgrade) || !ItemStack.isSameItemSameComponents(new ItemStack(MekDevices.upgradeItems().get(upgrade)), source)) return 0;
+        int inserted = Math.min(source.getCount(), Math.max(0, UpgradePool.MAX_HELD - held(type, upgrade)));
+        if (inserted != 0) {
+            upgrades.change(type, upgrade, inserted);
+            host.setChanged();
+        }
+        return inserted;
+    }
+
+    void withdraw(Type type, Upgrade upgrade, int count) {
+        if (count <= 0 || count > withdrawable(type, upgrade)) throw new IllegalArgumentException("Invalid upgrade withdrawal");
+        upgrades.change(type, upgrade, -count);
+        host.setChanged();
+    }
+
+    String planAllocation(int id, int count, Upgrade upgrade, int level) {
+        if (hasMaintenance()) return "mcpl.error.maintenance";
+        Group group = groups.get(id);
+        if (group == null) return "mcpl.error.selection";
+        Type type = MekDevices.type(group.spec().type());
+        Allocation target = new Allocation(id, count, upgrade, level);
+        if (!validAllocation(type, target)) return "mcpl.error.selection";
+        allocations.put(type, target);
+        host.setChanged();
+        return tryAllocation(type, target);
+    }
+
+    boolean cancelAllocation(Type type) {
+        if (allocations.remove(type) == null) return false;
+        host.setChanged();
+        return true;
+    }
+
+    private boolean validAllocation(Type type, Allocation target) {
+        Group group = groups.get(target.group());
+        return group != null && type.key().equals(group.spec().type()) && type.supports(target.upgrade())
+              && target.count() > 0 && target.count() <= group.count()
+              && target.level() >= 0 && target.level() <= MekDevices.upgradeLimit(target.upgrade());
+    }
+
+    String allocationStatus(Type type) {
+        Allocation target = allocations.get(type);
+        if (target == null) return "";
+        if (!validAllocation(type, target)) return "mcpl.error.selection";
+        if (missing(type) > 0) return "mcpl.error.pool_shortage";
+        Group group = groups.get(target.group());
+        if (group.idle() < target.count()) return "mcpl.ok.queued";
+        return allocationCapacityStatus(type, group, target);
+    }
+
+    private String allocationCapacityStatus(Type type, Group group, Allocation target) {
+        Spec spec = MekDevices.withUpgrade(group.spec(), target.upgrade(), target.level());
+        if (find(spec) == null && groups.size() >= MAX_GROUPS && target.count() != group.count()) return "mcpl.error.limit";
+        try {
+            long nextCapacity = allocationCapacity(type, group, spec, target.count());
+            return host.energyFits(nextCapacity, 0) ? "" : "mcpl.error.energy";
+        } catch (ArithmeticException e) {
+            return "mcpl.error.limit";
+        }
+    }
+
+    private long allocationCapacity(Type type, Group source, Spec target, int count) {
+        return Math.addExact(capacity(), Math.multiplyExact(type.capacity(target) - type.capacity(source.spec()), count));
+    }
+
+    private String tryAllocation(Type type, Allocation target) {
+        if (!validAllocation(type, target)) {
+            cancelAllocation(type);
+            return "mcpl.error.selection";
+        }
+        String status = allocationStatus(type);
+        if (!status.isEmpty()) return status;
+        Group group = groups.get(target.group());
+        Spec spec = MekDevices.withUpgrade(group.spec(), target.upgrade(), target.level());
+        if (!spec.equals(group.spec())) {
+            long capacity = allocationCapacity(type, group, spec, target.count());
+            Group destination = find(spec);
+            int delta = UpgradePool.delta(group.spec(), spec, target.upgrade(), target.count());
+            upgrades.change(type, target.upgrade(), -delta);
+            host.battery.setCapacity(capacity);
+            decrease(group, target.count());
+            add(spec, target.count(), destination);
+        }
+        cancelAllocation(type);
+        return "mcpl.ok.maintained";
+    }
     boolean hasMaintenance() { return pending != null; }
     boolean waitingForMaintenance(Group group) { return pending != null && pending.group() == group.id() && group.batch == null; }
     String maintenanceStatus() { return maintenanceStatus; }
@@ -106,6 +222,35 @@ final class DeviceBay {
         if (hasMaintenance()) return "mcpl.error.maintenance";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         return install(source, count, 0, expected, null);
+    }
+
+    String installShared(ItemStack source, int count, Type expected) {
+        if (hasMaintenance()) return "mcpl.error.maintenance";
+        if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
+        try {
+            var admission = MekDevices.read(source);
+            if (admission.type() != expected) return "mcpl.error.node_machine";
+            Spec target = expected.spec(0, 0, false, false);
+            Group destination = find(target);
+            if (!canAdd(count, destination)) return "mcpl.error.limit";
+            var imported = MekDevices.counts(admission.spec());
+            for (var entry : imported.entrySet()) {
+                if (entry.getValue() * count > UpgradePool.MAX_HELD - held(expected, entry.getKey())) return "mcpl.error.pool_full";
+            }
+            long capacity = Math.addExact(capacity(), Math.multiplyExact(expected.capacity(target), count));
+            long moved = Math.multiplyExact(admission.energy(), count);
+            if (!host.energyFits(capacity, moved)) return "mcpl.error.energy";
+            imported.forEach((kind, level) -> upgrades.change(expected, kind, level * count));
+            host.battery.setCapacity(capacity);
+            host.battery.add(moved, false);
+            add(target, count, destination);
+            host.setChanged();
+            return "mcpl.ok.installed";
+        } catch (ArithmeticException e) {
+            return "mcpl.error.limit";
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
     }
 
     private String install(ItemStack source, int count, int targetId, Type expected, ItemPlan plan) {
@@ -184,12 +329,16 @@ final class DeviceBay {
     private String removeReady(Group group, int count, boolean local, Consumer<ItemStack> receive) {
         try {
             long capacity = capacity() - Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), count);
-            ItemStack stack = MekDevices.make(group.spec(), 1);
+            Type type = MekDevices.type(group.spec().type());
+            ItemStack stack = new ItemStack(type.item());
             ItemPlan plan = receive == null ? returnsPlan(group, local) : null;
             if (plan != null && !plan.give(stack, count)) return "mcpl.error.return";
             host.discardEnergyAbove(capacity);
             host.battery.setCapacity(capacity);
+            MekDevices.counts(group.spec()).forEach((kind, level) -> upgrades.change(type, kind, level * count));
             decrease(group, count);
+            Allocation target = allocation(type);
+            if (target != null && !validAllocation(type, target)) cancelAllocation(type);
             if (plan != null) plan.commit();
             else receive.accept(stack);
             host.setChanged();
@@ -259,7 +408,7 @@ final class DeviceBay {
     private String queue(Group group, int count, Spec target, boolean local) {
         ItemPlan preview = returnsPlan(group, local);
         if (target == null) {
-            if (!preview.give(MekDevices.make(group.spec(), 1), count)) return "mcpl.error.return";
+            if (!preview.give(new ItemStack(MekDevices.type(group.spec().type()).item()), count)) return "mcpl.error.return";
         } else {
             String result = changeUpgrades(preview, group.spec(), target, count, !local, true, false);
             if (result != null) return result;
@@ -295,7 +444,13 @@ final class DeviceBay {
     }
 
     void finishMaintenance() {
-        if (pending == null) return;
+        if (pending == null) {
+            for (Type type : NODE_TYPES) {
+                Allocation target = allocations.get(type);
+                if (target != null) tryAllocation(type, target);
+            }
+            return;
+        }
         Group group = groups.get(pending.group());
         if (group.batch != null) return;
         maintenanceStatus = pending.target() == null ? removeReady(group, pending.count(), pending.local(), null)
@@ -342,6 +497,16 @@ final class DeviceBay {
         data.put("items", items.serializeNBT(registries));
         CompoundTag availableUpgrades = upgrades.save();
         if (!availableUpgrades.isEmpty()) data.put("upgrade_pool", availableUpgrades);
+        CompoundTag targets = new CompoundTag();
+        allocations.forEach((type, target) -> {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("group", target.group());
+            entry.putInt("count", target.count());
+            entry.putInt("upgrade", target.upgrade().ordinal());
+            entry.putInt("level", target.level());
+            targets.put(type.key(), entry);
+        });
+        if (!targets.isEmpty()) data.put("upgrade_targets", targets);
         CompoundTag returns = new CompoundTag();
         nodeReturns.forEach((type, handler) -> {
             CompoundTag saved = handler.serializeNBT(registries);
@@ -418,6 +583,7 @@ final class DeviceBay {
         }
         nextId = Math.max(Math.addExact(highest, 1), data.getInt("next"));
         pending = null;
+        maintenanceStatus = "";
         if (data.contains("maintenance")) {
             CompoundTag operation = data.getCompound("maintenance");
             Group group = groups.get(operation.getInt("group"));
@@ -429,6 +595,27 @@ final class DeviceBay {
             }
             pending = new Pending(group.id(), count, target, operation.getBoolean("local"));
             maintenanceStatus = "mcpl.ok.queued";
+        }
+        allocations.clear();
+        if (data.contains("upgrade_targets") && !data.contains("upgrade_targets", Tag.TAG_COMPOUND)) {
+            throw new IllegalArgumentException("Invalid upgrade targets");
+        }
+        CompoundTag targets = data.getCompound("upgrade_targets");
+        for (String key : targets.getAllKeys()) {
+            Type type = MekDevices.type(key);
+            CompoundTag entry = targets.getCompound(key);
+            int kind = entry.getInt("upgrade");
+            if (!NODE_TYPES.contains(type) || !entry.contains("upgrade", Tag.TAG_INT) || kind < 0 || kind >= Upgrade.values().length) {
+                throw new IllegalArgumentException("Invalid upgrade target kind");
+            }
+            var target = new Allocation(entry.getInt("group"), entry.getInt("count"), Upgrade.values()[kind], entry.getInt("level"));
+            if (!validAllocation(type, target)) throw new IllegalArgumentException("Invalid upgrade target");
+            allocations.put(type, target);
+        }
+        for (Type type : NODE_TYPES) {
+            for (Upgrade upgrade : Upgrade.values()) {
+                if (held(type, upgrade) > UpgradePool.MAX_HELD) throw new IllegalArgumentException("Upgrade inventory exceeds capacity");
+            }
         }
     }
 

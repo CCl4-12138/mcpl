@@ -197,7 +197,7 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 1
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 2
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
               && roundTrip.getString("energy_fraction").equals("0.25")
@@ -297,7 +297,8 @@ public final class FusionGameTests {
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Force removal did not preserve shared stock and the energy that fits the new capacity");
         ItemStack returned = line.devices.returns(Type.PUMP).getStackInSlot(0);
-        helper.assertTrue(returned.getCount() == 2 && MekDevices.read(returned).spec().filter(), "Returned machines lost their upgrades");
+        helper.assertTrue(returned.getCount() == 2 && !MekDevices.read(returned).spec().filter()
+              && line.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
 
         line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
         var protectedGroup = line.devices.groups().iterator().next();
@@ -402,6 +403,7 @@ public final class FusionGameTests {
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var registries = helper.getLevel().registryAccess();
         var legacy = original.saveCustomOnly(registries);
+        legacy.getCompound("mcpl_state").putInt("version", 1);
         var devices = legacy.getCompound("mcpl_state").getCompound("devices");
         var installed = DeviceBay.writeSpec(Type.PUMP.spec(0, 0, true, false));
         installed.putInt("id", 4);
@@ -424,6 +426,60 @@ public final class FusionGameTests {
               && restored.devices.prepaid(Type.PUMP, Upgrade.SPEED) == 2
               && restored.devices.upgrades.available(Type.PUMP, Upgrade.FILTER) == 4,
               "Reload duplicated or lost saved upgrades");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void sharedUpgradeAllocationWaitsAndReturnsItems(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        helper.setBlock(destination, McplMod.LINE.get());
+        LineBlockEntity original = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var filter = MekanismItems.FILTER_UPGRADE.asItem();
+        var speed = MekanismItems.SPEED_UPGRADE.asItem();
+        var bare = new ItemStack(Type.PUMP.item(), 19);
+        var upgraded = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1);
+        helper.assertTrue(original.devices.installShared(bare, 19, Type.PUMP).equals("mcpl.ok.installed")
+              && original.devices.installShared(upgraded, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not install the pump group");
+        int id = original.devices.groups.firstKey();
+        helper.assertTrue(original.devices.allocated(Type.PUMP, Upgrade.FILTER) == 0
+              && original.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 15)) == 15
+              && original.devices.planAllocation(id, 20, Upgrade.FILTER, 1).equals("mcpl.error.pool_shortage")
+              && original.devices.missing(Type.PUMP) == 4 && original.devices.held(Type.PUMP, Upgrade.FILTER) == 16,
+              "A shortage did not preserve the pool and active configuration");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
+        helper.assertTrue(!restored.frozen() && restored.devices.missing(Type.PUMP) == 4
+              && restored.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
+              "Reload lost the shortage or could not fund the saved target");
+        restored.devices.finishMaintenance();
+        var filtered = restored.devices.groups.firstEntry().getValue();
+        helper.assertTrue(filtered.count() == 20 && filtered.spec().filter() && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 0,
+              "Funding the target did not apply all 20 filters exactly once");
+        restored.runtime.pumpWater.insert(40_000, false);
+        filtered.batch = Batch.start(Work.pair(restored.runtime.pumpWater, 1_000, restored.runtime.pumpOutput, 1), 20, 1, 0);
+        helper.assertTrue(filtered.batch != null
+              && restored.devices.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed, 21)) == 21
+              && restored.devices.planAllocation(filtered.id(), 20, Upgrade.SPEED, 1).equals("mcpl.ok.queued")
+              && restored.devices.reserved(Type.PUMP, Upgrade.SPEED) == 20
+              && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
+              "Busy machines did not reserve their upgrades");
+        restored.devices.withdraw(Type.PUMP, Upgrade.SPEED, 1);
+        restored.devices.finishMaintenance();
+        helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch.remaining() == 20, "Queued upgrades changed the current batch");
+        filtered.batch.advance(20, 1);
+        filtered.batch = null;
+        restored.devices.finishMaintenance();
+        var active = restored.devices.groups.firstEntry().getValue();
+        var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(active.spec().speed() == 1 && active.count() == 20
+              && restored.devices.removeToCursor(active.id(), returned::set).equals("mcpl.ok.removed")
+              && MekDevices.counts(MekDevices.read(returned.get()).spec()).isEmpty()
+              && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 1
+              && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
+              "Retrieval returned embedded upgrades or lost shared items");
         helper.succeed();
     }
 
@@ -467,7 +523,8 @@ public final class FusionGameTests {
         helper.succeedWhen(() -> {
             var returned = restored.devices.returns(Type.PUMP).getStackInSlot(0);
             helper.assertTrue(queued.get() && !restored.devices.hasMaintenance() && returned.getCount() == 2
-                  && MekDevices.read(returned).spec().filter() && restored.devices.returns(Type.ROTARY).getStackInSlot(0).isEmpty()
+                  && !MekDevices.read(returned).spec().filter() && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2
+                  && restored.devices.returns(Type.ROTARY).getStackInSlot(0).isEmpty()
                   && restored.devices.items.getStackInSlot(DeviceBay.INPUTS).isEmpty(), "Expected both filtered pumps in this node's claim slot");
             helper.assertTrue(restored.battery.capacity() == LineBlockEntity.BASE_CAPACITY
                   && restored.battery.stored() == LineBlockEntity.BASE_CAPACITY,
