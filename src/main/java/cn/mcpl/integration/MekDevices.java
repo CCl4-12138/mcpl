@@ -42,6 +42,14 @@ public final class MekDevices {
 
         public String key() { return path; }
         public Item item() { return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", path)); }
+        public boolean supports(Upgrade upgrade) {
+            return switch (upgrade) {
+                case SPEED, ENERGY -> standard;
+                case FILTER -> filter;
+                case MUFFLING -> muffling;
+                default -> false;
+            };
+        }
         public boolean valid(Spec spec) {
             return path.equals(spec.type()) && (standard || spec.speed() == 0 && spec.energy() == 0)
                   && (filter || !spec.filter()) && (muffling || !spec.muffling());
@@ -144,6 +152,24 @@ public final class MekDevices {
         if (spec.filter()) map.put(Upgrade.FILTER, 1);
         if (spec.muffling()) map.put(Upgrade.MUFFLING, 1);
         return map;
+    }
+
+    public static int upgradeLimit(Upgrade upgrade) {
+        return switch (upgrade) {
+            case SPEED, ENERGY -> upgrade.getMax();
+            case FILTER, MUFFLING -> 1;
+            default -> 0;
+        };
+    }
+
+    public static Spec withUpgrade(Spec spec, Upgrade upgrade, int level) {
+        return switch (upgrade) {
+            case SPEED -> new Spec(spec.type(), level, spec.energy(), spec.filter(), spec.muffling());
+            case ENERGY -> new Spec(spec.type(), spec.speed(), level, spec.filter(), spec.muffling());
+            case FILTER -> new Spec(spec.type(), spec.speed(), spec.energy(), level != 0, spec.muffling());
+            case MUFFLING -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), level != 0);
+            default -> throw new IllegalArgumentException("Unsupported node upgrade");
+        };
     }
 
     public static Map<Upgrade, Item> upgradeItems() {

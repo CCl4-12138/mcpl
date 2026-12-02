@@ -5,19 +5,22 @@ import cn.mcpl.game.LineFlow.Node;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import mekanism.client.gui.GuiUtils;
+import mekanism.common.registries.MekanismBlocks;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 final class LineFlowPanel {
     static final int WIDTH = 318;
     static final int HEIGHT = 231;
     private static final int CARD_WIDTH = 54;
     private static final int CARD_HEIGHT = 25;
-    private static final int TEXT = 0xffe1f5ef;
-    private static final int SUBTEXT = 0xffa9c6c5;
+    private static final int TEXT = 0xff252525;
+    private static final int SUBTEXT = 0xff444444;
 
     private record Card(Node node, int x, int y) {
         boolean contains(double mouseX, double mouseY) {
@@ -63,32 +66,39 @@ final class LineFlowPanel {
 
     static void draw(GuiGraphics graphics, Font font, CompoundTag view, int x, int y) {
         centered(graphics, font, Component.translatable("mcpl.graph.title").getString(), WIDTH / 2, 14, 0xff333333);
-        graphics.fillGradient(6, 36, 312, 202, 0xff213941, 0xff172a33);
-        graphics.renderOutline(6, 36, 306, 166, 0xff536f74);
+        graphics.fill(6, 36, 312, 202, 0xffa5a5a5);
+        graphics.renderOutline(6, 36, 306, 166, 0xff656565);
+        graphics.fill(7, 200, 311, 201, 0xffdddddd);
         graphics.drawString(font, Component.translatable("mcpl.graph.units"), 10, 51, SUBTEXT, false);
         var flows = view.getCompound("flows");
         for (Link link : LINKS) {
             var sample = flows.getCompound(link.edge().key());
-            int color = sample.getDouble("average") > 0 ? 0xff84dbc5 : 0xff8ba7af;
+            int color = sample.getDouble("average") > 0 ? 0xff205943 : 0xff595959;
             drawLink(graphics, link, color);
         }
         for (Card card : CARDS) {
             Node node = card.node();
             boolean hovered = card.contains(x, y);
-            int accent = node.isPort() ? 0xff91cbe7 : node.towerStage() >= 0 ? 0xffe5bf8d : 0xff84dbc5;
-            graphics.fill(card.x(), card.y(), card.x() + CARD_WIDTH, card.y() + CARD_HEIGHT, hovered ? 0xff41626a : 0xff2a434d);
-            graphics.renderOutline(card.x(), card.y(), CARD_WIDTH, CARD_HEIGHT, hovered ? TEXT : accent);
+            int accent = node.isPort() ? 0xff455f85 : node.towerStage() >= 0 ? 0xff805e38 : 0xff555555;
+            graphics.fill(card.x(), card.y(), card.x() + CARD_WIDTH, card.y() + CARD_HEIGHT, hovered ? 0xffe5e5e5 : 0xffc4c4c4);
+            graphics.renderOutline(card.x(), card.y(), CARD_WIDTH, CARD_HEIGHT, hovered ? 0xff222222 : accent);
+            graphics.fill(card.x() + 1, card.y() + 1, card.x() + CARD_WIDTH - 1, card.y() + 2, 0xfff0f0f0);
             String title = Component.translatable("mcpl.graph.node." + node.key()).getString();
             centered(graphics, font, font.plainSubstrByWidth(title, CARD_WIDTH - 4), card.x() + CARD_WIDTH / 2, card.y() + 4, TEXT);
-            String value = node.isPort() ? compact(node.port().amount(view)) + " mB" : "×" + deviceCount(view, node);
-            centered(graphics, font, value, card.x() + CARD_WIDTH / 2, card.y() + 14, accent);
+            if (node.isPort()) {
+                centered(graphics, font, compact(node.port().amount(view)) + " mB", card.x() + CARD_WIDTH / 2, card.y() + 14, accent);
+            } else {
+                var icon = new ItemStack(node.towerStage() >= 0 ? MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem() : node.device().item());
+                GuiUtils.renderItem(graphics, icon, card.x() + 8, card.y() + 13, 0.65F, font, null, false);
+                centered(graphics, font, "×" + deviceCount(view, node), card.x() + 34, card.y() + 14, TEXT);
+            }
         }
         for (Link link : LINKS) {
             double average = flows.getCompound(link.edge().key()).getDouble("average");
             String text = label(link, average);
             int halfWidth = font.width(text) / 2 + 3;
-            graphics.fill(link.labelX() - halfWidth, link.labelY() - 1, link.labelX() + halfWidth + 1, link.labelY() + 9, 0xff162a33);
-            centered(graphics, font, text, link.labelX(), link.labelY(), average > 0 ? 0xffa3ead6 : SUBTEXT);
+            graphics.fill(link.labelX() - halfWidth, link.labelY() - 1, link.labelX() + halfWidth + 1, link.labelY() + 9, 0xffbdbdbd);
+            centered(graphics, font, text, link.labelX(), link.labelY(), average > 0 ? 0xff154632 : SUBTEXT);
         }
 
         boolean enabled = view.getBoolean("enabled");

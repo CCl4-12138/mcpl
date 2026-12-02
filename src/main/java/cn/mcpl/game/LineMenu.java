@@ -3,6 +3,8 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.integration.MekDevices;
+import cn.mcpl.integration.MekDevices.Type;
+import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,14 +34,20 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int CANCEL_MAINTENANCE = 12;
     public static final int PACK = 13;
     public static final int MOVE_PLAYER_ITEM = 14;
+    public static final int NODE_INSTALL = 15;
+    public static final int NODE_REMOVE = 16;
+    public static final int NODE_UPGRADE = 17;
+    private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
     private CompoundTag view = new CompoundTag();
     private String result = "";
+    private String resultNode = "";
     private int lastSequence;
     private int nextSequence;
     private int updateDelay;
     private boolean stagingVisible = true;
     private boolean playerSlotsVisible = true;
+    private @Nullable Type visibleReturns;
     private final Player owner;
     private final long session;
 
@@ -67,6 +75,16 @@ public final class LineMenu extends AbstractContainerMenu {
             }
         }
         for (int column = 0; column < 9; column++) addPlayerSlot(inventory, column, 9 + column * 18, 207);
+        for (Type type : DeviceBay.NODE_TYPES) {
+            ItemStackHandler returns = line == null ? new ItemStackHandler(DeviceBay.NODE_RETURNS) : line.devices.returns(type);
+            for (int i = 0; i < DeviceBay.NODE_RETURNS; i++) {
+                addSlot(new SlotItemHandler(returns, i, 9 + i * 18, 113) {
+                    @Override public boolean mayPlace(ItemStack stack) { return false; }
+                    @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
+                    @Override public boolean isActive() { return visibleReturns == type; }
+                });
+            }
+        }
     }
 
     private void addPlayerSlot(Inventory inventory, int index, int x, int y) {
@@ -80,9 +98,8 @@ public final class LineMenu extends AbstractContainerMenu {
         playerSlotsVisible = playerSlots;
     }
 
-    public LinePackets.Command requestInstall(Node node, int slot, int amount, int group) {
-        return request(INSTALL, node.ordinal() * DeviceBay.INPUTS + slot, amount, group);
-    }
+    public void showNodeReturns(@Nullable Type type) { visibleReturns = type; }
+    public static boolean isPlayerSlot(int index) { return index >= DeviceBay.SLOTS && index < PLAYER_END; }
 
     public CompoundTag view() { return view; }
     void acceptView(CompoundTag state) { if (state != null) view = state; }
@@ -98,18 +115,18 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private ItemStack moveStack(Player player, int index, boolean playerOnly) {
-        int hotbar = slots.size() - Inventory.getSelectionSize();
-        if (index < (playerOnly ? DeviceBay.SLOTS : 0) || index >= slots.size()
+        int hotbar = PLAYER_END - Inventory.getSelectionSize();
+        if (index < 0 || index >= slots.size() || (playerOnly && !isPlayerSlot(index))
               || (!playerOnly && line != null && line.frozen())) return ItemStack.EMPTY;
         Slot slot = slots.get(index);
         if (!slot.hasItem()) return ItemStack.EMPTY;
         ItemStack stack = slot.getItem();
         ItemStack previous = stack.copy();
         if (playerOnly) {
-            if (index < hotbar ? !moveItemStackTo(stack, hotbar, slots.size(), false)
+            if (index < hotbar ? !moveItemStackTo(stack, hotbar, PLAYER_END, false)
                   : !moveItemStackTo(stack, DeviceBay.SLOTS, hotbar, false)) return ItemStack.EMPTY;
-        } else if (index < DeviceBay.SLOTS) {
-            if (!moveItemStackTo(stack, DeviceBay.SLOTS, slots.size(), true)) return ItemStack.EMPTY;
+        } else if (!isPlayerSlot(index)) {
+            if (!moveItemStackTo(stack, DeviceBay.SLOTS, PLAYER_END, true)) return ItemStack.EMPTY;
         } else if (!moveItemStackTo(stack, 0, DeviceBay.INPUTS, false)) return ItemStack.EMPTY;
         if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
         else slot.setChanged();
@@ -130,6 +147,7 @@ public final class LineMenu extends AbstractContainerMenu {
             broadcastChanges();
             return;
         }
+        resultNode = "";
         result = switch (packet.action()) {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
@@ -141,6 +159,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield line.devices.install(target % DeviceBay.INPUTS, count, settings, device);
             }
             case REMOVE -> line.devices.remove(target, count);
+            case NODE_INSTALL -> installFromPlayer(target, count, settings);
+            case NODE_REMOVE -> removeFromNode(target, count, settings == 1);
+            case NODE_UPGRADE -> upgradeFromPlayer(target, count, settings);
             case MAINTAIN -> {
                 var group = line.devices.groups.get(target);
                 if (group == null || settings < 0 || settings >= 1024 || (settings & 15) > 8 || ((settings >> 4) & 15) > 8) {
@@ -164,6 +185,83 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
+    private String installFromPlayer(int node, int count, int source) {
+        var nodes = Node.values();
+        if (node < 0 || node >= nodes.length || nodes[node].device() == null || (source != -1 && !isPlayerSlot(source)) || count < 0) {
+            return "mcpl.error.selection";
+        }
+        resultNode = nodes[node].device().key();
+        Slot slot = source == -1 ? null : slots.get(source);
+        ItemStack stack = slot == null ? getCarried() : slot.getItem();
+        int installed = count == 0 ? stack.getCount() : count;
+        String status = line.devices.installDirect(stack, installed, nodes[node].device());
+        if (status.equals("mcpl.ok.installed")) {
+            ItemStack remainder = stack.copyWithCount(stack.getCount() - installed);
+            if (slot == null) setCarried(remainder);
+            else slot.setByPlayer(remainder);
+        }
+        return status;
+    }
+
+    private String removeFromNode(int id, int count, boolean toCursor) {
+        var group = line.devices.groups.get(id);
+        if (group == null || (toCursor && (count != 1 || !getCarried().isEmpty()))) return "mcpl.error.selection";
+        var spec = group.spec();
+        resultNode = spec.type();
+        String status = line.devices.remove(id, count, true);
+        if (toCursor && status.equals("mcpl.ok.removed")) {
+            var returns = line.devices.returns(MekDevices.type(spec.type()));
+            ItemStack prototype = MekDevices.make(spec, 1);
+            for (int i = 0; i < returns.getSlots(); i++) {
+                if (ItemStack.isSameItemSameComponents(prototype, returns.getStackInSlot(i))) {
+                    setCarried(returns.extractItem(i, 1, false));
+                    break;
+                }
+            }
+        }
+        return status;
+    }
+
+    private String upgradeFromPlayer(int id, int count, int settings) {
+        var group = line.devices.groups.get(id);
+        if (group == null || count <= 0 || count > group.count() || settings < 0 || settings >= 64) return "mcpl.error.selection";
+        int upgradeId = settings & 15;
+        if (upgradeId >= Upgrade.values().length) return "mcpl.error.upgrades";
+        Upgrade upgrade = Upgrade.values()[upgradeId];
+        var spec = group.spec();
+        resultNode = spec.type();
+        if (!MekDevices.type(spec.type()).supports(upgrade)) return "mcpl.error.upgrades";
+        boolean remove = (settings & 16) != 0;
+        boolean fromInventory = (settings & 32) != 0;
+        int level = MekDevices.counts(spec).getOrDefault(upgrade, 0) + (remove ? -1 : 1);
+        if (level < 0 || level > MekDevices.upgradeLimit(upgrade)) return "mcpl.error.upgrades";
+        ItemStack item = new ItemStack(MekDevices.upgradeItems().get(upgrade));
+        ItemStack cursor = getCarried();
+        if (!remove) {
+            if (fromInventory) {
+                if (!cursor.isEmpty() || inventoryPayment(item, count, false) != 0) return "mcpl.error.upgrades";
+            } else if (!ItemStack.isSameItemSameComponents(item, cursor) || cursor.getCount() < count) return "mcpl.error.upgrades";
+        }
+        String status = line.devices.maintain(id, count, MekDevices.withUpgrade(spec, upgrade, level), true);
+        if (!remove && (status.equals("mcpl.ok.maintained") || status.equals("mcpl.ok.queued"))) {
+            if (fromInventory) inventoryPayment(item, count, true);
+            else setCarried(cursor.copyWithCount(cursor.getCount() - count));
+        }
+        return status;
+    }
+
+    private int inventoryPayment(ItemStack item, int remaining, boolean consume) {
+        for (int i = DeviceBay.SLOTS; i < PLAYER_END && remaining > 0; i++) {
+            var slot = slots.get(i);
+            ItemStack stack = slot.getItem();
+            if (!ItemStack.isSameItemSameComponents(item, stack)) continue;
+            int used = Math.min(stack.getCount(), remaining);
+            if (consume) slot.setByPlayer(stack.copyWithCount(stack.getCount() - used));
+            remaining -= used;
+        }
+        return remaining;
+    }
+
     @Override public void broadcastChanges() {
         super.broadcastChanges();
         if (line == null || --updateDelay > 0) return;
@@ -179,7 +277,9 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putBoolean("redstone", line.redstoneControl());
         data.putBoolean("enabled", line.canRun());
         data.putString("result", result);
+        data.putString("result_node", resultNode);
         data.putString("maintenance", line.devices.maintenanceStatus());
+        data.putString("maintenance_node", line.devices.maintenanceNode());
         data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
         ListTag groups = new ListTag();
         for (var group : line.devices.groups()) {

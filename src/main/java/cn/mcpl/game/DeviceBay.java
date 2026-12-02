@@ -7,6 +7,8 @@ import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Collection;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.TreeMap;
 import mekanism.api.Upgrade;
 import net.minecraft.core.HolderLookup;
@@ -21,15 +23,19 @@ final class DeviceBay {
     static final int SLOTS = 27;
     static final int MAX_GROUPS = 32;
     static final int MAX_DEVICES = 256;
+    static final int NODE_RETURNS = 9;
+    static final List<Type> NODE_TYPES = java.util.Arrays.stream(LineFlow.Node.values()).map(LineFlow.Node::device)
+          .filter(java.util.Objects::nonNull).toList();
     private static final int MAX_STACK_BYTES = 4_096;
     final ItemStackHandler items;
+    private final EnumMap<Type, ItemStackHandler> nodeReturns = new EnumMap<>(Type.class);
     final TreeMap<Integer, Group> groups = new TreeMap<>();
     private final LineBlockEntity host;
     private int nextId = 1;
     private Pending pending;
     private String maintenanceStatus = "";
 
-    private record Pending(int group, int count, Spec target) {}
+    private record Pending(int group, int count, Spec target, boolean local) {}
 
     static final class Group {
         final DeviceGroup device;
@@ -52,6 +58,9 @@ final class DeviceBay {
                       && fitsStorage(stack, host.getLevel().registryAccess());
             }
         };
+        for (Type type : NODE_TYPES) nodeReturns.put(type, new ItemStackHandler(NODE_RETURNS) {
+            @Override protected void onContentsChanged(int slot) { host.setChanged(); }
+        });
     }
 
     static boolean fitsStorage(ItemStack stack, HolderLookup.Provider registries) {
@@ -63,12 +72,29 @@ final class DeviceBay {
     boolean waitingForMaintenance(Group group) { return pending != null && pending.group() == group.id() && group.batch == null; }
     String maintenanceStatus() { return maintenanceStatus; }
 
+    String maintenanceNode() {
+        Group group = pending != null && pending.local() ? groups.get(pending.group()) : null;
+        return group == null ? "" : group.spec().type();
+    }
+
     String install(int slot, int count, int targetId, Type expected) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
         if (slot < 0 || slot >= INPUTS || count <= 0) return "mcpl.error.selection";
         ItemPlan plan = new ItemPlan(items);
+        ItemStack source = plan.stack(slot).copy();
+        if (!plan.take(slot, count)) return "mcpl.error.selection";
+        return install(source, count, targetId, expected, plan);
+    }
+
+    String installDirect(ItemStack source, int count, Type expected) {
+        if (hasMaintenance()) return "mcpl.error.maintenance";
+        if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
+        return install(source, count, 0, expected, null);
+    }
+
+    private String install(ItemStack source, int count, int targetId, Type expected, ItemPlan plan) {
         try {
-            var admission = MekDevices.read(plan.stack(slot));
+            var admission = MekDevices.read(source);
             if (admission.type() == Type.HEATER) return "mcpl.error.heater";
             if (admission.type() != expected) return "mcpl.error.node_machine";
             Group chosen = groups.get(targetId);
@@ -77,16 +103,17 @@ final class DeviceBay {
             if (admission.type() != MekDevices.type(target.type())) return "mcpl.error.machine";
             Group destination = find(target);
             if (!canAdd(count, destination)) return "mcpl.error.limit";
-            if (!plan.take(slot, count)) return "mcpl.error.selection";
-            String upgrades = settleUpgrades(plan, admission.spec(), target, count);
-            if (upgrades != null) return upgrades;
+            if (plan != null) {
+                String upgrades = settleUpgrades(plan, admission.spec(), target, count);
+                if (upgrades != null) return upgrades;
+            }
             long capacity = Math.addExact(capacity(), Math.multiplyExact(admission.type().capacity(target), count));
             long moved = Math.multiplyExact(admission.energy(), count);
             if (!host.energyFits(capacity, moved)) return "mcpl.error.energy";
             host.battery.setCapacity(capacity);
             host.battery.add(moved, false);
             add(target, count, destination);
-            plan.commit();
+            if (plan != null) plan.commit();
             host.setChanged();
             return "mcpl.ok.installed";
         } catch (ArithmeticException e) {
@@ -97,18 +124,28 @@ final class DeviceBay {
     }
 
     String remove(int id, int count) {
+        return remove(id, count, false);
+    }
+
+    String remove(int id, int count, boolean local) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null || count <= 0 || group.count() < count) return "mcpl.error.selection";
-        if (group.idle() < count) return queue(group, count, null);
-        return removeReady(group, count);
+        if (group.idle() < count) return queue(group, count, null, local);
+        return removeReady(group, count, local);
     }
 
-    private String removeReady(Group group, int count) {
+    ItemStackHandler returns(Type type) { return nodeReturns.get(type); }
+
+    private ItemPlan returnsPlan(Group group, boolean local) {
+        return local ? new ItemPlan(returns(MekDevices.type(group.spec().type())), 0) : new ItemPlan(items);
+    }
+
+    private String removeReady(Group group, int count, boolean local) {
         try {
             long capacity = capacity() - Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), count);
             if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
-            ItemPlan plan = new ItemPlan(items);
+            ItemPlan plan = returnsPlan(group, local);
             if (!plan.give(MekDevices.make(group.spec(), 1), count)) return "mcpl.error.return";
             host.battery.setCapacity(capacity);
             decrease(group, count);
@@ -121,17 +158,22 @@ final class DeviceBay {
     }
 
     String maintain(int id, int count, Spec target) {
+        return maintain(id, count, target, false);
+    }
+
+    // Node commands validate their payment source before calling this and consume it only on success.
+    String maintain(int id, int count, Spec target, boolean local) {
         if (hasMaintenance()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null || count <= 0 || group.count() < count) return "mcpl.error.selection";
         Type type = MekDevices.type(group.spec().type());
         if (!type.valid(target)) return "mcpl.error.upgrades";
         if (group.spec().equals(target)) return "mcpl.ok.maintained";
-        if (group.idle() < count) return queue(group, count, target);
-        return maintainReady(group, count, target, false);
+        if (group.idle() < count) return queue(group, count, target, local);
+        return maintainReady(group, count, target, local, local);
     }
 
-    private String maintainReady(Group group, int count, Spec target, boolean paid) {
+    private String maintainReady(Group group, int count, Spec target, boolean paid, boolean local) {
         Type type = MekDevices.type(group.spec().type());
         Group destination = find(target);
         if (destination == null && groups.size() >= MAX_GROUPS && group.count() != count) return "mcpl.error.limit";
@@ -139,7 +181,7 @@ final class DeviceBay {
             long difference = type.capacity(target) - type.capacity(group.spec());
             long capacity = Math.addExact(capacity(), Math.multiplyExact(difference, count));
             if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
-            ItemPlan plan = new ItemPlan(items);
+            ItemPlan plan = returnsPlan(group, local);
             String upgrades = changeUpgrades(plan, group.spec(), target, count, !paid, true, false);
             if (upgrades != null) return upgrades;
             host.battery.setCapacity(capacity);
@@ -172,22 +214,24 @@ final class DeviceBay {
         return null;
     }
 
-    private String queue(Group group, int count, Spec target) {
-        ItemPlan preview = new ItemPlan(items);
+    private String queue(Group group, int count, Spec target, boolean local) {
+        ItemPlan preview = returnsPlan(group, local);
         if (target == null) {
             if (!preview.give(MekDevices.make(group.spec(), 1), count)) return "mcpl.error.return";
         } else {
-            String result = settleUpgrades(preview, group.spec(), target, count);
+            String result = changeUpgrades(preview, group.spec(), target, count, !local, true, false);
             if (result != null) return result;
-            ItemPlan cancel = new ItemPlan(items);
+            ItemPlan cancel = returnsPlan(group, local);
             result = changeUpgrades(cancel, group.spec(), target, count, false, false, true);
             if (result != null) return result;
-            ItemPlan charge = new ItemPlan(items);
-            result = changeUpgrades(charge, group.spec(), target, count, true, false, false);
-            if (result != null) return result;
-            charge.commit();
+            if (!local) {
+                ItemPlan charge = new ItemPlan(items);
+                result = changeUpgrades(charge, group.spec(), target, count, true, false, false);
+                if (result != null) return result;
+                charge.commit();
+            }
         }
-        pending = new Pending(group.id(), count, target);
+        pending = new Pending(group.id(), count, target, local);
         maintenanceStatus = "mcpl.ok.queued";
         host.setChanged();
         return maintenanceStatus;
@@ -197,7 +241,7 @@ final class DeviceBay {
         if (pending == null) return "mcpl.error.selection";
         Group group = groups.get(pending.group());
         if (pending.target() != null) {
-            ItemPlan plan = new ItemPlan(items);
+            ItemPlan plan = returnsPlan(group, pending.local());
             String result = changeUpgrades(plan, group.spec(), pending.target(), pending.count(), false, false, true);
             if (result != null) return result;
             plan.commit();
@@ -212,8 +256,8 @@ final class DeviceBay {
         if (pending == null) return;
         Group group = groups.get(pending.group());
         if (group.batch != null) return;
-        maintenanceStatus = pending.target() == null ? removeReady(group, pending.count())
-              : maintainReady(group, pending.count(), pending.target(), true);
+        maintenanceStatus = pending.target() == null ? removeReady(group, pending.count(), pending.local())
+              : maintainReady(group, pending.count(), pending.target(), true, pending.local());
         if (maintenanceStatus.startsWith("mcpl.ok.")) {
             pending = null;
             host.setChanged();
@@ -254,6 +298,12 @@ final class DeviceBay {
     CompoundTag save(HolderLookup.Provider registries) {
         CompoundTag data = new CompoundTag();
         data.put("items", items.serializeNBT(registries));
+        CompoundTag returns = new CompoundTag();
+        nodeReturns.forEach((type, handler) -> {
+            CompoundTag saved = handler.serializeNBT(registries);
+            if (!saved.getList("Items", Tag.TAG_COMPOUND).isEmpty()) returns.put(type.key(), saved);
+        });
+        if (!returns.isEmpty()) data.put("node_returns", returns);
         ListTag entries = new ListTag();
         for (Group group : groups()) {
             CompoundTag entry = writeSpec(group.spec());
@@ -267,6 +317,7 @@ final class DeviceBay {
             CompoundTag operation = new CompoundTag();
             operation.putInt("group", pending.group());
             operation.putInt("count", pending.count());
+            if (pending.local()) operation.putBoolean("local", true);
             if (pending.target() != null) operation.put("target", writeSpec(pending.target()));
             data.put("maintenance", operation);
         }
@@ -282,6 +333,21 @@ final class DeviceBay {
                 ItemStack stack = items.getStackInSlot(slot);
                 if (stack.is(McplMod.LINE_ITEM.get()) || !fitsStorage(stack, registries) || stack.getCount() > stack.getMaxStackSize()) {
                     throw new IllegalArgumentException("Invalid staged item");
+                }
+            }
+        }
+        CompoundTag returns = data.getCompound("node_returns");
+        for (Type type : NODE_TYPES) {
+            var handler = nodeReturns.get(type);
+            CompoundTag saved = returns.getCompound(type.key());
+            if (returns.contains(type.key()) && saved.getInt("Size") != NODE_RETURNS) throw new IllegalArgumentException("Invalid node returns size");
+            saved.putInt("Size", NODE_RETURNS);
+            handler.deserializeNBT(registries, saved);
+            for (int i = 0; i < NODE_RETURNS; i++) {
+                ItemStack stack = handler.getStackInSlot(i);
+                if (!stack.isEmpty() && ((!stack.is(type.item()) && !MekDevices.upgradeItems().containsValue(stack.getItem()))
+                      || !fitsStorage(stack, registries) || stack.getCount() > stack.getMaxStackSize())) {
+                    throw new IllegalArgumentException("Invalid node return item");
                 }
             }
         }
@@ -313,7 +379,7 @@ final class DeviceBay {
                   || target != null && !MekDevices.type(group.spec().type()).valid(target)) {
                 throw new IllegalArgumentException("Invalid maintenance state");
             }
-            pending = new Pending(group.id(), count, target);
+            pending = new Pending(group.id(), count, target, operation.getBoolean("local"));
             maintenanceStatus = "mcpl.ok.queued";
         }
     }

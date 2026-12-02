@@ -8,9 +8,15 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 final class ItemPlan {
     private final ItemStackHandler inventory;
     private final ItemStack[] stacks;
+    private final int inputs;
 
     ItemPlan(ItemStackHandler inventory) {
+        this(inventory, DeviceBay.INPUTS);
+    }
+
+    ItemPlan(ItemStackHandler inventory, int inputs) {
         this.inventory = inventory;
+        this.inputs = inputs;
         stacks = new ItemStack[inventory.getSlots()];
         for (int i = 0; i < stacks.length; i++) stacks[i] = inventory.getStackInSlot(i).copy();
     }
@@ -27,7 +33,7 @@ final class ItemPlan {
 
     boolean takePlain(Item item, int count) {
         ItemStack plain = new ItemStack(item);
-        for (int slot = 0; slot < DeviceBay.INPUTS && count > 0; slot++) {
+        for (int slot = 0; slot < inputs && count > 0; slot++) {
             ItemStack stack = stacks[slot];
             if (!ItemStack.isSameItemSameComponents(plain, stack)) continue;
             int taken = Math.min(count, stack.getCount());
@@ -39,7 +45,7 @@ final class ItemPlan {
 
     boolean give(ItemStack prototype, int count) {
         for (int pass = 0; pass < 2 && count > 0; pass++) {
-            for (int slot = DeviceBay.INPUTS; slot < stacks.length && count > 0; slot++) {
+            for (int slot = inputs; slot < stacks.length && count > 0; slot++) {
                 ItemStack stack = stacks[slot];
                 if (pass == 0 ? stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, prototype) : !stack.isEmpty()) continue;
                 int space = Math.min(inventory.getSlotLimit(slot), prototype.getMaxStackSize()) - stack.getCount();

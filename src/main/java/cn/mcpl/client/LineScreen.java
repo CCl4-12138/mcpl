@@ -5,7 +5,6 @@ import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiMekanism;
 import mekanism.client.gui.element.GuiInsetElement;
@@ -37,14 +36,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private enum Page { CONTROLLER, FLOW, MACHINE, TOWER, RECOVERY }
 
     private final LineDashboard dashboard;
+    private final LineMachinePanel machine;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.FLUID;
     private Node node = Node.PUMP;
     private int groupIndex;
     private int stagingSlot;
-    private int amount = 1;
-    private int settings;
-    private boolean installedTarget;
     private int towerStage;
     private int towerIndex;
     private int towerHeight = 3;
@@ -59,6 +56,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         dashboard = new LineDashboard(menu);
+        machine = new LineMachinePanel(menu);
         imageWidth = LineDashboard.WIDTH;
         imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
@@ -71,16 +69,17 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override protected void init() {
         imageWidth = switch (page) {
-            case CONTROLLER -> LineDashboard.WIDTH;
+            case CONTROLLER, MACHINE -> LineDashboard.WIDTH;
             case FLOW -> LineFlowPanel.WIDTH;
             default -> 318;
         };
         imageHeight = switch (page) {
-            case CONTROLLER -> LineDashboard.HEIGHT;
+            case CONTROLLER, MACHINE -> LineDashboard.HEIGHT;
             case FLOW -> LineFlowPanel.HEIGHT;
             default -> 237;
         };
-        menu.setSlotsVisible(page != Page.FLOW && page != Page.CONTROLLER, page != Page.FLOW);
+        menu.setSlotsVisible(page == Page.TOWER || page == Page.RECOVERY, page != Page.FLOW);
+        menu.showNodeReturns(page == Page.MACHINE ? machine.type() : null);
         super.init();
     }
 
@@ -114,6 +113,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
+        } else if (page == Page.MACHINE) {
+            addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
+            machine.addWidgets(this, this::addRenderableWidget);
         } else {
             boolean recovery = page == Page.RECOVERY;
             button(recovery ? "mcpl.navigation.controller" : "mcpl.navigation.flow", 8, 25, 102,
@@ -148,20 +150,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     private void buildPanel() {
-        if (page == Page.MACHINE) {
-            button("<", 178, 65, 28, () -> selectGroup(-1));
-            button(">", 280, 65, 28, () -> selectGroup(1));
-            button("−", 178, 85, 30, () -> amount = Math.max(1, amount - (hasShiftDown() ? 16 : 1)));
-            button("+", 278, 85, 30, () -> amount = Math.min(256, amount + (hasShiftDown() ? 16 : 1)));
-            button("mcpl.control.speed", 178, 104, 63, () -> cycleUpgrade(0));
-            button("mcpl.control.efficiency", 244, 104, 64, () -> cycleUpgrade(1));
-            button("mcpl.control.filter", 178, 123, 63, () -> settings ^= 256);
-            button("mcpl.control.quiet", 244, 123, 64, () -> settings ^= 512);
-            button("mcpl.control.destination", 178, 142, 130, () -> installedTarget = !installedTarget);
-            button("mcpl.control.install", 178, 161, 130, this::installAtNode);
-            button("mcpl.control.maintain", 178, 180, 130, () -> send(LineMenu.MAINTAIN, selected().getInt("id"), amount, settings));
-            button("mcpl.control.remove", 178, 199, 130, () -> send(LineMenu.REMOVE, selected().getInt("id"), amount, 0));
-        } else if (page == Page.TOWER) {
+        if (page == Page.TOWER) {
             button("H−", 178, 75, 29, () -> towerHeight = Math.max(3, towerHeight - 1));
             button("H+", 210, 75, 29, () -> towerHeight = Math.min(18, towerHeight + 1));
             button("N−", 246, 75, 29, () -> towerAmount = Math.max(1, towerAmount - 1));
@@ -199,16 +188,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         var matches = new ArrayList<CompoundTag>();
         for (Tag entry : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) entry;
-            if (page == Page.RECOVERY || node.device().key().equals(group.getString("type"))) matches.add(group);
+            matches.add(group);
         }
         return matches.isEmpty() ? new CompoundTag() : matches.get(Math.floorMod(groupIndex, matches.size()));
-    }
-
-    private void installAtNode() {
-        int group = installedTarget ? selected().getInt("id") : 0;
-        if (menu.view().getLong("session") != 0 && (!installedTarget || group != 0)) {
-            PacketDistributor.sendToServer(menu.requestInstall(node, stagingSlot, amount, group));
-        }
     }
 
     private void selectRecoveryTarget(int direction) {
@@ -235,19 +217,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         send(LineMenu.POWER, tower.getInt("id"), 0, next);
     }
 
-    private void selectGroup(int direction) {
-        groupIndex += direction;
-        CompoundTag selection = selected();
-        settings = selection.getInt("speed") | selection.getInt("energy") << 4
-              | (selection.getBoolean("filter") ? 256 : 0) | (selection.getBoolean("quiet") ? 512 : 0);
-    }
-
-    private void cycleUpgrade(int option) {
-        int shift = option * 4;
-        int next = ((settings >> shift & 15) + 1) % 9;
-        settings = settings & ~(15 << shift) | next << shift;
-    }
-
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
         if (page == Page.FLOW && button == 0) {
@@ -261,18 +230,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                     towerIndex = 0;
                     openPage(Page.TOWER);
                 } else {
-                    node = clicked;
-                    groupIndex = 0;
-                    amount = 1;
-                    installedTarget = false;
+                    machine.select(clicked);
                     openPage(Page.MACHINE);
-                    selectGroup(0);
                 }
                 return true;
             }
         }
         var slot = getSlotUnderMouse();
-        if (page != Page.FLOW && page != Page.CONTROLLER && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
+        if ((page == Page.TOWER || page == Page.RECOVERY) && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
         return super.mouseClicked(x, y, button);
     }
 
@@ -281,19 +246,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
         if (page == Page.FLOW) LineFlowPanel.tooltip(graphics, font, menu.view(), x, y, x - leftPos, y - topPos);
-        if (x >= leftPos + 178 && x < leftPos + 308 && page == Page.MACHINE && y >= topPos + 180 && y < topPos + 197) {
-            CompoundTag group = selected();
-            if (!group.isEmpty()) {
-                int speed = (settings & 15) - group.getInt("speed");
-                int energy = ((settings >> 4) & 15) - group.getInt("energy");
-                int filter = ((settings >> 8) & 1) - (group.getBoolean("filter") ? 1 : 0);
-                int quiet = ((settings >> 9) & 1) - (group.getBoolean("quiet") ? 1 : 0);
-                graphics.renderTooltip(font, List.of(
-                      Component.translatable("mcpl.tip.upgrade_sign"),
-                      Component.translatable("mcpl.tip.upgrade_amounts", signed(speed * amount), signed(energy * amount),
-                            signed(filter * amount), signed(quiet * amount))), Optional.empty(), x, y);
-            }
-        }
         if (x >= leftPos + 244 && x < leftPos + 308 && page == Page.TOWER && y >= topPos + 200 && y < topPos + 217) {
             graphics.renderTooltip(font, Component.translatable("mcpl.tip.discard_heat"), x, y);
         }
@@ -312,13 +264,18 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             return;
         }
+        if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
+            if (!getWindows().isEmpty()) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
+            else machine.installFromInventory(slotId);
+            return;
+        }
         super.slotClicked(slot, slotId, mouseButton, type);
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
-        if (page == Page.CONTROLLER || page == Page.FLOW) {
+        if (page == Page.CONTROLLER || page == Page.FLOW || page == Page.MACHINE) {
             super.renderBg(graphics, delta, x, y);
-            if (page == Page.CONTROLLER) {
+            if (page != Page.FLOW) {
                 for (var slot : menu.slots) {
                     if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1,
                           0, 0, 18, 18, 18, 18);
@@ -340,6 +297,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         well(graphics, 6, 146, 165, 80, 0xffbac9c7);
         well(graphics, 174, 43, 138, 180, 0xffdce7e3);
         for (var slot : menu.slots) {
+            if (!slot.isActive()) continue;
             int sx = leftPos + slot.x;
             int sy = topPos + slot.y;
             graphics.fill(sx - 1, sy - 1, sx + 17, sy + 17, 0xff6c8383);
@@ -369,6 +327,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             LineFlowPanel.draw(graphics, font, view, x - leftPos, y - topPos);
             return;
         }
+        if (page == Page.MACHINE) {
+            machine.draw(graphics, font);
+            draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
+            return;
+        }
         String heading = page == Page.RECOVERY ? "mcpl.tab.recovery" : "mcpl.graph.node." + node.key();
         draw(graphics, Component.translatable(heading), 9, 9, 260, 0xffe5f5ec);
         draw(graphics, Component.translatable("mcpl.slots.input", stagingSlot + 1), 9, 52, 162);
@@ -379,20 +342,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         else if (result.equals("mcpl.ok.queued")) result = view.getString("maintenance");
         if (!result.isEmpty()) draw(graphics, Component.translatable(result), 9, 227, 300,
               result.startsWith("mcpl.error.") ? 0xff782c2b : 0xff23594a);
-        if (page == Page.MACHINE) {
-            CompoundTag group = selected();
-            draw(graphics, Component.translatable("block.mekanism." + node.device().key()).append(" × " + group.getInt("count")), 178, 47, 132);
-            if (!group.isEmpty()) {
-                if (group.getInt("participants") > 0) draw(graphics, Component.translatable("mcpl.field.progress",
-                      group.getInt("remaining"), group.getInt("progress_min"), group.getInt("progress_max"),
-                      group.getInt("idle")), 178, 56, 132);
-                draw(graphics, Component.literal(group.getInt("speed") + " / " + group.getInt("energy")
-                      + (group.getBoolean("filter") ? " F" : "") + (group.getBoolean("quiet") ? " M" : "")), 217, 70, 58);
-            }
-            draw(graphics, Component.literal(amount + " · " + (settings & 15) + "/" + (settings >> 4 & 15)
-                  + ((settings & 256) != 0 ? " F" : "") + ((settings & 512) != 0 ? " M" : "")), 212, 90, 63);
-            draw(graphics, Component.translatable(installedTarget ? "mcpl.target.group" : "mcpl.target.keep"), 178, 218, 130);
-        } else if (page == Page.TOWER) {
+        if (page == Page.TOWER) {
             draw(graphics, Component.translatable(towerStage == 0 ? "mcpl.tower.brine" : "mcpl.tower.lithium"), 178, 49, 132);
             draw(graphics, Component.literal("H" + towerHeight + " × " + towerAmount), 178, 65, 132);
             draw(graphics, Component.translatable("mcpl.tower.parts", (12 * towerHeight - 3) * towerAmount, towerAmount, 2 * towerAmount), 178, 94, 132);
@@ -422,8 +372,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                         .append(" #" + group.getInt("id")), 206, 199, 74);
         }
     }
-
-    private static String signed(int value) { return value > 0 ? "+" + value : Integer.toString(value); }
 
     private void draw(GuiGraphics graphics, Component label, int x, int y, int width) {
         draw(graphics, label, x, y, width, INK);

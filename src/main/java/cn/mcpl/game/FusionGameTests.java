@@ -2,6 +2,7 @@ package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.game.LineFlow.Edge;
+import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import mekanism.api.Action;
 import mekanism.common.lib.transmitter.ConnectionType;
@@ -188,5 +189,51 @@ public final class FusionGameTests {
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);
         tube.getTransmitter().setConnectionTypeRaw(pullFrom, ConnectionType.PULL);
         return tube;
+    }
+
+    @GameTest(template = "internal_test", timeoutTicks = 100)
+    public static void nodeReturnsSurviveBatchAndSave(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        helper.setBlock(destination, McplMod.LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var pumps = new ItemStack(Type.PUMP.item(), 2);
+        helper.assertTrue(line.devices.installDirect(pumps, 2, Type.ROTARY).equals("mcpl.error.node_machine"),
+              "An unrelated node accepted the pumps");
+        helper.assertTrue(line.devices.installDirect(pumps, 1, Type.PUMP).equals("mcpl.ok.installed")
+              && line.devices.installDirect(pumps, 1, Type.PUMP).equals("mcpl.ok.installed") && line.devices.groups().size() == 1,
+              "Directly installed identical machines did not merge");
+        int id = line.devices.groups().iterator().next().id();
+        helper.assertTrue(line.devices.maintain(id, 2, Type.PUMP.spec(0, 0, true, false), true).equals("mcpl.ok.maintained"),
+              "Node maintenance did not apply the filter to the group");
+        var group = line.devices.groups().iterator().next();
+        line.tank(FusionPort.WATER).insert(8_000, false);
+        line.battery.add(200_000, false);
+
+        var registries = helper.getLevel().registryAccess();
+        var queued = new java.util.concurrent.atomic.AtomicBoolean();
+        helper.onEachTick(() -> {
+            if (group.batch == null || queued.get()) return;
+            helper.assertTrue(line.devices.maintain(group.id(), 2, Type.PUMP.spec(1, 0, true, false), true).equals("mcpl.ok.queued")
+                  && line.devices.cancelMaintenance().equals("mcpl.ok.cancelled"), "A paid node upgrade could not be cancelled");
+            var refund = line.devices.returns(Type.PUMP).extractItem(0, 2, false);
+            helper.assertTrue(refund.is(MekanismItems.SPEED_UPGRADE.get()) && refund.getCount() == 2,
+                  "Cancelled upgrades were not refunded into the node claim slots");
+            helper.assertTrue(line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued")
+                  && line.devices.returns(Type.PUMP).getStackInSlot(0).isEmpty(), "Busy machines were returned before the batch boundary");
+            restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+            helper.assertTrue(!restored.frozen() && restored.devices.hasMaintenance(), "Saved node removal did not resume");
+            queued.set(true);
+        });
+        helper.succeedWhen(() -> {
+            var returned = restored.devices.returns(Type.PUMP).getStackInSlot(0);
+            helper.assertTrue(queued.get() && !restored.devices.hasMaintenance() && returned.getCount() == 2
+                  && MekDevices.read(returned).spec().filter() && restored.devices.returns(Type.ROTARY).getStackInSlot(0).isEmpty()
+                  && restored.devices.items.getStackInSlot(DeviceBay.INPUTS).isEmpty(), "Expected both filtered pumps in this node's claim slot");
+            line.loadWithComponents(restored.saveCustomOnly(registries), registries);
+            helper.assertTrue(ItemStack.matches(returned, line.devices.returns(Type.PUMP).getStackInSlot(0)), "Node claim items did not survive reload");
+        });
     }
 }
