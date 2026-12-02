@@ -36,6 +36,7 @@
   "mcpl.machine.claim": "Claim items",
   "mcpl.machine.slot_help": "Place a machine here or Shift-click it in your inventory",
   "mcpl.machine.slot_recover": "Click with an empty cursor to take one. Shift-click for the whole group. Busy machines are returned after the batch.",
+  "mcpl.machine.slot_energy_loss": "Retrieval discards energy that exceeds the new capacity.",
   "mcpl.machine.upgrades": "Machine upgrades",
   "mcpl.machine.upgrades_empty": "Install a machine to manage upgrades",
   "mcpl.machine.upgrade_amount": "Upgrade %s/%s machines",

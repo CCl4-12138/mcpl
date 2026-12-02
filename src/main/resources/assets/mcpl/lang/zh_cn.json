@@ -36,6 +36,7 @@
   "mcpl.machine.claim": "领取槽",
   "mcpl.machine.slot_help": "将机器放到此槽，或在背包里 Shift 点击机器",
   "mcpl.machine.slot_recover": "空手点击取回一台，Shift 点击取回整组。加工中的机器在轮末返还。",
+  "mcpl.machine.slot_energy_loss": "取回时丢弃超过新容量的电量。",
   "mcpl.machine.upgrades": "机器升级",
   "mcpl.machine.upgrades_empty": "先安装机器，再管理升级",
   "mcpl.machine.upgrade_amount": "升级 %s/%s 台",

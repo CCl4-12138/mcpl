@@ -96,6 +96,7 @@ final class LineMachinePanel {
         }
         tooltip.add(Component.translatable("mcpl.machine.slot_help"));
         tooltip.add(Component.translatable("mcpl.machine.slot_recover"));
+        tooltip.add(Component.translatable("mcpl.machine.slot_energy_loss"));
         return tooltip;
     }
 

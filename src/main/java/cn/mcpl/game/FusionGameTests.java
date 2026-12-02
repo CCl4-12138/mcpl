@@ -322,7 +322,7 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void forceRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
+    public static void ordinaryRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.LINE.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -337,15 +337,13 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
         int first = line.devices.groups.firstKey();
         int second = line.devices.groups.lastKey();
-        helper.assertTrue(line.devices.forceRemove(first, 1).equals("mcpl.ok.force_removed")
+        helper.assertTrue(line.devices.remove(first, 1, true).equals("mcpl.ok.removed")
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0.25"),
-              "Force removal discarded fractional energy that fit");
-        helper.assertTrue(line.devices.remove(second, 1, true).equals("mcpl.error.energy") && line.devices.groups.containsKey(second),
-              "Ordinary removal accepted energy above the resulting capacity");
-        helper.assertTrue(line.devices.forceRemove(second, 1).equals("mcpl.ok.force_removed")
+              "Ordinary removal discarded fractional energy that fit");
+        helper.assertTrue(line.devices.remove(second, 1, true).equals("mcpl.ok.removed")
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
-              "Force removal failed to discard the fractional excess at capacity");
+              "Ordinary removal failed to discard the fractional excess at capacity");
         helper.succeed();
     }
 
@@ -425,6 +423,7 @@ public final class FusionGameTests {
                   "Cancelled upgrades were not refunded into the node claim slots");
             helper.assertTrue(line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued")
                   && line.devices.returns(Type.PUMP).getStackInSlot(0).isEmpty(), "Busy machines were returned before the batch boundary");
+            line.battery.add(line.battery.capacity(), false);
             restored.loadWithComponents(line.saveCustomOnly(registries), registries);
             helper.assertTrue(!restored.frozen() && restored.devices.hasMaintenance(), "Saved node removal did not resume");
             queued.set(true);
@@ -434,6 +433,9 @@ public final class FusionGameTests {
             helper.assertTrue(queued.get() && !restored.devices.hasMaintenance() && returned.getCount() == 2
                   && MekDevices.read(returned).spec().filter() && restored.devices.returns(Type.ROTARY).getStackInSlot(0).isEmpty()
                   && restored.devices.items.getStackInSlot(DeviceBay.INPUTS).isEmpty(), "Expected both filtered pumps in this node's claim slot");
+            helper.assertTrue(restored.battery.capacity() == LineBlockEntity.BASE_CAPACITY
+                  && restored.battery.stored() == LineBlockEntity.BASE_CAPACITY,
+                  "Queued ordinary retrieval did not settle excess energy when the batch ended");
             line.loadWithComponents(restored.saveCustomOnly(registries), registries);
             helper.assertTrue(ItemStack.matches(returned, line.devices.returns(Type.PUMP).getStackInSlot(0)), "Node claim items did not survive reload");
         });
