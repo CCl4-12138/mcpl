@@ -6,6 +6,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -129,7 +130,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     private static void validate(List<Node> nodes, List<Link> links) {
         Map<Integer, Node> byId = new HashMap<>();
-        var faces = new HashSet<String>();
+        var faces = new EnumMap<RelativeSide, List<Node>>(RelativeSide.class);
         int external = 0;
         for (Node node : nodes) {
             if (node.id() < 1 || node.id() > 65_535 || byId.putIfAbsent(node.id(), node) != null
@@ -137,8 +138,12 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             validatePorts(node);
             if (node.external()) {
                 external++;
-                var medium = node.externalPort().material().medium();
-                if (!faces.add(medium.name() + node.side().getSerializedName())) throw new IllegalArgumentException("Duplicate face for " + medium);
+                var bindings = faces.computeIfAbsent(node.side(), side -> new ArrayList<>());
+                var material = node.externalPort().material();
+                if (bindings.stream().anyMatch(other -> !canShareFace(node.kind(), material, other))) {
+                    throw new IllegalArgumentException("Conflicting " + material.medium() + " ports on " + node.face());
+                }
+                bindings.add(node);
             }
         }
         if (external > MAX_PORTS) throw new IllegalArgumentException("Too many external ports");
@@ -164,6 +169,12 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             for (Link link : links) if (link.from() == current && incoming.merge(link.to(), -1, Integer::sum) == 0) ready.add(link.to());
         }
         if (visited != nodes.size()) throw new IllegalArgumentException("Production graph contains a cycle");
+    }
+
+    public static boolean canShareFace(Kind kind, GraphMaterial material, Node binding) {
+        var other = binding.externalPort().material();
+        return material.medium() != other.medium()
+              || (material.medium() == Medium.ITEM && kind == binding.kind() && !material.equals(other));
     }
 
     private static void validatePorts(Node node) {

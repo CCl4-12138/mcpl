@@ -6,6 +6,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import java.util.List;
 import java.util.Objects;
 import mekanism.api.Action;
 import mekanism.api.RelativeSide;
@@ -15,6 +16,7 @@ import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismItems;
+import mekanism.common.tile.transmitter.TileEntityLogisticalTransporter;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import mekanism.common.tile.transmitter.TileEntityPressurizedTube;
 import mekanism.generators.common.registries.GeneratorsChemicals;
@@ -30,8 +32,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -414,6 +418,62 @@ public final class FusionGameTests {
         } catch (IllegalArgumentException expected) {
             helper.succeed();
         }
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphSharesItemFacesAndRoutesWithMekTransporter(GameTestHelper helper) {
+        var origin = new BlockPos(2, 1, 2);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var iron = material(GraphMaterial.Medium.ITEM, "minecraft:raw_iron");
+        var oak = material(GraphMaterial.Medium.ITEM, "minecraft:oak_log");
+        var nodes = List.of(external(1, true, iron, "left", 10, 30), external(2, true, oak, "left", 10, 60),
+              external(3, false, iron, "right", 100, 30), external(4, false, oak, "right", 100, 60));
+        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, 4));
+        line.replaceGraph(new GraphDefinition("Shared faces", nodes, links));
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        var right = RelativeSide.RIGHT.getDirection(line.facing());
+        var level = helper.getLevel();
+        var input = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), left);
+        var output = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), right);
+        helper.assertTrue(input != null && input.getSlots() == 2 && output != null && output.getSlots() == 2,
+              "Both ports must be exposed on each shared face");
+        var rawIron = new ItemStack(Items.RAW_IRON, 4);
+        var logs = new ItemStack(Items.OAK_LOG, 3);
+        helper.assertTrue(input.insertItem(0, logs, false).getCount() == 3 && input.insertItem(1, rawIron, false).getCount() == 4
+              && output.insertItem(0, rawIron, false).getCount() == 4 && input.insertItem(0, rawIron, true).isEmpty()
+              && input.getStackInSlot(0).isEmpty(), "Shared slots accepted the wrong item or mutated during simulation");
+        helper.assertTrue(input.insertItem(0, rawIron, false).isEmpty() && input.insertItem(1, logs, false).isEmpty()
+              && input.extractItem(0, 4, false).isEmpty(), "Each input must accept only its own material");
+        line.graph.tick(line, level);
+        helper.assertTrue(output.extractItem(0, 64, true).getCount() == 4 && output.extractItem(1, 64, true).getCount() == 3,
+              "Graph routing must preserve each material in its own output slot");
+
+        var moved = List.of(nodes.get(0), external(2, true, oak, "top", 10, 60), nodes.get(2), nodes.get(3));
+        line.replaceGraph(new GraphDefinition("Moved oak input", moved, links));
+        var reboundOutput = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), right);
+        var topInput = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), Direction.UP);
+        helper.assertTrue(output.extractItem(0, 64, false).isEmpty() && input.insertItem(1, logs, false).getCount() == 3
+              && reboundOutput != null && reboundOutput.getStackInSlot(0).getCount() == 4
+              && reboundOutput.getStackInSlot(1).getCount() == 3 && topInput != null && topInput.isItemValid(0, logs),
+              "Rebinding must preserve storage and invalidate old item handlers");
+        for (var conflict : List.of(external(5, true, iron, "left", 200, 20), external(5, false, oak, "left", 200, 20))) {
+            try {
+                new GraphDefinition("Conflicting face", List.of(nodes.getFirst(), conflict), List.of());
+                helper.fail("Duplicate items or mixed directions cannot share an item face");
+            } catch (IllegalArgumentException expected) {
+                helper.assertTrue(expected.getMessage().contains("Conflicting ITEM ports"), "Conflict failed for the wrong reason");
+            }
+        }
+        var pipePos = origin.relative(right);
+        var chestPos = pipePos.relative(right);
+        helper.setBlock(pipePos, MekanismBlocks.ULTIMATE_LOGISTICAL_TRANSPORTER.get());
+        helper.setBlock(chestPos, Blocks.CHEST);
+        TileEntityLogisticalTransporter pipe = helper.getBlockEntity(pipePos);
+        ChestBlockEntity chest = helper.getBlockEntity(chestPos);
+        pipe.getTransmitter().setConnectionTypeRaw(right.getOpposite(), ConnectionType.PULL);
+        helper.succeedWhen(() -> helper.assertTrue(chest.countItem(Items.RAW_IRON) == 4 && chest.countItem(Items.OAK_LOG) == 3,
+              "One Mekanism transporter must extract both materials from the shared output"));
     }
 
     @GameTest(template = "internal_test")

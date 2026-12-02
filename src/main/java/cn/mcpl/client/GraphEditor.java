@@ -287,7 +287,7 @@ final class GraphEditor {
     void bindMaterial(int id, GraphMaterial material) {
         var node = find(id);
         if (node == null || !node.external()) return;
-        String face = !node.face().isEmpty() && freeFace(node.face(), id, material) ? node.face() : nextFace(node, material);
+        String face = !node.face().isEmpty() && freeFace(node.face(), node, material) ? node.face() : nextFace(node, material);
         if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
         boolean output = node.kind() == Kind.OUTPUT;
         var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
@@ -330,9 +330,8 @@ final class GraphEditor {
     private void chooseFace() {
         var node = find(selected);
         if (node == null || !node.external() || node.ports().isEmpty()) { message("mcpl.graph.choose_external"); return; }
-        var material = node.externalPort().material();
-        screen.addWindow(new LineSideWindow(screen, node,
-              side -> occupyingFace(side.getSerializedName(), node.id(), material),
+        screen.addWindow(new LineSideWindow(screen, node, energyFace,
+              side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
                   replace(new Node(node.id(), node.kind(), node.ports(), "", face, node.x(), node.y()));
@@ -346,18 +345,18 @@ final class GraphEditor {
         for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(node.face())) start = i;
         for (int i = 1; i <= faces.length; i++) {
             String face = faces[(start + i) % faces.length].getSerializedName();
-            if (freeFace(face, node.id(), material)) return face;
+            if (freeFace(face, node, material)) return face;
         }
         return "";
     }
 
-    private boolean freeFace(String face, int id, GraphMaterial material) {
-        return occupyingFace(face, id, material) == null;
+    private boolean freeFace(String face, Node node, GraphMaterial material) {
+        return nodesOnFace(face, node.id()).stream().allMatch(binding -> GraphDefinition.canShareFace(node.kind(), material, binding));
     }
 
-    private Node occupyingFace(String face, int id, GraphMaterial material) {
+    private List<Node> nodesOnFace(String face, int id) {
         return nodes.stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)
-              && !node.ports().isEmpty() && node.externalPort().material().medium() == material.medium()).findFirst().orElse(null);
+              && !node.ports().isEmpty()).toList();
     }
 
     private void cycleEnergy() {

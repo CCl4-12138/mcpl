@@ -437,39 +437,51 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public IItemHandler itemPort(Direction side) {
-        var port = externalPort(TransmissionType.ITEM, side);
-        if (port == null) return null;
-        boolean input = port.input();
-        Tank storage = graph == null ? tank(port) : graph.tank(port);
+        var items = ports().stream().filter(port -> port.medium() == TransmissionType.ITEM && port.isOn(facing(), side)).toList();
+        if (items.isEmpty()) return null;
+        var storage = items.stream().map(this::tank).toList();
         return new IItemHandler() {
-            @Override public int getSlots() { return 1; }
+            @Override public int getSlots() { return items.size(); }
+
+            private LinePort activePort(int slot) {
+                if (slot < 0 || slot >= getSlots()) return null;
+                var port = items.get(slot);
+                return bound(port, side) ? port : null;
+            }
+
+            private boolean accepts(LinePort port, ItemStack stack) {
+                return port != null && port.input() && ItemStack.isSameItemSameComponents(port.item(), stack);
+            }
+
             @Override public ItemStack getStackInSlot(int slot) {
-                if (slot != 0 || !bound(port, side)) return ItemStack.EMPTY;
+                var port = activePort(slot);
+                if (port == null) return ItemStack.EMPTY;
                 ItemStack stack = port.item();
-                return stack.copyWithCount((int) Math.min(storage.amount(), stack.getMaxStackSize()));
+                return stack.copyWithCount((int) Math.min(storage.get(slot).amount(), stack.getMaxStackSize()));
             }
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-                if (!bound(port, side) || !isItemValid(slot, stack)) return stack;
-                int inserted = (int) storage.insert(stack.getCount(), simulate);
+                if (!accepts(activePort(slot), stack)) return stack;
+                int inserted = (int) storage.get(slot).insert(stack.getCount(), simulate);
                 if (!simulate && inserted != 0) setChanged();
                 return stack.copyWithCount(stack.getCount() - inserted);
             }
             @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
-                if (slot != 0 || input || !bound(port, side)) return ItemStack.EMPTY;
+                var port = activePort(slot);
+                if (port == null || port.input()) return ItemStack.EMPTY;
                 ItemStack result = port.item();
-                int taken = (int) storage.extract(Math.min(amount, result.getMaxStackSize()), simulate);
+                int taken = (int) storage.get(slot).extract(Math.min(amount, result.getMaxStackSize()), simulate);
                 if (!simulate && taken != 0) setChanged();
                 return result.copyWithCount(taken);
             }
-            @Override public int getSlotLimit(int slot) { return slot == 0 ? 64 : 0; }
+            @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
             @Override public boolean isItemValid(int slot, ItemStack stack) {
-                return slot == 0 && input && ItemStack.isSameItemSameComponents(port.item(), stack);
+                return accepts(activePort(slot), stack);
             }
         };
     }
 
     private boolean bound(LinePort port, Direction side) {
-        return available() && externalPort(port.medium(), side) == port;
+        return available() && port.isOn(facing(), side) && ports().stream().anyMatch(candidate -> candidate == port);
     }
 
     private LinePort externalPort(TransmissionType medium, Direction side) {

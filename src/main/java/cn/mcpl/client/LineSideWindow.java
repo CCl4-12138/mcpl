@@ -1,5 +1,6 @@
 package cn.mcpl.client;
 
+import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.LineDefinition;
@@ -42,8 +43,10 @@ final class LineSideWindow extends GuiWindow {
     private final boolean graphController;
     private final @Nullable Selection selection;
 
-    private record Selection(Node node, Function<RelativeSide, Node> occupant, Consumer<RelativeSide> apply) {
+    private record Selection(Node node, String energyFace, Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
         boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
+        boolean hasEnergy(RelativeSide face) { return energyFace.equals(face.getSerializedName()); }
+        boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalPort().material(), binding); }
     }
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
@@ -74,8 +77,9 @@ final class LineSideWindow extends GuiWindow {
         }
     }
 
-    LineSideWindow(LineScreen screen, Node node, Function<RelativeSide, Node> occupant, Consumer<RelativeSide> onSelect) {
-        this(screen, screen.getMenu()::view, new Selection(node, occupant, onSelect));
+    LineSideWindow(LineScreen screen, Node node, String energyFace, Function<RelativeSide, List<Node>> bindings,
+          Consumer<RelativeSide> onSelect) {
+        this(screen, screen.getMenu()::view, new Selection(node, energyFace, bindings, onSelect));
     }
 
     private LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, @Nullable Selection selection) {
@@ -103,20 +107,26 @@ final class LineSideWindow extends GuiWindow {
                 super.drawBackground(graphics, mouseX, mouseY, partialTick);
                 var item = neighbor(face);
                 int left = getRelativeX(), top = getRelativeY();
-                if (selection == null) {
-                    if (!item.isEmpty()) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
-                    return;
+                int count = bindingCount(face);
+                if (!item.isEmpty()) {
+                    if (selection == null && count == 0) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
+                    else GuiUtils.renderItem(graphics, item, left + 4, top + 2, 0.625F, font(), null, false);
                 }
-                if (!item.isEmpty()) GuiUtils.renderItem(graphics, item, left + 6, top + 2, 0.625F, font(), null, false);
-                String label = faceName(face).getString();
-                float scale = Math.min(0.8F, 18F / Math.max(1, font().width(label)));
-                var pose = graphics.pose();
-                pose.pushPose();
-                pose.translate(left + 11, top + (item.isEmpty() ? 8 : 14), 0);
-                pose.scale(scale, scale, 1);
-                graphics.drawString(font(), label, -font().width(label) / 2, 0, 0xffffffff, true);
-                pose.popPose();
-                if (selection.isCurrent(face)) graphics.renderOutline(left + 1, top + 1, 20, 20, 0xffffcd61);
+                if (count > 0) {
+                    graphics.fill(left + 13, top + 2, left + 21, top + 11, 0xff3c3528);
+                    graphics.drawString(font(), Integer.toString(count), left + 14, top + 2, 0xffffcd61, false);
+                }
+                if (selection != null) {
+                    String label = faceName(face).getString();
+                    float scale = Math.min(0.8F, 18F / Math.max(1, font().width(label)));
+                    var pose = graphics.pose();
+                    pose.pushPose();
+                    pose.translate(left + 11, top + (item.isEmpty() && count == 0 ? 8 : 14), 0);
+                    pose.scale(scale, scale, 1);
+                    graphics.drawString(font(), label, -font().width(label) / 2, 0, 0xffffffff, true);
+                    pose.popPose();
+                    if (selection.isCurrent(face)) graphics.renderOutline(left + 1, top + 1, 20, 20, 0xffffcd61);
+                }
             }
 
             @Override public void updateTooltip(int mouseX, int mouseY) {
@@ -125,7 +135,7 @@ final class LineSideWindow extends GuiWindow {
                 if (facing != null) title.append(" · ").append(direction(face.getDirection(facing)));
                 var tooltip = new ArrayList<Component>(3);
                 tooltip.add(title);
-                tooltip.add(faceDescription(screen, face));
+                appendFaceDetails(tooltip, screen, face);
                 var item = neighbor(face);
                 if (!item.isEmpty()) tooltip.add(item.getHoverName());
                 setTooltip(TooltipUtils.create(tooltip));
@@ -133,7 +143,9 @@ final class LineSideWindow extends GuiWindow {
         });
     }
 
-    private boolean canSelect(RelativeSide face) { return selection != null && selection.occupant().apply(face) == null; }
+    private boolean canSelect(RelativeSide face) {
+        return selection != null && selection.bindings().apply(face).stream().allMatch(selection::compatible);
+    }
 
     private boolean selectFace(RelativeSide face) {
         if (selection == null || !canSelect(face)) return false;
@@ -142,17 +154,34 @@ final class LineSideWindow extends GuiWindow {
         return true;
     }
 
-    private Component faceDescription(LineScreen screen, RelativeSide face) {
+    private int bindingCount(RelativeSide face) {
         if (selection != null) {
-            var occupant = selection.occupant().apply(face);
-            if (occupant != null) return Component.translatable("mcpl.side.occupied", occupant.id(), nodeLabel(occupant));
-            return Component.translatable(selection.isCurrent(face) ? "mcpl.side.current" : "mcpl.side.available");
+            return selection.bindings().apply(face).size() + (selection.hasEnergy(face) ? 1 : 0) + (selection.isCurrent(face) ? 1 : 0);
         }
-        var port = portOn(face);
-        if (port == null) return Component.translatable("mcpl.side.role.other_category", typeName(medium));
-        var graphNode = screen.getMenu().graphDefinition().nodes().stream().filter(node ->
-              node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
-        return graphNode == null ? Component.translatable("mcpl.side.role." + port.key()) : nodeLabel(graphNode);
+        return portsOn(face).size();
+    }
+
+    private void appendFaceDetails(List<Component> tooltip, LineScreen screen, RelativeSide face) {
+        if (selection != null) {
+            if (selection.isCurrent(face)) tooltip.add(Component.translatable("mcpl.side.current"));
+            else if (canSelect(face)) tooltip.add(Component.translatable(bindingCount(face) == 0 ? "mcpl.side.available" : "mcpl.side.share"));
+            for (var binding : selection.bindings().apply(face)) {
+                String key = selection.compatible(binding) ? "mcpl.side.binding" : "mcpl.side.conflict";
+                tooltip.add(Component.translatable(key, binding.id(), nodeLabel(binding)));
+            }
+            if (selection.hasEnergy(face)) tooltip.add(Component.translatable("mcpl.side.role.energy"));
+            return;
+        }
+        var bindings = portsOn(face);
+        if (bindings.stream().noneMatch(port -> port.medium() == medium)) {
+            tooltip.add(Component.translatable("mcpl.side.role.other_category", typeName(medium)));
+        }
+        for (var port : bindings) {
+            var graphNode = screen.getMenu().graphDefinition().nodes().stream().filter(node ->
+                  node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
+            tooltip.add(graphNode == null ? Component.translatable("mcpl.side.role." + port.key())
+                  : Component.translatable("mcpl.side.binding", graphNode.id(), nodeLabel(graphNode)));
+        }
     }
 
     private static Component nodeLabel(Node node) {
@@ -194,6 +223,10 @@ final class LineSideWindow extends GuiWindow {
         return ports.stream().filter(port -> port.medium() == medium && port.face() == face).findFirst().orElse(null);
     }
 
+    private List<LinePort> portsOn(RelativeSide face) {
+        return ports.stream().filter(port -> port.face() == face).toList();
+    }
+
     private static Component typeName(TransmissionType type) {
         return Component.translatable(type.getTranslationKey());
     }
@@ -220,6 +253,6 @@ final class LineSideWindow extends GuiWindow {
         if (port.medium() == TransmissionType.ENERGY) return DataType.ENERGY.getColor();
         if (port.input()) return DataType.INPUT.getColor();
         var first = ports.stream().filter(candidate -> candidate.medium() == port.medium() && !candidate.input()).findFirst();
-        return first.orElseThrow() == port ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
+        return first.orElseThrow().face() == port.face() ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
     }
 }
