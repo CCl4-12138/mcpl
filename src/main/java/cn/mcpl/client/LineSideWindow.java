@@ -1,9 +1,13 @@
 package cn.mcpl.client;
 
+import cn.mcpl.game.GraphDefinition.Kind;
+import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.game.LineDefinition;
 import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
 import mekanism.api.text.EnumColor;
@@ -33,18 +37,19 @@ final class LineSideWindow extends GuiWindow {
     private static final int HEIGHT = 126;
 
     private final Supplier<CompoundTag> view;
-    private final java.util.List<LinePort> ports;
+    private final List<LinePort> ports;
     private TransmissionType medium;
-    private final boolean editable;
+    private final boolean graphController;
+    private final @Nullable Selection selection;
+
+    private record Selection(Node node, Function<RelativeSide, Node> occupant, Consumer<RelativeSide> apply) {
+        boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
+    }
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
-        super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
-        this.view = view;
-        editable = screen.getMenu().definition() == cn.mcpl.game.LineDefinition.EMPTY;
-        ports = List.copyOf(screen.getMenu().ports());
+        this(screen, view, null);
         var media = ports.stream().map(LinePort::medium).distinct().toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
-        interactionStrategy = InteractionStrategy.NONE;
         int y = relativeY + 26;
         for (TransmissionType type : media) {
             var tab = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, type.getTransmission() + ".png"), screen,
@@ -67,6 +72,19 @@ final class LineSideWindow extends GuiWindow {
             addChild(tab);
             y += 27;
         }
+    }
+
+    LineSideWindow(LineScreen screen, Node node, Function<RelativeSide, Node> occupant, Consumer<RelativeSide> onSelect) {
+        this(screen, screen.getMenu()::view, new Selection(node, occupant, onSelect));
+    }
+
+    private LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, @Nullable Selection selection) {
+        super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
+        this.view = view;
+        this.selection = selection;
+        graphController = screen.getMenu().definition() == LineDefinition.EMPTY;
+        ports = List.copyOf(screen.getMenu().ports());
+        interactionStrategy = InteractionStrategy.NONE;
         addFace(screen, RelativeSide.TOP, 64, 36);
         addFace(screen, RelativeSide.LEFT, 40, 60);
         addFace(screen, RelativeSide.FRONT, 64, 60);
@@ -76,35 +94,73 @@ final class LineSideWindow extends GuiWindow {
     }
 
     private void addFace(LineScreen screen, RelativeSide face, int x, int y) {
-        addChild(new BasicColorButton(screen, relativeX + x, relativeY + y, 22, () -> color(portOn(face)),
-              (element, mouseX, mouseY) -> false, null) {
-            @Override public boolean isValidClickButton(int button) { return false; }
-            @Override protected int getButtonTextureY(boolean hovered) { return super.getButtonTextureY(false); }
+        addChild(new BasicColorButton(screen, relativeX + x, relativeY + y, 22, () -> faceColor(face),
+              (element, mouseX, mouseY) -> selectFace(face), null) {
+            @Override public boolean isValidClickButton(int button) { return canSelect(face) && super.isValidClickButton(button); }
+            @Override protected int getButtonTextureY(boolean hovered) { return super.getButtonTextureY(canSelect(face) && hovered); }
 
             @Override public void drawBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
                 super.drawBackground(graphics, mouseX, mouseY, partialTick);
                 var item = neighbor(face);
-                if (!item.isEmpty()) GuiUtils.renderItem(graphics, item, getRelativeX() + 3, getRelativeY() + 3, 1, font(), null, true);
+                int left = getRelativeX(), top = getRelativeY();
+                if (selection == null) {
+                    if (!item.isEmpty()) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
+                    return;
+                }
+                if (!item.isEmpty()) GuiUtils.renderItem(graphics, item, left + 6, top + 2, 0.625F, font(), null, false);
+                String label = faceName(face).getString();
+                float scale = Math.min(0.8F, 18F / Math.max(1, font().width(label)));
+                var pose = graphics.pose();
+                pose.pushPose();
+                pose.translate(left + 11, top + (item.isEmpty() ? 8 : 14), 0);
+                pose.scale(scale, scale, 1);
+                graphics.drawString(font(), label, -font().width(label) / 2, 0, 0xffffffff, true);
+                pose.popPose();
+                if (selection.isCurrent(face)) graphics.renderOutline(left + 1, top + 1, 20, 20, 0xffffcd61);
             }
 
             @Override public void updateTooltip(int mouseX, int mouseY) {
                 var facing = Direction.byName(view.get().getString("facing"));
-                var title = Component.translatable("mcpl.side.face." + face.getSerializedName());
+                var title = faceName(face);
                 if (facing != null) title.append(" · ").append(direction(face.getDirection(facing)));
-                var port = portOn(face);
                 var tooltip = new ArrayList<Component>(3);
                 tooltip.add(title);
-                var graphNode = port == null ? null : screen.getMenu().graphDefinition().nodes().stream().filter(node ->
-                      node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
-                tooltip.add(port == null ? Component.translatable("mcpl.side.role.other_category", typeName(medium))
-                      : graphNode == null ? Component.translatable("mcpl.side.role." + port.key())
-                      : Component.translatable(port.input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT").append(" · ")
-                            .append(graphNode.externalPort().material().name()));
+                tooltip.add(faceDescription(screen, face));
                 var item = neighbor(face);
                 if (!item.isEmpty()) tooltip.add(item.getHoverName());
                 setTooltip(TooltipUtils.create(tooltip));
             }
         });
+    }
+
+    private boolean canSelect(RelativeSide face) { return selection != null && selection.occupant().apply(face) == null; }
+
+    private boolean selectFace(RelativeSide face) {
+        if (selection == null || !canSelect(face)) return false;
+        selection.apply().accept(face);
+        close();
+        return true;
+    }
+
+    private Component faceDescription(LineScreen screen, RelativeSide face) {
+        if (selection != null) {
+            var occupant = selection.occupant().apply(face);
+            if (occupant != null) return Component.translatable("mcpl.side.occupied", occupant.id(), nodeLabel(occupant));
+            return Component.translatable(selection.isCurrent(face) ? "mcpl.side.current" : "mcpl.side.available");
+        }
+        var port = portOn(face);
+        if (port == null) return Component.translatable("mcpl.side.role.other_category", typeName(medium));
+        var graphNode = screen.getMenu().graphDefinition().nodes().stream().filter(node ->
+              node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
+        return graphNode == null ? Component.translatable("mcpl.side.role." + port.key()) : nodeLabel(graphNode);
+    }
+
+    private static Component nodeLabel(Node node) {
+        return Component.translatable("mcpl.graph.kind." + node.kind().name()).append(" · ").append(node.externalPort().material().name());
+    }
+
+    private static net.minecraft.network.chat.MutableComponent faceName(RelativeSide face) {
+        return Component.translatable("mcpl.side.face." + face.getSerializedName());
     }
 
     private ItemStack neighbor(RelativeSide face) {
@@ -119,11 +175,17 @@ final class LineSideWindow extends GuiWindow {
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         super.renderForeground(graphics, mouseX, mouseY);
+        if (selection != null) {
+            centered(graphics, Component.translatable("mcpl.side.choose"), 7);
+            centered(graphics, nodeLabel(selection.node()), 21);
+            centered(graphics, Component.translatable("mcpl.side.draft"), 112);
+            return;
+        }
         centered(graphics, Component.translatable("mcpl.side.category", typeName(medium)), 7);
         Direction facing = Direction.byName(view.get().getString("facing"));
         if (facing != null) {
             centered(graphics, Component.translatable("mcpl.side.facing", direction(facing)).append("  ·  ")
-                  .append(Component.translatable(editable
+                  .append(Component.translatable(graphController
                         ? "mcpl.side.edit_in_graph" : "mcpl.side.read_only")), 112);
         }
     }
@@ -142,7 +204,15 @@ final class LineSideWindow extends GuiWindow {
 
     private void centered(GuiGraphics graphics, Component text, int y) {
         var font = gui().font();
-        graphics.drawString(font, text, relativeX + (WIDTH - font.width(text)) / 2, relativeY + y, 0xff333333, false);
+        String label = font.plainSubstrByWidth(text.getString(), WIDTH - 14);
+        graphics.drawString(font, label, relativeX + (WIDTH - font.width(label)) / 2, relativeY + y, 0xff333333, false);
+    }
+
+    private EnumColor faceColor(RelativeSide face) {
+        if (selection == null) return color(portOn(face));
+        if (!canSelect(face)) return EnumColor.DARK_GRAY;
+        if (!selection.isCurrent(face)) return EnumColor.GRAY;
+        return (selection.node().kind() == Kind.INPUT ? DataType.INPUT : DataType.OUTPUT_1).getColor();
     }
 
     private EnumColor color(@Nullable LinePort port) {

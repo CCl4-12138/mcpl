@@ -85,7 +85,7 @@ final class GraphEditor {
         add.accept(button(274, 8, 37, "mcpl.graph.back", back));
         add.accept(button(7, 218, 48, "mcpl.graph.configure", this::configure));
         add.accept(button(58, 218, 37, "mcpl.graph.remove", this::remove));
-        add.accept(button(98, 218, 37, "mcpl.graph.face", this::cycleFace));
+        add.accept(button(98, 218, 37, "mcpl.graph.face", this::chooseFace));
         add.accept(button(138, 218, 40, "mcpl.graph.discard", this::toggleDiscard));
         add.accept(button(181, 218, 46, "mcpl.graph.energy_face", this::cycleEnergy));
         add.accept(button(230, 218, 39, "mcpl.blueprint.copy", this::copy));
@@ -323,14 +323,17 @@ final class GraphEditor {
         return Component.literal(in + " → " + out);
     }
 
-    private void cycleFace() {
+    private void chooseFace() {
         var node = find(selected);
         if (node == null || !node.external() || node.ports().isEmpty()) { message("mcpl.graph.choose_external"); return; }
-        String face = nextFace(node, node.externalPort().material());
-        if (!face.isEmpty()) {
-            replace(new Node(node.id(), node.kind(), node.ports(), "", face, node.x(), node.y()));
-            status = Component.translatable("mcpl.side.face." + face);
-        }
+        var material = node.externalPort().material();
+        screen.addWindow(new LineSideWindow(screen, node,
+              side -> occupyingFace(side.getSerializedName(), node.id(), material),
+              side -> {
+                  String face = side.getSerializedName();
+                  replace(new Node(node.id(), node.kind(), node.ports(), "", face, node.x(), node.y()));
+                  status = Component.translatable("mcpl.side.face_selected", Component.translatable("mcpl.side.face." + face));
+              }));
     }
 
     private String nextFace(Node node, GraphMaterial material) {
@@ -345,8 +348,12 @@ final class GraphEditor {
     }
 
     private boolean freeFace(String face, int id, GraphMaterial material) {
-        return nodes.stream().noneMatch(node -> node.id() != id && node.external() && node.face().equals(face)
-              && !node.ports().isEmpty() && node.externalPort().material().medium() == material.medium());
+        return occupyingFace(face, id, material) == null;
+    }
+
+    private Node occupyingFace(String face, int id, GraphMaterial material) {
+        return nodes.stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)
+              && !node.ports().isEmpty() && node.externalPort().material().medium() == material.medium()).findFirst().orElse(null);
     }
 
     private void cycleEnergy() {
