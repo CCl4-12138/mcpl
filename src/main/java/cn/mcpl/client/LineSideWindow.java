@@ -51,9 +51,10 @@ final class LineSideWindow extends GuiWindow {
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
         this(screen, view, null);
-        var media = ports.stream().map(LinePort::medium).distinct().toList();
+        var media = List.of(TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL, TransmissionType.ENERGY)
+              .stream().filter(type -> ports.stream().anyMatch(port -> port.medium() == type)).toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
-        int y = relativeY + 26;
+        int y = relativeY + 6;
         for (TransmissionType type : media) {
             var tab = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, type.getTransmission() + ".png"), screen,
                   type, relativeX - 26, y, 26, 18, true) {
@@ -73,7 +74,7 @@ final class LineSideWindow extends GuiWindow {
             };
             tab.setTooltip(TooltipUtils.create(typeName(type)));
             addChild(tab);
-            y += 27;
+            y += 28;
         }
     }
 
