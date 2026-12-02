@@ -8,7 +8,6 @@ import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.List;
 import java.util.TreeMap;
-import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -38,11 +37,7 @@ final class GraphRuntime {
             });
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
-        ports = definition.nodes().stream().filter(Node::external).map(node -> {
-            boolean input = node.kind() == Kind.INPUT;
-            return new LinePort(Integer.toString(node.id()), TransmissionType.ITEM, node.side(), input,
-                  EnrichmentRuntime.BUFFER_CAPACITY, null, null, input ? node::outputItem : node::inputItem, null);
-        }).toList();
+        ports = definition.itemPorts();
         moved = new long[definition.links().size()];
     }
 

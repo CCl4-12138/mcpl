@@ -42,6 +42,25 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 public final class FusionGameTests {
     private FusionGameTests() {}
 
+    @GameTest(template = "internal_test")
+    public static void localTankOperationsWorkOnHeldContainers(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.tank(FusionPort.WATER).insert(2_500, false);
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.BUCKET));
+        int water = LineRecovery.STORES.indexOf("water");
+        helper.assertTrue(LineRecovery.dump(line, water, 0, 2_500).equals("mcpl.error.pause_required"), "Running tank was dumped");
+        line.togglePause();
+        helper.assertTrue(LineRecovery.drain(line, water, 0, cursor.get(), cursor::set).equals("mcpl.ok.drained")
+              && cursor.get().is(Items.WATER_BUCKET) && line.tank(FusionPort.WATER).amount() == 1_500,
+              "Water was not placed in the held container");
+        helper.assertTrue(LineRecovery.dump(line, water, 0, 2_500).equals("mcpl.error.selection")
+              && LineRecovery.dump(line, water, 0, 1_500).equals("mcpl.ok.dumped") && line.tank(FusionPort.WATER).amount() == 0,
+              "Tank dump ignored the confirmed quantity");
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test", timeoutTicks = 360)
     public static void waterToFusionAndRestore(GameTestHelper helper) {
         BlockPos origin = new BlockPos(1, 1, 1);

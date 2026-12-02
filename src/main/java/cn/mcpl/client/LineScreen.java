@@ -1,14 +1,16 @@
 package cn.mcpl.client;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.LinePort;
-import java.util.ArrayList;
+import java.util.function.Consumer;
 import java.util.List;
 import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiMekanism;
 import mekanism.client.gui.element.GuiInsetElement;
+import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.SlotType;
 import mekanism.client.gui.element.slot.GuiSlot;
@@ -21,7 +23,6 @@ import mekanism.common.util.MekanismUtils.ResourceType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -37,21 +38,15 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LineScreen extends GuiMekanism<LineMenu> {
-    private enum Page { CONTROLLER, FLOW, MACHINE, TOWER, RECOVERY }
+    private enum Page { CONTROLLER, FLOW, MACHINE, TOWER }
 
     private final LineDashboard dashboard;
     private final LineMachinePanel machine;
     private final LineTowerPanel towers;
     private Page page = Page.CONTROLLER;
-    private Page recoveryParent = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.FLUID;
-    private int groupIndex;
-    private int stagingSlot;
-    private int towerIndex;
-    private int drainIndex;
-    private boolean drainTower;
-    private static final String[] DRAINS = {"water", "pump_water", "tower_water", "pump_output", "heavy", "brine",
-          "liquid", "lithium", "activation", "deuterium", "fuel_d", "tritium", "fuel_t", "fuel", "oxygen", "port_fuel", "port_oxygen"};
+    private GraphDefinition displayedGraph = GraphDefinition.EMPTY;
+    private Node selectedTowerNode;
     private static final int INK = 0xff263a3e;
 
     public LineScreen(LineMenu menu, Inventory inventory, Component title) {
@@ -80,15 +75,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             case MACHINE -> LineMachinePanel.WIDTH;
             case FLOW -> LineFlowPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
-            default -> 318;
         };
         imageHeight = switch (page) {
             case CONTROLLER, TOWER -> LineDashboard.HEIGHT;
             case MACHINE -> LineMachinePanel.HEIGHT;
             case FLOW -> LineFlowPanel.HEIGHT;
-            default -> 237;
         };
-        menu.setSlotsVisible(page == Page.RECOVERY, page != Page.FLOW);
+        menu.setSlotsVisible(false, page != Page.FLOW);
         super.init();
     }
 
@@ -117,9 +110,16 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addRenderableWidget(redstone);
             addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
             addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 62, 81, 36, () -> openPage(Page.FLOW));
-            if (menu.definition().ports().stream().anyMatch(port -> port.medium() == TransmissionType.FLUID
-                  || port.medium() == TransmissionType.CHEMICAL)) {
-                addNativeControl("mcpl.tab.recovery", "mcpl.tab.recovery", 8, 121, 51, () -> openRecovery(0));
+            addNativeControl("mcpl.control.pack", "mcpl.control.pack", 8, 121, 65, () -> send(LineMenu.PACK, 0, 0, 0));
+            if (menu.definition().ports().stream().anyMatch(port -> port.medium() == TransmissionType.CHEMICAL)) {
+                addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 8, 22, 52,
+                      () -> openTanks(0, List.of("water", "port_fuel", "port_oxygen")));
+            }
+            int slot = 0;
+            for (var node : menu.graphDefinition().nodes()) {
+                if (node.kind() != GraphDefinition.Kind.MACHINE) {
+                    addGraphSlot(this::addRenderableWidget, node, node.kind() == GraphDefinition.Kind.OUTPUT, 9 + slot++ * 26, 42);
+                }
             }
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
@@ -129,17 +129,47 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             if (menu.enrichment()) addWorkshopControls();
             else addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
             machine.addWidgets(this, this::addRenderableWidget);
+            if (!menu.enrichment() && machine.targetNode() < LineMenu.GRAPH_TARGET) {
+                addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 172, 22, 60,
+                      () -> openTanks(0, switch (Node.values()[machine.targetNode()]) {
+                          case PUMP -> List.of("pump_water", "pump_output");
+                          case SEPARATE -> List.of("heavy", "deuterium", "oxygen");
+                          case ROTARY -> List.of("liquid", "lithium");
+                          case ACTIVATE -> List.of("activation", "tritium");
+                          case INFUSE -> List.of("fuel_d", "fuel_t", "fuel");
+                          default -> List.of();
+                      }));
+            }
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));
-            towers.addWidgets(this, this::addRenderableWidget, this::openRecovery);
-        } else {
-            button(recoveryParent == Page.TOWER ? "mcpl.navigation.tower" : "mcpl.navigation.controller", 8, 25, 102,
-                  () -> openPage(recoveryParent));
-            button("mcpl.control.pause", 114, 25, 100, () -> send(LineMenu.PAUSE, 0, 0, 0));
-            buildRecoveryPanel();
+            addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 103, 21, 61, () -> openTanks(0,
+                  selectedTowerNode == Node.BRINE ? List.of("tower_water", "brine") : List.of("brine", "liquid")));
+            towers.addWidgets(this, this::addRenderableWidget, id -> openTanks(id, List.of("input", "output")));
         }
     }
 
+    void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, boolean input, int x, int y) {
+        final var item = input ? node.inputItem() : node.outputItem();
+        if (item.isEmpty()) return;
+        addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
+            @Override protected void drawContents(GuiGraphics graphics) {
+                long count = graphCount(node, input);
+                gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
+            }
+        }.hover(slot -> List.of(item.getHoverName(), Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096)))
+          .setRenderHover(true).click((element, mx, my) -> {
+              send(LineMenu.GRAPH_ITEM, node.id(), 0, input ? 0 : 1);
+              return true;
+          }));
+    }
+
+    private long graphCount(GraphDefinition.Node node, boolean input) {
+        return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(input ? "input" : "output");
+    }
+
+    private void openTanks(int tower, List<String> stores) {
+        if (getWindows().isEmpty() && !stores.isEmpty()) addWindow(new LineTankWindow(this, tower, stores));
+    }
     private void addNativeControl(String name, String tooltip, int x, int y, int width, Runnable action) {
         var button = new MekanismButton(this, x, y, width, 16, Component.translatable(name),
               (element, mouseX, mouseY) -> { action.run(); return true; }, null);
@@ -192,73 +222,26 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         init();
     }
 
-    private void openRecovery(int towerId) {
-        recoveryParent = page;
-        drainTower = towerId != 0;
-        drainIndex = 0;
-        var entries = menu.view().getList("towers", Tag.TAG_COMPOUND);
-        for (int i = 0; drainTower && i < entries.size(); i++) {
-            if (entries.getCompound(i).getInt("id") == towerId) {
-                towerIndex = i;
-                break;
-            }
-        }
-        openPage(Page.RECOVERY);
+    void send(int action, int target, int count, int options) {
+        if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
     }
-
-    private void button(String label, int x, int y, int width, Runnable action) {
-        addRenderableWidget(new LineButton(leftPos + x, topPos + y, width,
-              Component.translatable(label), ignored -> action.run()));
-    }
-
-    private void buildRecoveryPanel() {
-        button("mcpl.control.drain_source", 178, 78, 130, () -> { drainTower = !drainTower; drainIndex = 0; });
-        button("<", 178, 99, 25, () -> drainIndex--);
-        button(">", 283, 99, 25, () -> drainIndex++);
-        button("mcpl.control.drain", 178, 121, 130, () -> send(LineMenu.DRAIN,
-              drainTower ? selectedTower().getInt("id") : 0, drainSelection(), stagingSlot));
-        button("mcpl.control.cancel_batch", 178, 153, 130, () -> send(LineMenu.CANCEL_BATCH,
-              drainTower ? selectedTower().getInt("id") : selected().getInt("id"), 0, drainTower ? 1 : 0));
-        button("mcpl.control.cancel_maintenance", 178, 174, 130, () -> send(LineMenu.CANCEL_MAINTENANCE, 0, 0, 0));
-        button("<", 178, 194, 25, () -> selectRecoveryTarget(-1));
-        button(">", 283, 194, 25, () -> selectRecoveryTarget(1));
-        button("mcpl.control.pack", 178, 211, 130, () -> send(LineMenu.PACK, 0, 0, 0));
-    }
-
-    private void send(int action, int target, int count, int options) {
-        if (menu.view().getLong("session") == 0 || drainTower && page == Page.RECOVERY && target == 0 && (action == LineMenu.DRAIN || action == LineMenu.CANCEL_BATCH)) return;
-        PacketDistributor.sendToServer(menu.request(action, target, count, options));
-    }
-
-    private int drainSelection() { return Math.floorMod(drainIndex, drainTower ? 2 : DRAINS.length); }
-
-    private CompoundTag selected() {
-        var matches = new ArrayList<CompoundTag>();
-        for (Tag entry : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
-            var group = (CompoundTag) entry;
-            matches.add(group);
-        }
-        return matches.isEmpty() ? new CompoundTag() : matches.get(Math.floorMod(groupIndex, matches.size()));
-    }
-
-    private void selectRecoveryTarget(int direction) {
-        if (drainTower) towerIndex += direction;
-        else groupIndex += direction;
-    }
-
-    private CompoundTag selectedTower() {
-        var list = menu.view().getList("towers", Tag.TAG_COMPOUND);
-        return list.isEmpty() ? new CompoundTag() : list.getCompound(Math.floorMod(towerIndex, list.size()));
-    }
-
     @Override public boolean mouseClicked(double x, double y, int button) {
         if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
+        if (page == Page.FLOW && button == 0 && !menu.graphDefinition().nodes().isEmpty()) {
+            var node = GraphPanel.hit(menu.graphDefinition(), x - leftPos, y - topPos);
+            if (node != null && node.kind() == GraphDefinition.Kind.MACHINE) {
+                machine.select(node);
+                openPage(Page.MACHINE);
+                return true;
+            }
+        }
         if (page == Page.FLOW && button == 0) {
             Node clicked = LineFlowPanel.nodeAt(menu.definition(), x - leftPos, y - topPos);
             if (clicked != null) {
                 if (clicked.isPort()) {
                     openSides(clicked.port().medium());
                 } else if (clicked.towerStage() >= 0) {
+                    selectedTowerNode = clicked;
                     towers.select(clicked);
                     openPage(Page.TOWER);
                 } else {
@@ -268,22 +251,24 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 return true;
             }
         }
-        var slot = getSlotUnderMouse();
-        if (page == Page.RECOVERY && slot != null && slot.index >= 0 && slot.index < 18) stagingSlot = slot.index;
         return super.mouseClicked(x, y, button);
     }
 
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
+        if (displayedGraph != menu.graphDefinition()) {
+            displayedGraph = menu.graphDefinition();
+            if (page == Page.CONTROLLER) openPage(Page.CONTROLLER);
+        }
         if (page == Page.CONTROLLER) dashboard.sync();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
-        if (page == Page.FLOW) LineFlowPanel.tooltip(graphics, font, menu.definition(), menu.view(), x, y, x - leftPos, y - topPos);
+        if (page == Page.FLOW && menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.tooltip(graphics, font, menu.definition(), menu.view(), x, y, x - leftPos, y - topPos);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && !menu.enrichment() && getWindows().isEmpty() && page != Page.CONTROLLER) {
-            openPage(page == Page.MACHINE || page == Page.TOWER ? Page.FLOW : page == Page.RECOVERY ? recoveryParent : Page.CONTROLLER);
+            openPage(page == Page.MACHINE || page == Page.TOWER ? Page.FLOW : Page.CONTROLLER);
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -296,8 +281,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
             if (machine.depositFromInventory(slotId)) return;
-            if (menu.enrichment() && slot.getItem().getItem() instanceof ItemTierInstaller) {
-                send(LineMenu.FACTORY_DEPOSIT, 0, 0, slotId);
+            if (machine.type() == cn.mcpl.integration.MekDevices.Type.ENRICHER && slot.getItem().getItem() instanceof ItemTierInstaller) {
+                send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
                 return;
             }
             if (menu.enrichment() && getWindows().isEmpty() && slot.getItem().is(workshopPort(true).item().getItem())) {
@@ -315,49 +300,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
-        if (page != Page.RECOVERY) {
-            super.renderBg(graphics, delta, x, y);
-            if (page != Page.FLOW) {
-                for (var slot : menu.slots) {
-                    if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1,
-                          0, 0, 18, 18, 18, 18);
-                }
-            }
-            return;
-        }
-        int right = leftPos + imageWidth;
-        int bottom = topPos + imageHeight;
-        graphics.fill(leftPos, topPos, right, bottom, 0xffbac8c6);
-        graphics.fillGradient(leftPos + 3, topPos + 3, right - 3, bottom - 3, 0xffe7eeea, 0xffcad6d3);
-        graphics.renderOutline(leftPos, topPos, imageWidth, imageHeight, 0xff344e53);
-        graphics.renderOutline(leftPos + 2, topPos + 2, imageWidth - 4, imageHeight - 4, 0xffedf4ef);
-        graphics.fillGradient(leftPos + 4, topPos + 4, right - 4, topPos + 22, 0xff304c51, 0xff233b42);
-        graphics.fill(leftPos + 4, topPos + 22, right - 4, topPos + 23, 0xff74a89d);
-
-        well(graphics, 6, 61, 165, 39, 0xff9fbbb7);
-        well(graphics, 6, 111, 165, 21, 0xffb0c6c4);
-        well(graphics, 6, 146, 165, 80, 0xffbac9c7);
-        well(graphics, 174, 43, 138, 180, 0xffdce7e3);
+        super.renderBg(graphics, delta, x, y);
+        if (page == Page.FLOW) return;
         for (var slot : menu.slots) {
-            if (!slot.isActive()) continue;
-            int sx = leftPos + slot.x;
-            int sy = topPos + slot.y;
-            graphics.fill(sx - 1, sy - 1, sx + 17, sy + 17, 0xff6c8383);
-            graphics.fill(sx, sy, sx + 17, sy + 17, 0xfff0f6f0);
-            graphics.fill(sx, sy, sx + 16, sy + 16, slot.index < 18 ? 0xffacbfbb : 0xffbccac7);
-            if (slot.index == stagingSlot) {
-                graphics.renderOutline(sx - 1, sy - 1, 18, 18, 0xff337f6c);
-            }
+            if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1, 0, 0, 18, 18, 18, 18);
         }
     }
-
-    private void well(GuiGraphics graphics, int x, int y, int width, int height, int color) {
-        x += leftPos;
-        y += topPos;
-        graphics.fill(x, y, x + width, y + height, color);
-        graphics.renderOutline(x, y, width, height, 0xff8da5a4);
-    }
-
     @Override protected void drawForegroundText(GuiGraphics graphics, int x, int y) {
         CompoundTag view = menu.view();
         if (page == Page.CONTROLLER) {
@@ -366,7 +314,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.FLOW) {
-            LineFlowPanel.draw(graphics, font, menu.definition(), view, x - leftPos, y - topPos);
+            if (menu.graphDefinition().nodes().isEmpty()) LineFlowPanel.draw(graphics, font, menu.definition(), view, x - leftPos, y - topPos);
+            else GraphPanel.draw(graphics, font, menu, x - leftPos, y - topPos);
             return;
         }
         if (page == Page.MACHINE) {
@@ -379,29 +328,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
             return;
         }
-        draw(graphics, Component.translatable("mcpl.tab.recovery"), 9, 9, 260, 0xffe5f5ec);
-        draw(graphics, Component.translatable("mcpl.slots.input", stagingSlot + 1), 9, 52, 162);
-        draw(graphics, Component.translatable("mcpl.slots.return"), 9, 101, 162);
-        draw(graphics, playerInventoryTitle, 9, 138, 160);
-        String result = view.getBoolean("frozen") ? "mcpl.error.frozen" : view.getString("result");
-        if (view.getBoolean("maintenance_pending") && !view.getString("maintenance").isEmpty()) result = view.getString("maintenance");
-        else if (result.equals("mcpl.ok.queued")) result = view.getString("maintenance");
-        if (!result.isEmpty()) draw(graphics, Component.translatable(result), 9, 227, 300,
-              result.startsWith("mcpl.error.") ? 0xff782c2b : 0xff23594a);
-        int selection = drainSelection();
-        CompoundTag tower = selectedTower();
-        draw(graphics, Component.translatable(drainTower ? "mcpl.recover.tower" : "mcpl.recover.line",
-              tower.getInt("id")), 178, 49, 132);
-        long value = drainTower ? tower.getLong(selection == 0 ? "input" : "output")
-              : view.getCompound("tanks").getLong(DRAINS[selection]);
-        draw(graphics, Component.translatable(drainTower ? "mcpl.recover.tank_" + selection : "mcpl.tank." + DRAINS[selection]), 206, 103, 73);
-        draw(graphics, Component.literal(value + " mB"), 178, 64, 132);
-        draw(graphics, Component.translatable("mcpl.recover.needs_pause"), 178, 141, 132);
-        var group = selected();
-        draw(graphics, drainTower ? Component.translatable(tower.getInt("stage") == 0 ? "mcpl.graph.node.brine" : "mcpl.graph.node.distill")
-                    .append(" #" + tower.getInt("id"))
-              : group.isEmpty() ? Component.literal("–") : Component.translatable("block.mekanism." + group.getString("type"))
-                    .append(" #" + group.getInt("id")), 206, 199, 74);
     }
 
     private void draw(GuiGraphics graphics, Component label, int x, int y, int width) {

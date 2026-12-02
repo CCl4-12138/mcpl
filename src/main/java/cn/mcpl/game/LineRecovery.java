@@ -1,6 +1,8 @@
 package cn.mcpl.game;
 
 import cn.mcpl.core.Tank;
+import java.util.List;
+import java.util.function.Consumer;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
@@ -16,40 +18,73 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import org.jetbrains.annotations.Nullable;
 
-final class LineRecovery {
-    static final String[] STORES = {"water", "pump_water", "tower_water", "pump_output", "heavy", "brine",
-          "liquid", "lithium", "activation", "deuterium", "fuel_d", "tritium", "fuel_t", "fuel", "oxygen",
-          "port_fuel", "port_oxygen"};
+public final class LineRecovery {
+    public static final List<String> STORES = List.of("water", "pump_water", "tower_water", "pump_output", "heavy", "brine",
+          "liquid", "lithium", "activation", "deuterium", "fuel_d", "tritium", "fuel_t", "fuel", "oxygen", "port_fuel", "port_oxygen");
+
+    private record Access(Tank tank, @Nullable Fluid fluid, @Nullable Holder<Chemical> chemical) {}
 
     private LineRecovery() {}
 
-    static String drain(LineBlockEntity host, int selection, int towerId, int slot) {
+    static String dump(LineBlockEntity host, int selection, int towerId, long expected) {
         if (!host.paused()) return "mcpl.error.pause_required";
-        if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
-        if (slot < 0 || slot >= DeviceBay.INPUTS) return "mcpl.error.selection";
-        var tower = host.towers.towers.get(towerId);
-        if (towerId != 0) {
-            if (tower == null || selection < 0 || selection > 1) return "mcpl.error.selection";
-            Tank tank = selection == 0 ? tower.input : tower.output;
-            Fluid fluid = TowerAssembly.fluid(tower.stage, selection == 0);
-            return drainToContainer(host, tank, fluid, null, slot);
+        var access = access(host, selection, towerId);
+        if (access == null || expected <= 0 || access.tank().amount() != expected) return "mcpl.error.selection";
+        if (!ChemicalDisposal.canDiscard(access.tank())) return "mcpl.error.protected_material";
+        access.tank().extract(expected, false);
+        host.setChanged();
+        return "mcpl.ok.dumped";
+    }
+
+    static String drain(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive) {
+        if (!host.paused()) return "mcpl.error.pause_required";
+        var access = access(host, selection, towerId);
+        if (access == null) return "mcpl.error.selection";
+        if (access.tank().amount() == 0) return "mcpl.error.empty";
+        if (carried.isEmpty() || carried.getCount() != 1) return "mcpl.error.container";
+        ItemStack container = carried.copy();
+        long offered = access.tank().amount();
+        long moved;
+        if (access.fluid() != null) {
+            var handler = container.getCapability(Capabilities.FluidHandler.ITEM);
+            if (handler == null) return "mcpl.error.container";
+            moved = handler.fill(new FluidStack(access.fluid(), (int) Math.min(offered, Integer.MAX_VALUE)), FluidAction.EXECUTE);
+            container = handler.getContainer();
+        } else {
+            var handler = container.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.item());
+            if (handler == null) return "mcpl.error.container";
+            moved = offered - handler.insertChemical(new ChemicalStack(access.chemical(), offered), Action.EXECUTE).getAmount();
         }
-        if (selection < 0 || selection >= STORES.length) return "mcpl.error.selection";
-        String key = STORES[selection];
+        if (moved <= 0 || moved > offered || container.isEmpty() || container.getCount() != 1) return "mcpl.error.container";
+        access.tank().extract(moved, false);
+        receive.accept(container);
+        host.setChanged();
+        return "mcpl.ok.drained";
+    }
+
+    private static @Nullable Access access(LineBlockEntity host, int selection, int towerId) {
+        if (host.runtime == null) return null;
+        if (towerId != 0) {
+            var tower = host.towers.towers.get(towerId);
+            if (tower == null || selection < 0 || selection > 1) return null;
+            return new Access(selection == 0 ? tower.input : tower.output, TowerAssembly.fluid(tower.stage, selection == 0), null);
+        }
+        if (selection < 0 || selection >= STORES.size()) return null;
+        String key = STORES.get(selection);
         var port = recoveryPort(key);
-        if (port != null) return drainToContainer(host, host.tank(port), port.fluid(), port.chemical(), slot);
-        Tank tank = store(host, key);
+        if (port != null) return new Access(host.tank(port), port.fluid(), port.chemical());
+        Tank tank = host.runtime.store(key);
         return switch (key) {
-            case "pump_water", "tower_water" -> drainToContainer(host, tank, Fluids.WATER, null, slot);
-            case "pump_output", "heavy" -> drainToContainer(host, tank, MekanismFluids.HEAVY_WATER.get(), null, slot);
-            case "brine" -> drainToContainer(host, tank, MekanismFluids.BRINE.get(), null, slot);
-            case "liquid" -> drainToContainer(host, tank, MekanismFluids.LITHIUM.get(), null, slot);
-            case "lithium", "activation" -> drainToContainer(host, tank, null, MekanismChemicals.LITHIUM, slot);
-            case "deuterium", "fuel_d" -> drainToContainer(host, tank, null, GeneratorsChemicals.DEUTERIUM, slot);
-            case "tritium", "fuel_t" -> drainToContainer(host, tank, null, GeneratorsChemicals.TRITIUM, slot);
-            case "fuel" -> drainToContainer(host, tank, null, GeneratorsChemicals.FUSION_FUEL, slot);
-            case "oxygen" -> drainToContainer(host, tank, null, MekanismChemicals.OXYGEN, slot);
-            default -> "mcpl.error.selection";
+            case "pump_water", "tower_water" -> new Access(tank, Fluids.WATER, null);
+            case "pump_output", "heavy" -> new Access(tank, MekanismFluids.HEAVY_WATER.get(), null);
+            case "brine" -> new Access(tank, MekanismFluids.BRINE.get(), null);
+            case "liquid" -> new Access(tank, MekanismFluids.LITHIUM.get(), null);
+            case "lithium", "activation" -> new Access(tank, null, MekanismChemicals.LITHIUM);
+            case "deuterium", "fuel_d" -> new Access(tank, null, GeneratorsChemicals.DEUTERIUM);
+            case "tritium", "fuel_t" -> new Access(tank, null, GeneratorsChemicals.TRITIUM);
+            case "fuel" -> new Access(tank, null, GeneratorsChemicals.FUSION_FUEL);
+            case "oxygen" -> new Access(tank, null, MekanismChemicals.OXYGEN);
+            default -> null;
         };
     }
 
@@ -65,34 +100,6 @@ final class LineRecovery {
             case "port_oxygen" -> FusionPort.OXYGEN;
             default -> null;
         };
-    }
-
-    private static String drainToContainer(LineBlockEntity host, Tank tank, Fluid fluid, Holder<Chemical> chemical, int slot) {
-        if (tank.amount() == 0) return "mcpl.error.empty";
-        var plan = new ItemPlan(host.devices.items);
-        ItemStack container = plan.stack(slot).copyWithCount(1);
-        if (container.isEmpty()) return "mcpl.error.container";
-        long moved;
-        if (fluid != null) {
-            var handler = container.getCapability(Capabilities.FluidHandler.ITEM);
-            if (handler == null) return "mcpl.error.container";
-            int offered = (int) Math.min(tank.amount(), Integer.MAX_VALUE);
-            moved = handler.fill(new FluidStack(fluid, offered), FluidAction.EXECUTE);
-            container = handler.getContainer();
-        } else {
-            var handler = container.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.item());
-            if (handler == null) return "mcpl.error.container";
-            var remainder = handler.insertChemical(new ChemicalStack(chemical, tank.amount()), Action.EXECUTE);
-            moved = tank.amount() - remainder.getAmount();
-        }
-        if (moved <= 0 || moved > tank.amount() || container.isEmpty() || container.getCount() != 1) return "mcpl.error.container";
-        if (!DeviceBay.fitsStorage(container, host.getLevel().registryAccess())) return "mcpl.error.limit";
-        if (!plan.give(container, 1)) return "mcpl.error.return";
-        if (!plan.take(slot, 1)) return "mcpl.error.selection";
-        tank.extract(moved, false);
-        plan.commit();
-        host.setChanged();
-        return "mcpl.ok.drained";
     }
 
     static String cancelBatch(LineBlockEntity host, int id, boolean tower) {

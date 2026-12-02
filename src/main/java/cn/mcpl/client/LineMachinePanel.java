@@ -26,6 +26,7 @@ final class LineMachinePanel {
     private static final int UPGRADE_Y = 103;
     private final LineMenu menu;
     private Node node;
+    private cn.mcpl.game.GraphDefinition.Node graphNode;
     private int tier;
     private Upgrade selectedUpgrade;
     private int requestedCount = -1;
@@ -35,8 +36,20 @@ final class LineMachinePanel {
 
     void select(Node node) {
         this.node = node;
+        graphNode = null;
         tier = 0;
         chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
+    }
+
+    void select(cn.mcpl.game.GraphDefinition.Node node) {
+        select(Node.ENRICH);
+        graphNode = node;
+    }
+
+    int targetNode() { return graphNode == null ? node.ordinal() : LineMenu.GRAPH_TARGET + graphNode.id(); }
+
+    private CompoundTag state() {
+        return graphNode == null ? menu.view() : menu.view().getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
     }
 
     MekDevices.Type type() { return node.device(); }
@@ -56,7 +69,11 @@ final class LineMachinePanel {
                   .click((element, mx, my) -> useMachineSlot(selected)));
             addButton(screen, addWidget, x, 59, 41, tierLabel(rank), () -> chooseTier(selected));
         }
-        if (menu.enrichment()) addInstaller(screen, addWidget);
+        if (type() == MekDevices.Type.ENRICHER) addInstaller(screen, addWidget);
+        if (graphNode != null) {
+            screen.addGraphSlot(addWidget, graphNode, true, 198, 19);
+            screen.addGraphSlot(addWidget, graphNode, false, 220, 19);
+        }
 
         var upgrades = supportedUpgrades();
         for (int i = 0; i < upgrades.size(); i++) {
@@ -76,7 +93,7 @@ final class LineMachinePanel {
             addButton(screen, addWidget, 150, 123, 13, Component.literal("+"), () -> changeLevel(1));
             addButton(screen, addWidget, 169, 123, 27, Component.translatable("mcpl.pool.apply"), this::apply);
             addButton(screen, addWidget, 199, 123, 33, Component.translatable("mcpl.pool.cancel_short"),
-                  () -> send(LineMenu.POOL_CANCEL, node.ordinal(), 0, 0));
+              () -> send(LineMenu.POOL_CANCEL, targetNode(), 0, 0));
         }
     }
 
@@ -94,11 +111,11 @@ final class LineMachinePanel {
               .setRenderHover(true)
               .click((element, mx, my) -> {
                   boolean empty = menu.getCarried().isEmpty();
-                  send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, 0, 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
+                  send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
                   return true;
               }));
         addButton(screen, addWidget, 161, 87, 71, Component.translatable("mcpl.pilot.confirm_button"), () -> {
-            if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen));
+            if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), this::state));
         });
     }
 
@@ -106,7 +123,7 @@ final class LineMachinePanel {
         ItemStack stack = menu.slots.get(slot).getItem();
         for (int rank = 0; rank < tierCount(); rank++) {
             if (stack.is(type().item(rank))) {
-                send(LineMenu.NODE_INSTALL, node.ordinal(), 0, slot);
+                send(LineMenu.NODE_INSTALL, targetNode(), 0, slot);
                 return true;
             }
         }
@@ -117,7 +134,7 @@ final class LineMachinePanel {
         ItemStack stack = menu.slots.get(slot).getItem();
         for (Upgrade upgrade : supportedUpgrades()) {
             if (stack.is(MekDevices.upgradeItems().get(upgrade))) {
-                send(LineMenu.POOL_DEPOSIT, node.ordinal(), upgrade.ordinal(), slot);
+                send(LineMenu.POOL_DEPOSIT, targetNode(), upgrade.ordinal(), slot);
                 return true;
             }
         }
@@ -140,20 +157,20 @@ final class LineMachinePanel {
         chooseTier(rank);
         if (!menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
-            send(LineMenu.NODE_INSTALL, node.ordinal(), 0, -1);
+            send(LineMenu.NODE_INSTALL, targetNode(), 0, -1);
             return true;
         }
         int count = stackInfo(rank).count();
-        if (count > 0) send(LineMenu.STACK_REMOVE, node.ordinal(), count, rank);
+        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, rank);
         return true;
     }
 
     private boolean movePoolItem(Upgrade upgrade) {
         if (selectedUpgrade != upgrade) chooseUpgrade(upgrade);
         if (menu.getCarried().isEmpty()) {
-            send(LineMenu.POOL_WITHDRAW, node.ordinal(), upgrade.ordinal(), Screen.hasShiftDown() ? 1 : 0);
+            send(LineMenu.POOL_WITHDRAW, targetNode(), upgrade.ordinal(), Screen.hasShiftDown() ? 1 : 0);
         } else {
-            send(LineMenu.POOL_DEPOSIT, node.ordinal(), upgrade.ordinal(), -1);
+            send(LineMenu.POOL_DEPOSIT, targetNode(), upgrade.ordinal(), -1);
         }
         return true;
     }
@@ -162,7 +179,7 @@ final class LineMachinePanel {
         return List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.FILTER, Upgrade.MUFFLING).stream().filter(type()::supports).toList();
     }
 
-    private int tierCount() { return menu.enrichment() ? 5 : 1; }
+    private int tierCount() { return type() == MekDevices.Type.ENRICHER ? 5 : 1; }
     private static int machineX(int rank) { return 8 + 46 * rank; }
     private static int upgradeX(int index) { return 8 + 75 * index; }
 
@@ -176,7 +193,7 @@ final class LineMachinePanel {
         int upgraded = 0;
         int minLevel = Integer.MAX_VALUE;
         int maxLevel = 0;
-        for (Tag tag : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
+        for (Tag tag : state().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) tag;
             if (!type().key().equals(group.getString("type")) || group.getInt("tier") != rank) continue;
             int devices = group.getInt("count");
@@ -198,8 +215,8 @@ final class LineMachinePanel {
         return new StackInfo(count, idle, upgraded, minLevel == Integer.MAX_VALUE ? 0 : minLevel, maxLevel);
     }
 
-    private CompoundTag pool() { return menu.view().getCompound("upgrade_pools").getCompound(type().key()); }
-    private CompoundTag installer() { return menu.view().getCompound("installers"); }
+    private CompoundTag pool() { return state().getCompound("upgrade_pools").getCompound(type().key()); }
+    private CompoundTag installer() { return state().getCompound("installers"); }
     private CompoundTag balance(Upgrade upgrade) { return pool().getCompound(upgrade.getSerializedName()); }
     private CompoundTag target() { return pool().getCompound("target"); }
 
@@ -233,7 +250,7 @@ final class LineMachinePanel {
     private void apply() {
         var stack = stackInfo(tier);
         if (selectedUpgrade == null || stack.count() == 0) return;
-        send(LineMenu.STACK_ALLOCATE, node.ordinal(), count(stack), tier << 8 | selectedUpgrade.ordinal() << 4 | level(stack));
+        send(LineMenu.STACK_ALLOCATE, targetNode(), count(stack), tier << 8 | selectedUpgrade.ordinal() << 4 | level(stack));
     }
 
     private List<Component> machineTooltip(int rank) {
@@ -275,7 +292,7 @@ final class LineMachinePanel {
         var stack = stackInfo(tier);
         centered(graphics, font, Component.translatable("mcpl.machine.stack_summary", tierLabel(tier), stack.count(),
               stack.idle(), stack.count() * type().channels(tier)), WIDTH / 2, 74, WIDTH - 16);
-        if (menu.enrichment()) {
+        if (type() == MekDevices.Type.ENRICHER) {
             var preview = installer();
             int from = preview.getInt("from");
             Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.pilot.insert_installer")
@@ -309,7 +326,8 @@ final class LineMachinePanel {
         var view = menu.view();
         if (view.getBoolean("frozen")) return Component.translatable("mcpl.error.frozen");
         String result = view.getString("result");
-        if (!type().key().equals(view.getString("result_node"))) result = "";
+        String key = graphNode == null ? type().key() : Integer.toString(graphNode.id());
+        if (!key.equals(view.getString("result_node"))) result = "";
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
         var target = target();
         if (!target.isEmpty()) {

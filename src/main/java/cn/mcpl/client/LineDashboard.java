@@ -133,7 +133,7 @@ final class LineDashboard {
         String result = view.getString("result");
         if (result.startsWith("mcpl.error.")) return result;
         if (view.getLong("session") == 0) return "mcpl.reason.idle";
-        if (menu.definition().cards().isEmpty()) return "mcpl.line.empty";
+        if (menu.definition().cards().isEmpty() && menu.graphDefinition().nodes().isEmpty()) return "mcpl.line.empty";
         if (view.getBoolean("paused")) return "mcpl.status.paused";
         if (!view.getBoolean("enabled")) return "mcpl.dashboard.redstone_wait";
         if (view.getBoolean("output_active")) return "mcpl.dashboard.producing";
@@ -150,7 +150,8 @@ final class LineDashboard {
     }
 
     void draw(GuiGraphics graphics, Font font, CompoundTag view) {
-        centered(graphics, font, menu.definition().title(), WIDTH / 2, 10, WIDTH - 16);
+        var name = menu.graphDefinition().name();
+        centered(graphics, font, name.isBlank() ? menu.definition().title() : Component.literal(name), WIDTH / 2, 10, WIDTH - 16);
         drawLabels(graphics, font, inputs, 13);
         drawLabels(graphics, font, outputs, 101);
         graphics.fill(9, 112, 13, 116, active(view) ? 0xff3e852f : 0xff846937);

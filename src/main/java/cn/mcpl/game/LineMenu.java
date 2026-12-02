@@ -8,6 +8,7 @@ import mekanism.api.Upgrade;
 import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -46,10 +47,14 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_CANCEL = 29;
     public static final int STACK_REMOVE = 31;
     public static final int STACK_ALLOCATE = 32;
+    public static final int DUMP = 33;
+    public static final int GRAPH_ITEM = 34;
+    public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
     private final LineDefinition definition;
     private CompoundTag view = new CompoundTag();
+    private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private String result = "";
     private String resultNode = "";
     private int lastSequence;
@@ -109,7 +114,15 @@ public final class LineMenu extends AbstractContainerMenu {
     public CompoundTag view() { return view; }
     public LineDefinition definition() { return definition; }
     public boolean enrichment() { return definition == LineDefinition.ENRICHMENT; }
-    void acceptView(CompoundTag state) { if (state != null) view = state; }
+    public GraphDefinition graphDefinition() { return graphDefinition; }
+    void acceptView(CompoundTag state) {
+        if (state == null) return;
+        if (!state.getCompound("graph").equals(view.getCompound("graph"))) {
+            graphDefinition = state.contains("graph") ? GraphDefinition.CODEC.parse(NbtOps.INSTANCE, state.get("graph"))
+                  .result().orElse(GraphDefinition.EMPTY) : GraphDefinition.EMPTY;
+        }
+        view = state;
+    }
     public LinePackets.Command request(int action, int target, int amount, int options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
     }
@@ -164,35 +177,37 @@ public final class LineMenu extends AbstractContainerMenu {
                 if (type == null || settings < 0 || settings > 4 || !getCarried().isEmpty()) {
                     yield "mcpl.error.selection";
                 }
-                resultNode = type.key();
-                yield line.devices.forceStack(type, settings, count, this::setCarried);
+                resultNode = nodeKey(target, type);
+                yield nodeBay(target).forceStack(type, settings, count, this::setCarried);
             }
             case STACK_ALLOCATE -> {
                 Type type = nodeType(target);
                 int tier = settings >> 8;
                 int kind = settings >> 4 & 15;
                 if (type == null || tier < 0 || tier > 4 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
-                resultNode = type.key();
-                yield line.devices.planTierAllocation(type, tier, count, Upgrade.values()[kind], settings & 15);
+                resultNode = nodeKey(target, type);
+                yield nodeBay(target).planTierAllocation(type, tier, count, Upgrade.values()[kind], settings & 15);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case WORKSHOP_INPUT, WORKSHOP_OUTPUT -> moveWorkshopItem(player, packet.action() == WORKSHOP_INPUT, settings);
-            case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, settings);
+            case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
             case FACTORY_APPLY -> {
-                if (!enrichment()) yield "mcpl.error.selection";
-                resultNode = Type.ENRICHER.key();
-                yield line.workshop.installers.request(count, settings);
+                var installers = installerBay(target);
+                if (installers == null) yield "mcpl.error.selection";
+                resultNode = nodeKey(target, Type.ENRICHER);
+                yield installers.request(count, settings);
             }
             case FACTORY_CANCEL -> {
-                if (!enrichment()) yield "mcpl.error.selection";
-                resultNode = Type.ENRICHER.key();
-                yield line.workshop.installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
+                var installers = installerBay(target);
+                if (installers == null) yield "mcpl.error.selection";
+                resultNode = nodeKey(target, Type.ENRICHER);
+                yield installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
             case POOL_CANCEL -> {
                 Type type = nodeType(target);
                 if (type == null) yield "mcpl.error.selection";
-                resultNode = type.key();
-                yield line.devices.cancelAllocation(type) ? "mcpl.ok.cancelled" : "mcpl.error.selection";
+                resultNode = nodeKey(target, type);
+                yield nodeBay(target).cancelAllocation(type) ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
             case ASSEMBLE -> {
                 if (line.runtime == null) yield "mcpl.error.selection";
@@ -215,7 +230,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 setTowerResult(target);
                 yield line.towers.power(target, settings);
             }
-            case DRAIN -> line.runtime == null ? "mcpl.error.selection" : LineRecovery.drain(line, count, target, settings);
+            case DRAIN -> LineRecovery.drain(line, count, target, getCarried(), this::setCarried);
+            case DUMP -> LineRecovery.dump(line, count, target, settings);
+            case GRAPH_ITEM -> moveGraphItem(target, settings == 0);
             case CANCEL_BATCH -> LineRecovery.cancelBatch(line, target, settings != 0);
             case CANCEL_MAINTENANCE -> line.devices.cancelMaintenance();
             case PACK -> line.pack(player);
@@ -244,15 +261,15 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private String installFromPlayer(int node, int count, int source) {
-        var nodes = Node.values();
-        if (node < 0 || node >= nodes.length || nodes[node].device() == null || (source != -1 && !isPlayerSlot(source)) || count < 0) {
+        Type type = nodeType(node);
+        if (type == null || (source != -1 && !isPlayerSlot(source)) || count < 0) {
             return "mcpl.error.selection";
         }
-        resultNode = nodes[node].device().key();
+        resultNode = nodeKey(node, type);
         Slot slot = source == -1 ? null : slots.get(source);
         ItemStack stack = slot == null ? getCarried() : slot.getItem();
         int installed = count == 0 ? stack.getCount() : count;
-        String status = line.devices.installShared(stack, installed, nodes[node].device());
+        String status = nodeBay(node).installShared(stack, installed, type);
         if (status.equals("mcpl.ok.installed")) {
             ItemStack remainder = stack.copyWithCount(stack.getCount() - installed);
             if (slot == null) setCarried(remainder);
@@ -262,10 +279,48 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     private @Nullable Type nodeType(int node) {
+        if (node >= GRAPH_TARGET) return graphMachine(node) == null ? null : Type.ENRICHER;
         var nodes = Node.values();
         if (node < 0 || node >= nodes.length) return null;
         Type type = nodes[node].device();
         return type == null || !line.accepts(type) ? null : type;
+    }
+
+    private String nodeKey(int target, Type type) { return target >= GRAPH_TARGET ? Integer.toString(target - GRAPH_TARGET) : type.key(); }
+    private @Nullable EnrichmentRuntime graphMachine(int target) {
+        if (line.graph == null || target < GRAPH_TARGET) return null;
+        var node = line.graph.nodes.get(target - GRAPH_TARGET);
+        return node == null ? null : node.machine();
+    }
+    private DeviceBay nodeBay(int target) { return target >= GRAPH_TARGET ? graphMachine(target).devices : line.devices; }
+    private @Nullable FactoryInstallers installerBay(int target) {
+        if (target < GRAPH_TARGET) return line.workshop == null ? null : line.workshop.installers;
+        var machine = graphMachine(target);
+        return machine == null ? null : machine.installers;
+    }
+
+    private String moveGraphItem(int id, boolean first) {
+        if (line.graph == null) return "mcpl.error.selection";
+        var node = line.graph.nodes.get(id);
+        if (node == null) return "mcpl.error.selection";
+        resultNode = Integer.toString(id);
+        var tank = first ? node.input() : node.output();
+        var prototype = first ? node.definition().inputItem() : node.definition().outputItem();
+        if (tank == null || prototype.isEmpty()) return "mcpl.error.selection";
+        var carried = getCarried();
+        if (carried.isEmpty()) {
+            int count = (int) tank.extract(prototype.getMaxStackSize(), false);
+            if (count == 0) return "mcpl.error.empty";
+            setCarried(prototype.copyWithCount(count));
+        } else {
+            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !first && node.machine() != null
+                  || !ItemStack.isSameItemSameComponents(prototype, carried)) return "mcpl.error.container";
+            int count = (int) tank.insert(carried.getCount(), false);
+            if (count == 0) return "mcpl.error.limit";
+            setCarried(carried.copyWithCount(carried.getCount() - count));
+        }
+        line.setChanged();
+        return "";
     }
 
     private String moveWorkshopItem(Player player, boolean input, int options) {
@@ -296,10 +351,10 @@ public final class LineMenu extends AbstractContainerMenu {
         return "";
     }
 
-    private String moveInstaller(Player player, boolean deposit, int options) {
-        if (!enrichment()) return "mcpl.error.selection";
-        resultNode = Type.ENRICHER.key();
-        var bay = line.workshop.installers;
+    private String moveInstaller(Player player, boolean deposit, int target, int options) {
+        var bay = installerBay(target);
+        if (bay == null) return "mcpl.error.selection";
+        resultNode = nodeKey(target, Type.ENRICHER);
         if (deposit) {
             if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
             Slot slot = options == -1 ? null : slots.get(options);
@@ -326,7 +381,8 @@ public final class LineMenu extends AbstractContainerMenu {
     private String movePoolItem(Player player, boolean deposit, int node, int kind, int options) {
         Type type = nodeType(node);
         if (type == null || kind < 0 || kind >= Upgrade.values().length) return "mcpl.error.selection";
-        resultNode = type.key();
+        resultNode = nodeKey(node, type);
+        var bay = nodeBay(node);
         Upgrade upgrade = Upgrade.values()[kind];
         if (!type.supports(upgrade)) return "mcpl.error.upgrades";
         var item = new ItemStack(MekDevices.upgradeItems().get(upgrade));
@@ -335,14 +391,14 @@ public final class LineMenu extends AbstractContainerMenu {
             Slot slot = options == -1 ? null : slots.get(options);
             ItemStack stack = slot == null ? getCarried() : slot.getItem();
             if (!ItemStack.isSameItemSameComponents(item, stack)) return "mcpl.error.upgrades";
-            int inserted = line.devices.deposit(type, upgrade, stack);
+            int inserted = bay.deposit(type, upgrade, stack);
             if (inserted == 0) return "mcpl.error.pool_full";
             ItemStack remainder = stack.copyWithCount(stack.getCount() - inserted);
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
         } else {
             if (!getCarried().isEmpty() || options < 0 || options > 1) return "mcpl.error.selection";
-            int count = Math.min(item.getMaxStackSize(), line.devices.withdrawable(type, upgrade));
+            int count = Math.min(item.getMaxStackSize(), bay.withdrawable(type, upgrade));
             if (count == 0) return "mcpl.error.pool_empty";
             if (options == 1) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
@@ -351,7 +407,7 @@ public final class LineMenu extends AbstractContainerMenu {
             } else {
                 setCarried(item.copyWithCount(count));
             }
-            line.devices.withdraw(type, upgrade, count);
+            bay.withdraw(type, upgrade, count);
         }
         return "";
     }
@@ -374,27 +430,11 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("result_node", resultNode);
         data.putString("maintenance", line.devices.maintenanceStatus());
         data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
-        ListTag groups = new ListTag();
-        for (var group : line.devices.groups()) {
-            CompoundTag entry = DeviceBay.writeSpec(group.spec());
-            entry.putInt("id", group.id());
-            entry.putInt("count", group.count());
-            entry.putInt("idle", group.idle());
-            if (group.batch != null) {
-                entry.putInt("participants", group.batch.participants());
-                entry.putInt("remaining", group.batch.remaining());
-                var progress = group.batch.state().buckets().keySet();
-                entry.putInt("progress_min", progress.stream().mapToInt(Integer::intValue).min().orElse(0));
-                entry.putInt("progress_max", progress.stream().mapToInt(Integer::intValue).max().orElse(0));
-                entry.putInt("period", group.batch.period());
-            }
-            groups.add(entry);
-        }
-        data.put("groups", groups);
-        if (!line.frozen()) putUpgradePools(data);
+        putGroups(data, line.devices);
+        if (!line.frozen()) putUpgradePools(data, line.devices);
         if (enrichment() && !line.frozen()) {
             data.putString("workshop_status", line.workshop.reason(line.getLevel()));
-            putFactoryPreview(data);
+            putFactoryPreview(data, line.workshop.installers);
         }
         ListTag towers = new ListTag();
         for (var tower : line.towers.towers.values()) {
@@ -428,35 +468,78 @@ public final class LineMenu extends AbstractContainerMenu {
             for (String key : LineRecovery.STORES) tanks.putLong(key, LineRecovery.store(line, key).amount());
             data.put("tanks", tanks);
         }
+        if (line.graph != null && !line.frozen()) putGraph(data);
         if (!data.equals(view)) {
             view = data;
             PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));
         }
     }
 
-    private void putUpgradePools(CompoundTag view) {
+    private void putGraph(CompoundTag view) {
+        var graph = line.graph;
+        view.put("graph", GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, graph.definition).getOrThrow());
+        var states = new CompoundTag();
+        graph.nodes.forEach((id, node) -> {
+            var state = new CompoundTag();
+            if (node.input() != null) state.putLong("input", node.input().amount());
+            if (node.output() != null) state.putLong("output", node.output().amount());
+            if (node.machine() != null) {
+                putGroups(state, node.machine().devices);
+                putUpgradePools(state, node.machine().devices);
+                putFactoryPreview(state, node.machine().installers);
+                state.putString("reason", node.machine().reason(line.getLevel()));
+            }
+            states.put(Integer.toString(id), state);
+        });
+        view.put("graph_nodes", states);
+        var lines = new long[graph.definition.links().size()];
+        for (int i = 0; i < lines.length; i++) lines[i] = graph.moved(i);
+        view.putLongArray("graph_flows", lines);
+    }
+
+    private static void putGroups(CompoundTag view, DeviceBay bay) {
+        ListTag groups = new ListTag();
+        for (var group : bay.groups()) {
+            CompoundTag entry = DeviceBay.writeSpec(group.spec());
+            entry.putInt("id", group.id());
+            entry.putInt("count", group.count());
+            entry.putInt("idle", group.idle());
+            if (group.batch != null) {
+                entry.putInt("participants", group.batch.participants());
+                entry.putInt("remaining", group.batch.remaining());
+                var progress = group.batch.state().buckets().keySet();
+                entry.putInt("progress_min", progress.stream().mapToInt(Integer::intValue).min().orElse(0));
+                entry.putInt("progress_max", progress.stream().mapToInt(Integer::intValue).max().orElse(0));
+                entry.putInt("period", group.batch.period());
+            }
+            groups.add(entry);
+        }
+        view.put("groups", groups);
+    }
+
+    private static void putUpgradePools(CompoundTag view, DeviceBay bay) {
         CompoundTag pools = new CompoundTag();
         for (Type type : DeviceBay.NODE_TYPES) {
-            if (!line.accepts(type)) continue;
+            if (!bay.accepts(type)) continue;
             CompoundTag pool = new CompoundTag();
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;
                 CompoundTag counts = new CompoundTag();
-                counts.putInt("held", line.devices.held(type, upgrade));
-                counts.putInt("free", line.devices.withdrawable(type, upgrade));
-                counts.putInt("active", line.devices.allocated(type, upgrade));
-                counts.putInt("reserved", line.devices.prepaid(type, upgrade) + line.devices.reserved(type, upgrade));
+                counts.putInt("held", bay.held(type, upgrade));
+                counts.putInt("free", bay.withdrawable(type, upgrade));
+                counts.putInt("active", bay.allocated(type, upgrade));
+                counts.putInt("reserved", bay.prepaid(type, upgrade) + bay.reserved(type, upgrade));
                 pool.put(upgrade.getSerializedName(), counts);
             }
-            var target = line.devices.allocation(type);
+            var target = bay.allocation(type);
             if (target != null) {
                 CompoundTag request = new CompoundTag();
                 request.putInt("group", target.group());
                 request.putInt("count", target.count());
                 request.putInt("upgrade", target.upgrade().ordinal());
                 request.putInt("level", target.level());
-                request.putInt("missing", line.devices.missing(type));
-                request.putString("status", line.devices.allocationStatus(type));
+                request.putInt("missing", bay.missing(type));
+                request.putString("status", bay.allocationStatus(type));
                 pool.put("target", request);
             }
             pools.put(type.key(), pool);
@@ -464,8 +547,7 @@ public final class LineMenu extends AbstractContainerMenu {
         view.put("upgrade_pools", pools);
     }
 
-    private void putFactoryPreview(CompoundTag view) {
-        var bay = line.workshop.installers;
+    private static void putFactoryPreview(CompoundTag view, FactoryInstallers bay) {
         var summary = new CompoundTag();
         summary.putInt("from", bay.from());
         summary.putInt("stock", bay.stock());

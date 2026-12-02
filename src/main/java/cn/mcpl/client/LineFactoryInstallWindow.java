@@ -22,11 +22,15 @@ final class LineFactoryInstallWindow extends GuiWindow {
     private static final int WIDTH = 172;
     private static final int HEIGHT = 127;
     private final LineMenu menu;
+    private final int target;
+    private final java.util.function.Supplier<CompoundTag> state;
     private int requested;
 
-    LineFactoryInstallWindow(LineScreen screen) {
+    LineFactoryInstallWindow(LineScreen screen, int target, java.util.function.Supplier<CompoundTag> state) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 7, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         menu = screen.getMenu();
+        this.target = target;
+        this.state = state;
         addChild(new GuiSlot(SlotType.NORMAL, screen, relativeX + 14, relativeY + 28)
               .stored(this::icon)
               .setRenderHover(true)
@@ -45,7 +49,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
         });
     }
 
-    private CompoundTag preview() { return menu.view().getCompound("installers"); }
+    private CompoundTag preview() { return state.get().getCompound("installers"); }
 
     private ItemStack icon() {
         var preview = preview();
@@ -83,7 +87,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
 
     private int tierCount(int tier) {
         int count = 0;
-        for (Tag tag : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
+        for (Tag tag : state.get().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) tag;
             if (MekDevices.Type.ENRICHER.key().equals(group.getString("type")) && group.getInt("tier") == tier) count += group.getInt("count");
         }
@@ -91,7 +95,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
     }
 
     private void send(int action, int count, int options) {
-        if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, 0, count, options));
+        if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
     }
 
     private void button(LineScreen screen, int x, int y, int width, Component label, Runnable action) {

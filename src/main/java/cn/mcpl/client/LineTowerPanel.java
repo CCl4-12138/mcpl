@@ -96,7 +96,7 @@ final class LineTowerPanel {
         next = button(screen, 209, 145, 27, Component.literal(">"), () -> scroll(1));
         addWidget.accept(previous);
         addWidget.accept(next);
-        recoveryButton = button(screen, 175, 180, 61, Component.translatable("mcpl.tab.recovery"), () -> openRecovery.accept(selectedId));
+        recoveryButton = button(screen, 175, 180, 61, Component.translatable("mcpl.buffer.title"), () -> openRecovery.accept(selectedId));
         addWidget.accept(recoveryButton);
         dismantleButton = button(screen, 175, 197, 61, Component.translatable("mcpl.control.dismantle"), () -> send(LineMenu.DISMANTLE, selectedId, 0, 0));
         addWidget.accept(dismantleButton);

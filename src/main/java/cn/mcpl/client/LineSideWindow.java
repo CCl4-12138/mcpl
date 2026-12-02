@@ -1,8 +1,8 @@
 package cn.mcpl.client;
 
-import cn.mcpl.game.LineDefinition;
 import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
@@ -33,14 +33,18 @@ final class LineSideWindow extends GuiWindow {
     private static final int HEIGHT = 126;
 
     private final Supplier<CompoundTag> view;
-    private final LineDefinition definition;
+    private final java.util.List<LinePort> ports;
     private TransmissionType medium;
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.view = view;
-        definition = screen.getMenu().definition();
-        var media = definition.ports().stream().map(LinePort::medium).distinct().toList();
+        var menu = screen.getMenu();
+        var graph = menu.graphDefinition();
+        var available = new ArrayList<>(graph.nodes().isEmpty() ? menu.definition().ports() : graph.itemPorts());
+        if (!graph.nodes().isEmpty()) available.add(LinePort.ENERGY);
+        ports = List.copyOf(available);
+        var media = ports.stream().map(LinePort::medium).distinct().toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
         interactionStrategy = InteractionStrategy.NONE;
         int y = relativeY + 26;
@@ -93,7 +97,9 @@ final class LineSideWindow extends GuiWindow {
                 var tooltip = new ArrayList<Component>(3);
                 tooltip.add(title);
                 tooltip.add(port == null ? Component.translatable("mcpl.side.role.other_category", typeName(medium))
-                      : Component.translatable("mcpl.side.role." + port.key()));
+                      : port.medium() == TransmissionType.ITEM && !screen.getMenu().graphDefinition().nodes().isEmpty()
+                            ? Component.translatable(port.input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT").append(" · ").append(port.item().getHoverName())
+                            : Component.translatable("mcpl.side.role." + port.key()));
                 var item = neighbor(face);
                 if (!item.isEmpty()) tooltip.add(item.getHoverName());
                 setTooltip(TooltipUtils.create(tooltip));
@@ -122,7 +128,7 @@ final class LineSideWindow extends GuiWindow {
     }
 
     private @Nullable LinePort portOn(RelativeSide face) {
-        return definition.portOn(medium, face);
+        return ports.stream().filter(port -> port.medium() == medium && port.face() == face).findFirst().orElse(null);
     }
 
     private static Component typeName(TransmissionType type) {
@@ -142,7 +148,7 @@ final class LineSideWindow extends GuiWindow {
         if (port == null) return DataType.NONE.getColor();
         if (port.medium() == TransmissionType.ENERGY) return DataType.ENERGY.getColor();
         if (port.input()) return DataType.INPUT.getColor();
-        var first = definition.ports().stream().filter(candidate -> candidate.medium() == port.medium() && !candidate.input()).findFirst();
+        var first = ports.stream().filter(candidate -> candidate.medium() == port.medium() && !candidate.input()).findFirst();
         return first.orElseThrow() == port ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
     }
 }

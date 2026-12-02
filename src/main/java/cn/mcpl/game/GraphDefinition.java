@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import mekanism.api.RelativeSide;
+import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -111,6 +112,14 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
                 }
             }
         }
+    }
+
+    public List<LinePort> itemPorts() {
+        return nodes.stream().filter(Node::external).map(node -> {
+            boolean input = node.kind() == Kind.INPUT;
+            return new LinePort(Integer.toString(node.id()), TransmissionType.ITEM, node.side(), input,
+                  EnrichmentRuntime.BUFFER_CAPACITY, null, null, input ? node::outputItem : node::inputItem, null);
+        }).toList();
     }
 
     private static ItemStack item(String id) {
