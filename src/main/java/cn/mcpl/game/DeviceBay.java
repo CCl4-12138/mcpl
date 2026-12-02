@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -38,10 +39,16 @@ final class DeviceBay {
     private final LineBlockEntity host;
     private int nextId = 1;
     private Pending pending;
+    private StackRemoval stackRemoval;
     private String maintenanceStatus = "";
 
     private record Pending(int group, int count, Spec target, boolean local) {}
-    record Allocation(int group, int count, Upgrade upgrade, int level) {}
+    record Allocation(int group, int count, Upgrade upgrade, int level) {
+        boolean wholeTier() { return group < 0; }
+        int tier() { return ~group; }
+    }
+    private record StackRemoval(Type type, int tier, int count) {}
+    private record Move(Group source, Spec destination, int count) {}
 
     static final class Group {
         final DeviceGroup device;
@@ -95,7 +102,8 @@ final class DeviceBay {
 
     Allocation allocation(Type type) { return allocations.get(type); }
 
-    private int required(Allocation target) {
+    private int required(Type type, Allocation target) {
+        if (target.wholeTier()) return Math.max(0, tierUpgradeDelta(type, target));
         Group group = groups.get(target.group());
         if (group == null) return 0;
         return Math.max(0, (target.level() - UpgradePool.count(group.spec(), target.upgrade())) * target.count());
@@ -103,13 +111,13 @@ final class DeviceBay {
 
     int missing(Type type) {
         Allocation target = allocations.get(type);
-        return target == null ? 0 : Math.max(0, required(target) - upgrades.available(type, target.upgrade()));
+        return target == null ? 0 : Math.max(0, required(type, target) - upgrades.available(type, target.upgrade()));
     }
 
     int reserved(Type type, Upgrade upgrade) {
         Allocation target = allocations.get(type);
         if (target == null || target.upgrade() != upgrade || missing(type) > 0) return 0;
-        return required(target);
+        return required(type, target);
     }
 
     int withdrawable(Type type, Upgrade upgrade) {
@@ -144,6 +152,16 @@ final class DeviceBay {
         return tryAllocation(type, target);
     }
 
+    String planTierAllocation(Type type, int tier, int count, Upgrade upgrade, int level) {
+        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
+        if (tier < 0 || tier > 4) return "mcpl.error.selection";
+        Allocation target = new Allocation(~tier, count, upgrade, level);
+        if (!validAllocation(type, target)) return "mcpl.error.selection";
+        allocations.put(type, target);
+        host.setChanged();
+        return tryAllocation(type, target);
+    }
+
     boolean cancelAllocation(Type type) {
         if (allocations.remove(type) == null) return false;
         host.setChanged();
@@ -151,10 +169,13 @@ final class DeviceBay {
     }
 
     private boolean validAllocation(Type type, Allocation target) {
+        if (!type.supports(target.upgrade()) || target.level() < 0 || target.level() > MekDevices.upgradeLimit(target.upgrade())) return false;
+        if (target.wholeTier()) {
+            int total = tierGroups(type, target.tier()).stream().mapToInt(Group::count).sum();
+            return total > 0 && target.count() >= 0 && target.count() <= total;
+        }
         Group group = groups.get(target.group());
-        return group != null && type.key().equals(group.spec().type()) && type.supports(target.upgrade())
-              && target.count() > 0 && target.count() <= group.count()
-              && target.level() >= 0 && target.level() <= MekDevices.upgradeLimit(target.upgrade());
+        return group != null && type.key().equals(group.spec().type()) && target.count() > 0 && target.count() <= group.count();
     }
 
     String allocationStatus(Type type) {
@@ -162,6 +183,7 @@ final class DeviceBay {
         if (target == null) return "";
         if (!validAllocation(type, target)) return "mcpl.error.selection";
         if (missing(type) > 0) return "mcpl.error.pool_shortage";
+        if (target.wholeTier()) return applyTierAllocation(type, target, false);
         Group group = groups.get(target.group());
         if (group.idle() < target.count()) return "mcpl.ok.queued";
         return allocationCapacityStatus(type, group, target);
@@ -187,6 +209,13 @@ final class DeviceBay {
             cancelAllocation(type);
             return "mcpl.error.selection";
         }
+        if (target.wholeTier()) {
+            if (missing(type) > 0) return "mcpl.error.pool_shortage";
+            String status = applyTierAllocation(type, target, true);
+            if (!status.isEmpty()) return status;
+            cancelAllocation(type);
+            return "mcpl.ok.maintained";
+        }
         String status = allocationStatus(type);
         if (!status.isEmpty()) return status;
         Group group = groups.get(target.group());
@@ -203,11 +232,87 @@ final class DeviceBay {
         cancelAllocation(type);
         return "mcpl.ok.maintained";
     }
-    boolean hasMaintenance() { return pending != null; }
-    boolean waitingForMaintenance(Group group) { return pending != null && pending.group() == group.id() && group.batch == null; }
+
+    private List<Group> tierGroups(Type type, int tier) {
+        return groups.values().stream().filter(group -> type.key().equals(group.spec().type()) && group.spec().tier() == tier).toList();
+    }
+
+    private int tierUpgradeDelta(Type type, Allocation target) {
+        int active = 0;
+        for (Group group : tierGroups(type, target.tier())) active += UpgradePool.count(group.spec(), target.upgrade()) * group.count();
+        return target.level() * target.count() - active;
+    }
+
+    private String applyTierAllocation(Type type, Allocation target, boolean apply) {
+        var ordered = new ArrayList<>(tierGroups(type, target.tier()));
+        Upgrade upgrade = target.upgrade();
+        int level = target.level();
+        // Keep already matching machines in place before redistributing upgrades.
+        ordered.sort(java.util.Comparator.comparingInt(group -> {
+            int current = UpgradePool.count(group.spec(), upgrade);
+            return current == level ? 0 : current > 0 ? 1 : 2;
+        }));
+        var moves = new ArrayList<Move>();
+        var departing = new LinkedHashMap<Group, Integer>();
+        int remaining = level == 0 ? 0 : target.count();
+        for (Group group : ordered) {
+            int selected = Math.min(remaining, group.count());
+            remaining -= selected;
+            addMove(moves, departing, group, MekDevices.withUpgrade(group.spec(), upgrade, level), selected);
+            addMove(moves, departing, group, MekDevices.withUpgrade(group.spec(), upgrade, 0), group.count() - selected);
+        }
+        try {
+            long capacity = capacity();
+            var surviving = new HashSet<Spec>();
+            int survivingGroups = 0;
+            for (Group group : groups()) {
+                if (departing.getOrDefault(group, 0) < group.count()) {
+                    surviving.add(group.spec());
+                    survivingGroups++;
+                }
+            }
+            var newSpecs = new HashSet<Spec>();
+            for (Move move : moves) {
+                if (!surviving.contains(move.destination())) newSpecs.add(move.destination());
+                capacity = Math.addExact(capacity, Math.multiplyExact(
+                      type.capacity(move.destination()) - type.capacity(move.source().spec()), move.count()));
+            }
+            if (survivingGroups + newSpecs.size() > MAX_GROUPS || nextId > Integer.MAX_VALUE - newSpecs.size()) return "mcpl.error.limit";
+            for (var entry : departing.entrySet()) if (entry.getKey().idle() < entry.getValue()) return "mcpl.ok.queued";
+            if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
+            if (apply) {
+                upgrades.change(type, upgrade, -tierUpgradeDelta(type, target));
+                departing.forEach(this::decrease);
+                for (Move move : moves) add(move.destination(), move.count(), find(move.destination()));
+                host.battery.setCapacity(capacity);
+            }
+            return "";
+        } catch (ArithmeticException e) {
+            return "mcpl.error.limit";
+        }
+    }
+
+    private static void addMove(List<Move> moves, java.util.Map<Group, Integer> departing, Group source, Spec destination, int count) {
+        if (count == 0 || source.spec().equals(destination)) return;
+        moves.add(new Move(source, destination, count));
+        departing.merge(source, count, Integer::sum);
+    }
+
+    boolean hasMaintenance() { return pending != null || stackRemoval != null; }
+
+    boolean waitingForMaintenance(Group group) {
+        if (group.batch != null) return false;
+        if (pending != null) return pending.group() == group.id();
+        Type type = MekDevices.type(group.spec().type());
+        int tier = group.spec().tier();
+        if (stackRemoval != null) return stackRemoval.type() == type && stackRemoval.tier() == tier;
+        Allocation target = allocation(type);
+        return target != null && target.wholeTier() && target.tier() == tier && allocationStatus(type).equals("mcpl.ok.queued");
+    }
     String maintenanceStatus() { return maintenanceStatus; }
 
     String maintenanceNode() {
+        if (stackRemoval != null) return stackRemoval.type().key();
         Group group = pending != null && pending.local() ? groups.get(pending.group()) : null;
         return group == null ? "" : group.spec().type();
     }
@@ -300,29 +405,79 @@ final class DeviceBay {
         return requestRemoval(id, 1, true, receive);
     }
 
+    String removeStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
+        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
+        List<Group> candidates = tierGroups(type, tier);
+        if (count <= 0 || count > candidates.stream().mapToInt(Group::count).sum()
+              || receive != null && count != 1) return "mcpl.error.selection";
+        String result = removeStackReady(type, tier, count, candidates, false, receive);
+        if (result.equals("mcpl.ok.queued")) {
+            stackRemoval = new StackRemoval(type, tier, count);
+            maintenanceStatus = result;
+            host.setChanged();
+        }
+        return result;
+    }
+
+    String forceStack(Type type, int tier, int count) {
+        if (pendingFactoryConversion()) return "mcpl.error.maintenance";
+        List<Group> candidates = tierGroups(type, tier);
+        if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
+        if ((stackRemoval != null && (stackRemoval.type() != type || stackRemoval.tier() != tier))
+              || (pending != null && (pending.target() != null || !candidates.contains(groups.get(pending.group()))))) {
+            return "mcpl.error.maintenance";
+        }
+        String result = removeStackReady(type, tier, count, candidates, true, null);
+        if (!result.equals("mcpl.ok.removed")) return result;
+        stackRemoval = null;
+        pending = null;
+        maintenanceStatus = "";
+        host.setChanged();
+        return "mcpl.ok.force_removed";
+    }
+
+    private String removeStackReady(Type type, int tier, int count, List<Group> candidates, boolean force, Consumer<ItemStack> receive) {
+        if (force && candidates.stream().anyMatch(group -> !ChemicalDisposal.canDiscard(group.batch))) {
+            return "mcpl.error.protected_material";
+        }
+        if (!force && candidates.stream().mapToInt(Group::idle).sum() < count) return "mcpl.ok.queued";
+        ItemStack stack = new ItemStack(type.item(tier));
+        ItemPlan plan = receive == null ? new ItemPlan(returns(type), 0) : null;
+        if (plan != null && !plan.give(stack, count)) return "mcpl.error.return";
+        long capacity = capacity();
+        var removals = new LinkedHashMap<Group, Integer>();
+        int remaining = count;
+        for (Group group : candidates) {
+            int removed = Math.min(remaining, force ? group.count() : group.idle());
+            if (removed == 0) continue;
+            capacity -= type.capacity(group.spec()) * removed;
+            removals.put(group, removed);
+            remaining -= removed;
+        }
+        host.discardEnergyAbove(capacity);
+        host.battery.setCapacity(capacity);
+        removals.forEach((group, removed) -> {
+            if (force && group.batch != null) {
+                group.batch.discard();
+                group.batch = null;
+            }
+            MekDevices.counts(group.spec()).forEach((kind, level) -> upgrades.change(type, kind, level * removed));
+            decrease(group, removed);
+        });
+        Allocation target = allocation(type);
+        if (target != null && !validAllocation(type, target)) cancelAllocation(type);
+        if (plan != null) plan.commit();
+        else receive.accept(stack);
+        host.setChanged();
+        return "mcpl.ok.removed";
+    }
+
     private String requestRemoval(int id, int count, boolean local, Consumer<ItemStack> receive) {
         if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null || count <= 0 || group.count() < count) return "mcpl.error.selection";
         if (group.idle() < count) return queue(group, count, null, local);
         return removeReady(group, count, local, receive);
-    }
-
-    String forceRemove(int id, int count) {
-        if (pendingFactoryConversion()) return "mcpl.error.maintenance";
-        Group group = groups.get(id);
-        if (group == null || count != group.count()) return "mcpl.error.selection";
-        if (pending != null && (pending.group() != id || pending.target() != null)) return "mcpl.error.maintenance";
-        if (!ChemicalDisposal.canDiscard(group.batch)) return "mcpl.error.protected_material";
-        String result = removeReady(group, count, true, null);
-        if (!result.equals("mcpl.ok.removed")) return result;
-        if (group.batch != null) {
-            group.batch.discard();
-            group.batch = null;
-        }
-        pending = null;
-        maintenanceStatus = "";
-        return "mcpl.ok.force_removed";
     }
 
     private boolean pendingFactoryConversion() { return host.enrichment() && host.workshop.installers.busy(); }
@@ -471,6 +626,12 @@ final class DeviceBay {
     }
 
     String cancelMaintenance() {
+        if (stackRemoval != null) {
+            stackRemoval = null;
+            maintenanceStatus = "";
+            host.setChanged();
+            return "mcpl.ok.cancelled";
+        }
         if (pending == null) return "mcpl.error.selection";
         Group group = groups.get(pending.group());
         if (pending.target() != null) {
@@ -486,6 +647,13 @@ final class DeviceBay {
     }
 
     void finishMaintenance() {
+        if (stackRemoval != null) {
+            StackRemoval operation = stackRemoval;
+            maintenanceStatus = removeStackReady(operation.type(), operation.tier(), operation.count(),
+                  tierGroups(operation.type(), operation.tier()), false, null);
+            if (maintenanceStatus.equals("mcpl.ok.removed")) stackRemoval = null;
+            return;
+        }
         if (pending == null) {
             for (Type type : NODE_TYPES) {
                 Allocation target = allocations.get(type);
@@ -572,6 +740,13 @@ final class DeviceBay {
             if (pending.target() != null) operation.put("target", writeSpec(pending.target()));
             data.put("maintenance", operation);
         }
+        if (stackRemoval != null) {
+            CompoundTag operation = new CompoundTag();
+            operation.putString("type", stackRemoval.type().key());
+            operation.putInt("tier", stackRemoval.tier());
+            operation.putInt("count", stackRemoval.count());
+            data.put("stack_removal", operation);
+        }
         return data;
     }
 
@@ -625,6 +800,7 @@ final class DeviceBay {
         }
         nextId = Math.max(Math.addExact(highest, 1), data.getInt("next"));
         pending = null;
+        stackRemoval = null;
         maintenanceStatus = "";
         if (data.contains("maintenance")) {
             CompoundTag operation = data.getCompound("maintenance");
@@ -636,6 +812,18 @@ final class DeviceBay {
                 throw new IllegalArgumentException("Invalid maintenance state");
             }
             pending = new Pending(group.id(), count, target, operation.getBoolean("local"));
+            maintenanceStatus = "mcpl.ok.queued";
+        }
+        if (data.contains("stack_removal")) {
+            CompoundTag operation = data.getCompound("stack_removal");
+            Type type = MekDevices.type(operation.getString("type"));
+            int tier = operation.getInt("tier");
+            int count = operation.getInt("count");
+            if (pending != null || tier < 0 || tier > 4 || count < 1
+                  || count > tierGroups(type, tier).stream().mapToInt(Group::count).sum()) {
+                throw new IllegalArgumentException("Invalid stack removal");
+            }
+            stackRemoval = new StackRemoval(type, tier, count);
             maintenanceStatus = "mcpl.ok.queued";
         }
         allocations.clear();

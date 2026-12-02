@@ -198,7 +198,7 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 2
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 3
               && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
               && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
               && roundTrip.getString("energy_fraction").equals("0.25")
@@ -281,24 +281,25 @@ public final class FusionGameTests {
         input.insert(300, false);
         output.insert(5, false);
         group.batch = Batch.start(Work.pair(input, 50, output, 1), 2, 10, 1);
-        helper.assertTrue(group.batch != null && line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued"),
+        helper.assertTrue(group.batch != null && line.devices.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
+              && line.devices.removeStack(Type.PUMP, 0, 3, null).equals("mcpl.ok.queued"),
               "Ordinary retrieval did not wait for the active batch");
         long oldCapacity = line.battery.capacity();
         line.battery.add(oldCapacity, false);
         var claims = line.devices.returns(Type.PUMP);
         for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, new ItemStack(Type.PUMP.item(), 64));
-        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.error.return")
+        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3).equals("mcpl.error.return")
               && output.reserved() == 2 && line.devices.hasMaintenance() && line.battery.stored() == oldCapacity,
               "Failed return spent energy or changed the queue or reservations");
         for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, ItemStack.EMPTY);
-        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.ok.force_removed")
+        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3).equals("mcpl.ok.force_removed")
               && line.devices.groups.isEmpty() && !line.devices.hasMaintenance()
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Force removal did not preserve shared stock and the energy that fits the new capacity");
         ItemStack returned = line.devices.returns(Type.PUMP).getStackInSlot(0);
-        helper.assertTrue(returned.getCount() == 2 && !MekDevices.read(returned).spec().filter()
+        helper.assertTrue(returned.getCount() == 3 && !MekDevices.read(returned).spec().filter()
               && line.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
 
         line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
@@ -309,7 +310,7 @@ public final class FusionGameTests {
         line.battery.add(1, false);
         long protectedEnergy = line.battery.stored();
         helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch != null
-              && line.devices.forceRemove(protectedGroup.id(), 1).equals("mcpl.error.protected_material")
+              && line.devices.forceStack(Type.PUMP, 0, 1).equals("mcpl.error.protected_material")
               && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4
               && protectedEnergy > LineBlockEntity.BASE_CAPACITY && line.battery.stored() == protectedEnergy,
               "Rejected force removal changed a protected batch or drained energy");
@@ -318,7 +319,7 @@ public final class FusionGameTests {
         line.battery.spend(protectedEnergy - LineBlockEntity.BASE_CAPACITY);
         for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, new ItemStack(Type.PUMP.item(), 64));
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(line.devices.removeToCursor(protectedGroup.id(), cursor::set).equals("mcpl.ok.removed")
+        helper.assertTrue(line.devices.removeStack(Type.PUMP, 0, 1, cursor::set).equals("mcpl.ok.removed")
               && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == 1 && claims.getStackInSlot(0).getCount() == 64,
               "Full claim slots blocked an immediate single-machine pickup into an empty cursor");
         helper.succeed();
@@ -451,7 +452,9 @@ public final class FusionGameTests {
               && original.devices.missing(Type.PUMP) == 4 && original.devices.held(Type.PUMP, Upgrade.FILTER) == 16,
               "A shortage did not preserve the pool and active configuration");
         var registries = helper.getLevel().registryAccess();
-        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
+        var versionTwo = original.saveCustomOnly(registries);
+        versionTwo.getCompound("mcpl_state").putInt("version", 2);
+        restored.loadWithComponents(versionTwo, registries);
         helper.assertTrue(!restored.frozen() && restored.devices.missing(Type.PUMP) == 4
               && restored.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
               "Reload lost the shortage or could not fund the saved target");
@@ -481,6 +484,64 @@ public final class FusionGameTests {
               && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 1
               && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
               "Retrieval returned embedded upgrades or lost shared items");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void gradeStackAllocatesAndRetrievesAcrossConfigurations(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
+        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var type = Type.ENRICHER;
+        var speed = MekanismItems.SPEED_UPGRADE.asItem();
+        var energy = MekanismItems.ENERGY_UPGRADE.asItem();
+        helper.assertTrue(line.devices.installShared(new ItemStack(type.item(1), 15), 15, type).equals("mcpl.ok.installed")
+              && line.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed"),
+              "Could not admit mixed grades");
+        line.devices.deposit(type, Upgrade.SPEED, new ItemStack(speed, 13));
+        line.devices.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 2));
+        helper.assertTrue(line.devices.planTierAllocation(type, 0, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && line.devices.planTierAllocation(type, 1, 6, Upgrade.ENERGY, 2).equals("mcpl.error.pool_shortage")
+              && line.devices.missing(type) == 10, "Grade allocation did not calculate exact demand");
+
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var bay = restored.devices;
+        helper.assertTrue(!restored.frozen() && bay.missing(type) == 10, "Grade allocation was lost on reload");
+        bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 10));
+        bay.finishMaintenance();
+        helper.assertTrue(bay.planTierAllocation(type, 1, 12, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && bay.planTierAllocation(type, 1, 7, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && bay.allocated(type, Upgrade.SPEED) == 8 && bay.allocated(type, Upgrade.ENERGY) == 12
+              && bay.withdrawable(type, Upgrade.SPEED) == 5, "Changing coverage affected the other grade or upgrade kind");
+
+        var running = bay.groups().stream().filter(group -> group.spec().tier() == 1 && group.spec().energy() == 2).findFirst().orElseThrow();
+        restored.workshop.input.insert(3L * running.count(), false);
+        running.batch = Batch.start(Work.pair(restored.workshop.input, 1, restored.workshop.output, 1), running.count() * 3, 10, 1);
+        helper.assertTrue(running.batch != null && bay.planTierAllocation(type, 1, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
+              "Upgrade reassignment tried to change active machines");
+        bay.cancelAllocation(type);
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(bay.removeStack(type, 1, 1, cursor::set).equals("mcpl.ok.removed")
+              && cursor.get().is(type.item(1)) && running.batch != null, "Single retrieval did not prefer an idle machine");
+        helper.assertTrue(bay.removeStack(type, 1, 14, null).equals("mcpl.ok.queued")
+              && bay.groups().stream().filter(group -> group.spec().tier() == 1 && group.batch == null).allMatch(bay::waitingForMaintenance),
+              "Bulk retrieval did not hold idle machines at the batch boundary");
+        line.loadWithComponents(restored.saveCustomOnly(registries), registries);
+        helper.assertTrue(!line.frozen() && line.devices.hasMaintenance(), "Queued grade retrieval was lost on reload");
+        var loaded = line.devices.groups().stream().filter(group -> group.batch != null).findFirst().orElseThrow();
+        for (int tick = 0; tick < loaded.batch.period(); tick++) loaded.batch.advance(loaded.batch.remaining(), loaded.batch.period());
+        loaded.batch = null;
+        line.battery.add(line.battery.capacity(), false);
+        line.devices.finishMaintenance();
+        var returned = line.devices.returns(type).getStackInSlot(0);
+        helper.assertTrue(!line.devices.hasMaintenance() && returned.is(type.item(1)) && returned.getCount() == 14
+              && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
+              && line.devices.allocated(type, Upgrade.SPEED) == 1 && line.devices.withdrawable(type, Upgrade.ENERGY) == 12
+              && line.battery.stored() == line.devices.capacity(), "Grade retrieval lost equipment, upgrades, or excess-only energy handling");
         helper.succeed();
     }
 

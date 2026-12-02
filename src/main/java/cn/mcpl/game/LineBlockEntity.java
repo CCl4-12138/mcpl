@@ -220,7 +220,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     private void restore(CompoundTag state, HolderLookup.Provider registries) {
         int version = state.getInt("version");
-        if (version != 1 && version != 2) throw new IllegalArgumentException("Unsupported controller state version");
+        if (version < 1 || version > 3) throw new IllegalArgumentException("Unsupported controller state version");
         if (state.getBoolean("enrichment") != enrichment()) throw new IllegalArgumentException("Controller mode mismatch");
         for (FusionPort port : FusionPort.MATERIALS) tank(port).restore(state.getLong(port.key()));
         long stored = state.getLong(FusionPort.ENERGY.key());
@@ -246,7 +246,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             return;
         }
         CompoundTag state = new CompoundTag();
-        state.putInt("version", 2);
+        state.putInt("version", 3);
         for (FusionPort port : FusionPort.MATERIALS) state.putLong(port.key(), tank(port).amount());
         state.putLong(FusionPort.ENERGY.key(), battery.stored());
         state.putString("energy_fraction", jouleRemainder.toPlainString());

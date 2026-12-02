@@ -78,13 +78,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override protected void init() {
         imageWidth = switch (page) {
             case CONTROLLER -> LineDashboard.WIDTH;
-            case MACHINE -> menu.enrichment() ? 264 : LineDashboard.WIDTH;
+            case MACHINE -> LineMachinePanel.WIDTH;
             case FLOW -> LineFlowPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
             default -> 318;
         };
         imageHeight = switch (page) {
-            case CONTROLLER, MACHINE, TOWER -> LineDashboard.HEIGHT;
+            case CONTROLLER, TOWER -> LineDashboard.HEIGHT;
+            case MACHINE -> LineMachinePanel.HEIGHT;
             case FLOW -> LineFlowPanel.HEIGHT;
             default -> 237;
         };
@@ -146,27 +147,23 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     private void addWorkshopControls() {
-        machine.addFactoryTiers(this, this::addRenderableWidget);
         addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
-        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 184, 124).setRenderHover(true)
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 190, 19).setRenderHover(true)
               .stored(() -> workshopIcon(true))
               .hover(slot -> List.of(Component.translatable("mcpl.pilot.ore", menu.view().getLong("ore"))))
               .click((element, x, y) -> {
                   if (!menu.getCarried().isEmpty()) send(LineMenu.WORKSHOP_INPUT, 0, 0, -1);
                   return true;
               }));
-        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 230, 124).setRenderHover(true)
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 213, 19).setRenderHover(true)
               .stored(() -> workshopIcon(false))
               .hover(slot -> List.of(Component.translatable("mcpl.pilot.dust", menu.view().getLong("dust"))))
               .click((element, x, y) -> {
                   send(LineMenu.WORKSHOP_OUTPUT, 0, 0, hasShiftDown() ? 1 : 0);
                   return true;
               }));
-        addNativeControl("mcpl.pilot.installer", "mcpl.pilot.installer", 176, 154, 80, () -> {
-            if (getWindows().isEmpty()) addWindow(new LineFactoryInstallWindow(this));
-        });
-        addNativeControl("mcpl.control.pause", "mcpl.control.pause", 176, 186, 80, () -> send(LineMenu.PAUSE, 0, 0, 0));
-        addNativeControl("mcpl.control.pack", "mcpl.control.pack", 176, 206, 80, () -> send(LineMenu.PACK, 0, 0, 0));
+        addNativeControl("mcpl.control.pause", "mcpl.control.pause", 8, 20, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
+        addNativeControl("mcpl.control.pack", "mcpl.control.pack", 92, 20, 78, () -> send(LineMenu.PACK, 0, 0, 0));
     }
 
     private ItemStack workshopIcon(boolean input) {
@@ -300,8 +297,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 send(LineMenu.WORKSHOP_INPUT, 0, 0, slotId);
                 return;
             }
-            if (!getWindows().isEmpty()) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
-            else machine.installFromInventory(slotId);
+            if (!getWindows().isEmpty() || !machine.installFromInventory(slotId)) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             return;
         }
         if (page == Page.TOWER && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {

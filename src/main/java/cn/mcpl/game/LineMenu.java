@@ -33,12 +33,9 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int PACK = 13;
     public static final int MOVE_PLAYER_ITEM = 14;
     public static final int NODE_INSTALL = 15;
-    public static final int NODE_REMOVE = 16;
-    public static final int FORCE_NODE_REMOVE = 18;
     public static final int FORCE_DISMANTLE = 19;
     public static final int POOL_DEPOSIT = 20;
     public static final int POOL_WITHDRAW = 21;
-    public static final int POOL_APPLY = 22;
     public static final int POOL_CANCEL = 23;
     public static final int WORKSHOP_INPUT = 24;
     public static final int WORKSHOP_OUTPUT = 25;
@@ -46,6 +43,9 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_WITHDRAW = 27;
     public static final int FACTORY_APPLY = 28;
     public static final int FACTORY_CANCEL = 29;
+    public static final int STACK_REMOVE = 30;
+    public static final int STACK_FORCE_REMOVE = 31;
+    public static final int STACK_ALLOCATE = 32;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
     private final boolean enrichment;
@@ -93,7 +93,7 @@ public final class LineMenu extends AbstractContainerMenu {
         for (Type type : DeviceBay.NODE_TYPES) {
             ItemStackHandler returns = line == null ? new ItemStackHandler(DeviceBay.NODE_RETURNS) : line.devices.returns(type);
             for (int i = 0; i < DeviceBay.NODE_RETURNS; i++) {
-                addSlot(new SlotItemHandler(returns, i, 9 + i * 18, 113) {
+                addSlot(new SlotItemHandler(returns, i, 176 + i % 3 * 18, 149 + i / 3 * 18) {
                     @Override public boolean mayPlace(ItemStack stack) { return false; }
                     @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
                     @Override public boolean isActive() { return visibleReturns == type; }
@@ -168,11 +168,24 @@ public final class LineMenu extends AbstractContainerMenu {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
-            case NODE_REMOVE -> removeFromNode(target, count, settings == 1);
-            case FORCE_NODE_REMOVE -> {
-                var group = line.devices.groups.get(target);
-                if (group != null) resultNode = group.spec().type();
-                yield line.devices.forceRemove(target, count);
+            case STACK_REMOVE, STACK_FORCE_REMOVE -> {
+                Type type = nodeType(target);
+                int tier = settings >> 1;
+                boolean toCursor = (settings & 1) != 0;
+                if (type == null || tier < 0 || tier > 4 || toCursor && (count != 1 || !getCarried().isEmpty())) {
+                    yield "mcpl.error.selection";
+                }
+                resultNode = type.key();
+                yield packet.action() == STACK_FORCE_REMOVE ? line.devices.forceStack(type, tier, count)
+                      : line.devices.removeStack(type, tier, count, toCursor ? this::setCarried : null);
+            }
+            case STACK_ALLOCATE -> {
+                Type type = nodeType(target);
+                int tier = settings >> 8;
+                int kind = settings >> 4 & 15;
+                if (type == null || tier < 0 || tier > 4 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
+                resultNode = type.key();
+                yield line.devices.planTierAllocation(type, tier, count, Upgrade.values()[kind], settings & 15);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case WORKSHOP_INPUT, WORKSHOP_OUTPUT -> moveWorkshopItem(player, packet.action() == WORKSHOP_INPUT, settings);
@@ -186,13 +199,6 @@ public final class LineMenu extends AbstractContainerMenu {
                 if (!enrichment) yield "mcpl.error.selection";
                 resultNode = Type.ENRICHER.key();
                 yield line.workshop.installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
-            }
-            case POOL_APPLY -> {
-                var group = line.devices.groups.get(target);
-                int kind = settings >> 4;
-                if (group == null || kind < 0 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
-                resultNode = group.spec().type();
-                yield line.devices.planAllocation(target, count, Upgrade.values()[kind], settings & 15);
             }
             case POOL_CANCEL -> {
                 Type type = nodeType(target);
@@ -265,13 +271,6 @@ public final class LineMenu extends AbstractContainerMenu {
             else slot.setByPlayer(remainder);
         }
         return status;
-    }
-
-    private String removeFromNode(int id, int count, boolean toCursor) {
-        var group = line.devices.groups.get(id);
-        if (group == null || (toCursor && (count != 1 || !getCarried().isEmpty()))) return "mcpl.error.selection";
-        resultNode = group.spec().type();
-        return toCursor ? line.devices.removeToCursor(id, this::setCarried) : line.devices.remove(id, count, true);
     }
 
     private @Nullable Type nodeType(int node) {

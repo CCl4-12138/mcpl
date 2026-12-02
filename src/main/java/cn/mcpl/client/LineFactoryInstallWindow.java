@@ -2,7 +2,7 @@ package cn.mcpl.client;
 
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.integration.MekDevices;
-import java.util.ArrayList;
+import java.util.List;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
@@ -17,7 +17,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
-import java.util.List;
 
 final class LineFactoryInstallWindow extends GuiWindow {
     private static final int WIDTH = 172;
@@ -76,24 +75,19 @@ final class LineFactoryInstallWindow extends GuiWindow {
         int from = preview.getInt("from"), token = preview.getInt("token");
         Component summary = Component.translatable("mcpl.pilot.confirm",
               LineMachinePanel.tierLabel(from), LineMachinePanel.tierLabel(from + 1), count)
-              .append("\n").append(selection(preview, count));
+              .append("\n").append(Component.translatable("mcpl.pilot.preview_counts",
+                    tierCount(from) - count, tierCount(from + 1) + count));
         GuiConfirmationDialog.show(screen, summary,
               () -> send(LineMenu.FACTORY_APPLY, count, token), DialogType.NORMAL);
     }
 
-    private Component selection(CompoundTag preview, int count) {
-        var eligible = preview.getList("eligible", Tag.TAG_COMPOUND);
-        var rows = new ArrayList<String>();
-        int groups = 0;
-        while (count > 0 && groups < eligible.size()) {
-            int picked = Math.min(count, eligible.getCompound(groups).getInt("count"));
-            if (groups < 3) rows.add(Component.translatable("mcpl.pilot.preview_group", groups + 1, picked).getString());
-            count -= picked;
-            groups++;
+    private int tierCount(int tier) {
+        int count = 0;
+        for (Tag tag : menu.view().getList("groups", Tag.TAG_COMPOUND)) {
+            var group = (CompoundTag) tag;
+            if (MekDevices.Type.ENRICHER.key().equals(group.getString("type")) && group.getInt("tier") == tier) count += group.getInt("count");
         }
-        var result = Component.literal(String.join(", ", rows));
-        if (groups > rows.size()) result.append(Component.translatable("mcpl.pilot.preview_more", groups - rows.size()));
-        return result;
+        return count;
     }
 
     private void send(int action, int count, int options) {
