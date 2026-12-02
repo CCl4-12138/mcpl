@@ -11,7 +11,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 
-final class LineGraph {
+final class LineFlowPanel {
+    static final int WIDTH = 318;
+    static final int HEIGHT = 231;
     private static final int CARD_WIDTH = 54;
     private static final int CARD_HEIGHT = 25;
     private static final int TEXT = 0xffe1f5ef;
@@ -52,7 +54,7 @@ final class LineGraph {
           new Link(Edge.ACTIVATION_INFUSION, 252, 137, 227, 174, 227, 151, 283, 151, 283, 136),
           new Link(Edge.INFUSION_FUEL, 278, 94, 283, 111, 283, 90));
 
-    private LineGraph() {}
+    private LineFlowPanel() {}
 
     static Node nodeAt(double x, double y) {
         for (Card card : CARDS) if (card.contains(x, y)) return card.node();
@@ -60,8 +62,9 @@ final class LineGraph {
     }
 
     static void draw(GuiGraphics graphics, Font font, CompoundTag view, int x, int y) {
-        graphics.fillGradient(6, 44, 312, 202, 0xff213941, 0xff172a33);
-        graphics.renderOutline(6, 44, 306, 158, 0xff536f74);
+        centered(graphics, font, Component.translatable("mcpl.graph.title").getString(), WIDTH / 2, 14, 0xff333333);
+        graphics.fillGradient(6, 36, 312, 202, 0xff213941, 0xff172a33);
+        graphics.renderOutline(6, 36, 306, 166, 0xff536f74);
         graphics.drawString(font, Component.translatable("mcpl.graph.units"), 10, 51, SUBTEXT, false);
         var flows = view.getCompound("flows");
         for (Link link : LINKS) {
@@ -86,6 +89,18 @@ final class LineGraph {
             int halfWidth = font.width(text) / 2 + 3;
             graphics.fill(link.labelX() - halfWidth, link.labelY() - 1, link.labelX() + halfWidth + 1, link.labelY() + 9, 0xff162a33);
             centered(graphics, font, text, link.labelX(), link.labelY(), average > 0 ? 0xffa3ead6 : SUBTEXT);
+        }
+
+        boolean enabled = view.getBoolean("enabled");
+        String status = view.getBoolean("frozen") ? "mcpl.error.frozen"
+              : view.getLong("session") == 0 ? "mcpl.reason.idle"
+              : enabled ? "mcpl.status.enabled" : view.getBoolean("paused") ? "mcpl.status.paused" : "mcpl.dashboard.redstone_wait";
+        graphics.fill(9, 214, 13, 218, enabled ? 0xff3e852f : 0xff846937);
+        String state = font.plainSubstrByWidth(Component.translatable(status).getString(), 211);
+        graphics.drawString(font, state, 17, 212, 0xff333333, false);
+        if (!view.getBoolean("frozen")) {
+            String energy = font.plainSubstrByWidth(LineDashboard.energyLabel(view).getString(), 142);
+            graphics.drawString(font, energy, WIDTH - 9 - font.width(energy), 212, 0xff333333, false);
         }
     }
 
@@ -126,7 +141,8 @@ final class LineGraph {
             String key = node.key();
             if (node.isPort()) {
                 graphics.renderTooltip(font, List.of(Component.translatable("mcpl.graph.node." + key),
-                      Component.translatable("mcpl.gauge.amount", node.port().amount(view), node.port().capacity(view))), Optional.empty(), x, y);
+                      Component.translatable("mcpl.gauge.amount", node.port().amount(view), node.port().capacity(view)),
+                      Component.translatable("mcpl.graph.open_port")), Optional.empty(), x, y);
             } else {
                 var status = view.getCompound("stages").getCompound(key);
                 String reason = status.getString("reason");
