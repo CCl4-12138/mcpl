@@ -7,7 +7,7 @@ import java.util.TreeMap;
 /** The batch owns one recipe snapshot and one operation per participating device. */
 public final class Batch {
     private final Process process;
-    private final int participants;
+    private int participants;
     private final int period;
     private final long stepCost;
     private final TreeMap<Integer, Integer> buckets;
@@ -87,5 +87,24 @@ public final class Batch {
         int count = remaining();
         process.outputs().forEach((tank, amount) -> tank.release(Math.multiplyExact(amount, count), false));
         buckets.clear();
+    }
+
+    /** Discards unfinished operations beyond the remaining machines' capacity. */
+    public void limitParticipants(int limit) {
+        if (limit < 0) throw new IllegalArgumentException("Negative participant limit");
+        if (limit >= participants) return;
+        participants = limit;
+        int count = Math.max(0, remaining() - participants);
+        if (count == 0) return;
+        process.outputs().forEach((tank, amount) -> tank.release(Math.multiplyExact(amount, count), false));
+        int toDiscard = count;
+        var iterator = buckets.entrySet().iterator();
+        while (toDiscard > 0 && iterator.hasNext()) {
+            var bucket = iterator.next();
+            int removed = Math.min(toDiscard, bucket.getValue());
+            if (removed == bucket.getValue()) iterator.remove();
+            else bucket.setValue(bucket.getValue() - removed);
+            toDiscard -= removed;
+        }
     }
 }

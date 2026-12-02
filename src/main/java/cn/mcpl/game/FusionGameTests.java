@@ -24,7 +24,6 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -287,23 +286,15 @@ public final class FusionGameTests {
         group.batch.advance(1, 10);
         long oldCapacity = line.battery.capacity();
         line.battery.add(oldCapacity, false);
-        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
-        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
-        inventory.setItem(0, new ItemStack(Type.PUMP.item(), 62));
-        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3, ItemPlan.backpack(inventory)).equals("mcpl.error.backpack")
-              && inventory.getItem(0).getCount() == 62 && output.reserved() == 2
-              && group.batch.state().buckets().containsKey(1) && line.battery.stored() == oldCapacity,
-              "An inventory with partial space changed the batch, machines, or energy");
-        inventory.setItem(1, ItemStack.EMPTY);
-        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3, ItemPlan.backpack(inventory)).equals("mcpl.ok.force_removed")
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
               && line.devices.groups.isEmpty() && !line.devices.hasMaintenance()
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Force removal did not preserve shared stock and the energy that fits the new capacity");
-        ItemStack returned = inventory.getItem(1);
-        helper.assertTrue(returned.getCount() == 1 && inventory.getItem(0).getCount() == 64 && !MekDevices.read(returned).spec().filter()
-              && !line.devices.hasLegacyReturns(Type.PUMP)
+        ItemStack returned = cursor.getAndSet(ItemStack.EMPTY);
+        helper.assertTrue(returned.is(Type.PUMP.item()) && returned.getCount() == 3 && !MekDevices.read(returned).spec().filter()
               && line.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
 
         line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
@@ -314,7 +305,7 @@ public final class FusionGameTests {
         line.battery.add(1, false);
         long protectedEnergy = line.battery.stored();
         helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch != null
-              && line.devices.forceStack(Type.PUMP, 0, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.protected_material")
+              && line.devices.forceStack(Type.PUMP, 0, 1, cursor::set).equals("mcpl.error.protected_material") && cursor.get().isEmpty()
               && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4
               && protectedEnergy > LineBlockEntity.BASE_CAPACITY && line.battery.stored() == protectedEnergy,
               "Rejected force removal changed a protected batch or drained energy");
@@ -339,10 +330,10 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
         int first = line.devices.groups.firstKey();
         int second = line.devices.groups.lastKey();
-        helper.assertTrue(line.devices.remove(first, 1, true).equals("mcpl.ok.removed")
+        helper.assertTrue(line.devices.remove(first, 1).equals("mcpl.ok.removed")
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0.25"),
               "Ordinary removal discarded fractional energy that fit");
-        helper.assertTrue(line.devices.remove(second, 1, true).equals("mcpl.ok.removed")
+        helper.assertTrue(line.devices.remove(second, 1).equals("mcpl.ok.removed")
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
               "Ordinary removal failed to discard the fractional excess at capacity");
@@ -412,7 +403,6 @@ public final class FusionGameTests {
         var maintenance = new CompoundTag();
         maintenance.putInt("group", 4);
         maintenance.putInt("count", 2);
-        maintenance.putBoolean("local", true);
         maintenance.put("target", DeviceBay.writeSpec(Type.PUMP.spec(1, 0, true, false)));
         devices.put("maintenance", maintenance);
         original.loadWithComponents(legacy, registries);
@@ -522,11 +512,11 @@ public final class FusionGameTests {
         helper.assertTrue(running.batch != null && bay.planTierAllocation(type, 1, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
               "Upgrade reassignment tried to change active machines");
         bay.cancelAllocation(type);
-        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         restored.battery.add(restored.battery.capacity(), false);
-        helper.assertTrue(bay.forceStack(type, 1, 15, ItemPlan.backpack(inventory)).equals("mcpl.ok.force_removed"),
+        helper.assertTrue(bay.forceStack(type, 1, 15, cursor::set).equals("mcpl.ok.force_removed"),
               "Factory retrieval did not remove all configurations in the selected grade");
-        var returned = inventory.getItem(0);
+        var returned = cursor.get();
         helper.assertTrue(!bay.hasMaintenance() && returned.is(type.item(1)) && returned.getCount() == 15
               && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
               && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.ENERGY) == 12
@@ -627,58 +617,58 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "internal_test", timeoutTicks = 100)
-    public static void nodeReturnsSurviveBatchAndSave(GameTestHelper helper) {
+    @GameTest(template = "internal_test")
+    public static void largeGradeRetrievalKeepsRemainingProgress(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
         helper.setBlock(origin, McplMod.LINE.get());
         helper.setBlock(destination, McplMod.LINE.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
-        var pumps = new ItemStack(Type.PUMP.item(), 2);
-        helper.assertTrue(line.devices.installDirect(pumps, 2, Type.ROTARY).equals("mcpl.error.node_machine"),
+        var pumps = new ItemStack(Type.PUMP.item(), 64);
+        helper.assertTrue(line.devices.installShared(pumps, 64, Type.ROTARY).equals("mcpl.error.node_machine"),
               "An unrelated node accepted the pumps");
-        helper.assertTrue(line.devices.installDirect(pumps, 1, Type.PUMP).equals("mcpl.ok.installed")
-              && line.devices.installDirect(pumps, 1, Type.PUMP).equals("mcpl.ok.installed") && line.devices.groups().size() == 1,
-              "Directly installed identical machines did not merge");
-        int id = line.devices.groups().iterator().next().id();
-        helper.assertTrue(line.devices.maintain(id, 2, Type.PUMP.spec(0, 0, true, false), true).equals("mcpl.ok.maintained"),
-              "Node maintenance did not apply the filter to the group");
-        var group = line.devices.groups().iterator().next();
-        line.tank(FusionPort.WATER).insert(8_000, false);
-        line.battery.add(200_000, false);
+        helper.assertTrue(line.devices.installShared(pumps, 64, Type.PUMP).equals("mcpl.ok.installed")
+              && line.devices.installShared(pumps.copyWithCount(6), 6, Type.PUMP).equals("mcpl.ok.installed"),
+              "Could not install a grade larger than one item stack");
+        var group = line.devices.groups.firstEntry().getValue();
+        line.runtime.pumpWater.insert(4_000, false);
+        group.batch = Batch.start(Work.pair(line.runtime.pumpWater, 50, line.runtime.pumpOutput, 1), 70, 10, 1);
+        helper.assertTrue(group.batch != null, "Could not start the test batch");
+        group.batch.advance(3, 10);
 
         var registries = helper.getLevel().registryAccess();
-        var queued = new java.util.concurrent.atomic.AtomicBoolean();
-        helper.onEachTick(() -> {
-            if (group.batch == null || queued.get()) return;
-            helper.assertTrue(line.devices.maintain(group.id(), 2, Type.PUMP.spec(1, 0, true, false), true).equals("mcpl.ok.queued")
-                  && line.devices.cancelMaintenance().equals("mcpl.ok.cancelled"), "A paid node upgrade could not be cancelled");
-            var refund = line.devices.returns(Type.PUMP).extractItem(0, 2, false);
-            helper.assertTrue(refund.is(MekanismItems.SPEED_UPGRADE.get()) && refund.getCount() == 2,
-                  "Cancelled upgrades were not refunded into the node claim slots");
-            helper.assertTrue(line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued")
-                  && line.devices.returns(Type.PUMP).getStackInSlot(0).isEmpty(), "Busy machines were returned before the batch boundary");
-            line.battery.add(line.battery.capacity(), false);
-            restored.loadWithComponents(line.saveCustomOnly(registries), registries);
-            helper.assertTrue(!restored.frozen() && restored.devices.hasMaintenance(), "Saved node removal did not resume");
-            queued.set(true);
-        });
-        helper.succeedWhen(() -> {
-            var returned = restored.devices.returns(Type.PUMP).getStackInSlot(0);
-            helper.assertTrue(queued.get() && !restored.devices.hasMaintenance() && returned.getCount() == 2
-                  && !MekDevices.read(returned).spec().filter() && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2
-                  && restored.devices.returns(Type.ROTARY).getStackInSlot(0).isEmpty()
-                  && restored.devices.items.getStackInSlot(DeviceBay.INPUTS).isEmpty(), "Expected both filtered pumps in this node's claim slot");
-            helper.assertTrue(restored.battery.capacity() == LineBlockEntity.BASE_CAPACITY
-                  && restored.battery.stored() == LineBlockEntity.BASE_CAPACITY,
-                  "Queued ordinary retrieval did not settle excess energy when the batch ended");
-            line.loadWithComponents(restored.saveCustomOnly(registries), registries);
-            helper.assertTrue(ItemStack.matches(returned, line.devices.returns(Type.PUMP).getStackInSlot(0)), "Node claim items did not survive reload");
-            var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
-            helper.assertTrue(line.devices.collectLegacyReturns(Type.PUMP, ItemPlan.backpack(inventory)).equals("mcpl.ok.legacy_collected")
-                  && !line.devices.hasLegacyReturns(Type.PUMP) && ItemStack.matches(returned, inventory.getItem(0)),
-                  "Items from old saves did not go directly into the backpack");
-        });
+        var snapshot = line.saveCustomOnly(registries);
+        var devices = snapshot.getCompound("mcpl_state").getCompound("devices");
+        var oldSlots = new net.neoforged.neoforge.items.ItemStackHandler(9);
+        oldSlots.setStackInSlot(0, pumps);
+        var oldReturns = new CompoundTag();
+        oldReturns.put(Type.PUMP.key(), oldSlots.serializeNBT(registries));
+        devices.put("node_returns", oldReturns);
+        var oldOrder = new CompoundTag();
+        oldOrder.putInt("group", group.id());
+        oldOrder.putInt("count", 3);
+        oldOrder.putBoolean("local", true);
+        devices.put("maintenance", oldOrder);
+        restored.loadWithComponents(snapshot, registries);
+        helper.assertTrue(!restored.frozen() && !restored.devices.hasMaintenance(), "Obsolete node retrieval stayed active");
+
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(restored.devices.forceStack(Type.PUMP, 0, 70, cursor::set).equals("mcpl.ok.force_removed")
+              && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == cursor.get().getMaxStackSize(),
+              "The cursor did not receive exactly one legal item stack");
+        helper.setBlock(origin, Blocks.AIR);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity reloaded = helper.getBlockEntity(origin);
+        reloaded.loadWithComponents(restored.saveCustomOnly(registries), registries);
+        var remaining = reloaded.devices.groups.firstEntry().getValue();
+        helper.assertTrue(!reloaded.frozen() && remaining.count() == 6 && remaining.batch != null && remaining.batch.participants() == 6
+              && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloaded.runtime.pumpOutput.reserved() == 6,
+              "Retrieval discarded the surviving machines' progress or corrupted reservations");
+        helper.assertTrue(!reloaded.saveCustomOnly(registries).getCompound("mcpl_state").getCompound("devices").contains("node_returns")
+              && reloaded.devices.forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.ok.force_removed")
+              && cursor.get().getCount() == 6 && reloaded.devices.groups.isEmpty() && reloaded.runtime.pumpOutput.reserved() == 0,
+              "The old slots survived or the remaining machines did not come off on the next click");
+        helper.succeed();
     }
 }

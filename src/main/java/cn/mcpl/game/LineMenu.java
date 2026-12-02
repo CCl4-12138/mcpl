@@ -43,7 +43,6 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_WITHDRAW = 27;
     public static final int FACTORY_APPLY = 28;
     public static final int FACTORY_CANCEL = 29;
-    public static final int COLLECT_LEGACY_RETURNS = 30;
     public static final int STACK_REMOVE = 31;
     public static final int STACK_ALLOCATE = 32;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
@@ -162,13 +161,7 @@ public final class LineMenu extends AbstractContainerMenu {
                     yield "mcpl.error.selection";
                 }
                 resultNode = type.key();
-                yield line.devices.forceStack(type, settings, count, ItemPlan.backpack(player.getInventory()));
-            }
-            case COLLECT_LEGACY_RETURNS -> {
-                Type type = nodeType(target);
-                if (type == null) yield "mcpl.error.selection";
-                resultNode = type.key();
-                yield line.devices.collectLegacyReturns(type, ItemPlan.backpack(player.getInventory()));
+                yield line.devices.forceStack(type, settings, count, this::setCarried);
             }
             case STACK_ALLOCATE -> {
                 Type type = nodeType(target);
@@ -374,7 +367,6 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("result", result);
         data.putString("result_node", resultNode);
         data.putString("maintenance", line.devices.maintenanceStatus());
-        data.putString("maintenance_node", line.devices.maintenanceNode());
         data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
         ListTag groups = new ListTag();
         for (var group : line.devices.groups()) {
@@ -443,7 +435,6 @@ public final class LineMenu extends AbstractContainerMenu {
         for (Type type : DeviceBay.NODE_TYPES) {
             if (!line.accepts(type)) continue;
             CompoundTag pool = new CompoundTag();
-            if (line.devices.hasLegacyReturns(type)) pool.putBoolean("legacy_returns", true);
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;
                 CompoundTag counts = new CompoundTag();

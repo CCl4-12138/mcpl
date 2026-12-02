@@ -12,7 +12,6 @@ import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -31,8 +30,6 @@ final class LineMachinePanel {
     private Upgrade selectedUpgrade;
     private int requestedCount = -1;
     private int requestedLevel = -1;
-    private MekanismButton collectLegacy;
-    private MekanismButton cancelPending;
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
@@ -81,18 +78,6 @@ final class LineMachinePanel {
             addButton(screen, addWidget, 199, 123, 33, Component.translatable("mcpl.pool.cancel_short"),
                   () -> send(LineMenu.POOL_CANCEL, node.ordinal(), 0, 0));
         }
-        collectLegacy = addButton(screen, addWidget, 175, 150, 57, Component.translatable("mcpl.machine.collect_legacy"),
-              () -> send(LineMenu.COLLECT_LEGACY_RETURNS, node.ordinal(), 0, 0));
-        cancelPending = addButton(screen, addWidget, 175, 167, 57, Component.translatable("mcpl.machine.cancel_return"), () -> {
-            if (type().key().equals(menu.view().getString("maintenance_node"))) send(LineMenu.CANCEL_MAINTENANCE, 0, 0, 0);
-        });
-        cancelPending.setTooltip(Tooltip.create(Component.translatable("mcpl.machine.cancel_return_help")));
-        sync();
-    }
-
-    void sync() {
-        collectLegacy.visible = collectLegacy.active = pool().getBoolean("legacy_returns");
-        cancelPending.visible = cancelPending.active = type().key().equals(menu.view().getString("maintenance_node"));
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {
@@ -256,7 +241,7 @@ final class LineMachinePanel {
         return List.of(new ItemStack(type().item(rank)).getHoverName(),
               Component.translatable("mcpl.machine.stack_summary", tierLabel(rank), stack.count(), stack.idle(), stack.count() * type().channels(rank)),
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
-              Component.translatable("mcpl.machine.slot_energy_loss"));
+              Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.machine.slot_energy_loss"));
     }
 
     private List<Component> poolTooltip(Upgrade upgrade) {
@@ -326,7 +311,6 @@ final class LineMachinePanel {
         String result = view.getString("result");
         if (!type().key().equals(view.getString("result_node"))) result = "";
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
-        if (type().key().equals(view.getString("maintenance_node"))) return Component.translatable(view.getString("maintenance"));
         var target = target();
         if (!target.isEmpty()) {
             Component label = target.getInt("group") < 0 ? tierLabel(~target.getInt("group"))
