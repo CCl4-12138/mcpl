@@ -405,21 +405,7 @@ final class DeviceBay {
         return requestRemoval(id, 1, true, receive);
     }
 
-    String removeStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
-        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
-        List<Group> candidates = tierGroups(type, tier);
-        if (count <= 0 || count > candidates.stream().mapToInt(Group::count).sum()
-              || receive != null && count != 1) return "mcpl.error.selection";
-        String result = removeStackReady(type, tier, count, candidates, false, receive);
-        if (result.equals("mcpl.ok.queued")) {
-            stackRemoval = new StackRemoval(type, tier, count);
-            maintenanceStatus = result;
-            host.setChanged();
-        }
-        return result;
-    }
-
-    String forceStack(Type type, int tier, int count) {
+    String forceStack(Type type, int tier, int count, ItemPlan backpack) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         List<Group> candidates = tierGroups(type, tier);
         if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
@@ -427,7 +413,7 @@ final class DeviceBay {
               || (pending != null && (pending.target() != null || !candidates.contains(groups.get(pending.group()))))) {
             return "mcpl.error.maintenance";
         }
-        String result = removeStackReady(type, tier, count, candidates, true, null);
+        String result = removeStackReady(type, tier, count, candidates, true, backpack);
         if (!result.equals("mcpl.ok.removed")) return result;
         stackRemoval = null;
         pending = null;
@@ -436,14 +422,13 @@ final class DeviceBay {
         return "mcpl.ok.force_removed";
     }
 
-    private String removeStackReady(Type type, int tier, int count, List<Group> candidates, boolean force, Consumer<ItemStack> receive) {
+    private String removeStackReady(Type type, int tier, int count, List<Group> candidates, boolean force, ItemPlan destination) {
         if (force && candidates.stream().anyMatch(group -> !ChemicalDisposal.canDiscard(group.batch))) {
             return "mcpl.error.protected_material";
         }
         if (!force && candidates.stream().mapToInt(Group::idle).sum() < count) return "mcpl.ok.queued";
         ItemStack stack = new ItemStack(type.item(tier));
-        ItemPlan plan = receive == null ? new ItemPlan(returns(type), 0) : null;
-        if (plan != null && !plan.give(stack, count)) return "mcpl.error.return";
+        if (!destination.give(stack, count)) return force ? "mcpl.error.backpack" : "mcpl.error.return";
         long capacity = capacity();
         var removals = new LinkedHashMap<Group, Integer>();
         int remaining = count;
@@ -466,8 +451,7 @@ final class DeviceBay {
         });
         Allocation target = allocation(type);
         if (target != null && !validAllocation(type, target)) cancelAllocation(type);
-        if (plan != null) plan.commit();
-        else receive.accept(stack);
+        destination.commit();
         host.setChanged();
         return "mcpl.ok.removed";
     }
@@ -518,6 +502,27 @@ final class DeviceBay {
     }
 
     ItemStackHandler returns(Type type) { return nodeReturns.get(type); }
+
+    boolean hasLegacyReturns(Type type) {
+        var legacy = returns(type);
+        for (int slot = 0; slot < legacy.getSlots(); slot++) {
+            if (!legacy.getStackInSlot(slot).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    String collectLegacyReturns(Type type, ItemPlan backpack) {
+        if (!hasLegacyReturns(type)) return "mcpl.error.empty";
+        var legacy = returns(type);
+        for (int slot = 0; slot < legacy.getSlots(); slot++) {
+            ItemStack stack = legacy.getStackInSlot(slot);
+            if (!stack.isEmpty() && !backpack.give(stack, stack.getCount())) return "mcpl.error.backpack";
+        }
+        backpack.commit();
+        for (int slot = 0; slot < legacy.getSlots(); slot++) legacy.setStackInSlot(slot, ItemStack.EMPTY);
+        host.setChanged();
+        return "mcpl.ok.legacy_collected";
+    }
 
     private ItemPlan returnsPlan(Group group, boolean local) {
         return local ? new ItemPlan(returns(MekDevices.type(group.spec().type())), 0) : new ItemPlan(items);
@@ -650,7 +655,7 @@ final class DeviceBay {
         if (stackRemoval != null) {
             StackRemoval operation = stackRemoval;
             maintenanceStatus = removeStackReady(operation.type(), operation.tier(), operation.count(),
-                  tierGroups(operation.type(), operation.tier()), false, null);
+                  tierGroups(operation.type(), operation.tier()), false, new ItemPlan(returns(operation.type()), 0));
             if (maintenanceStatus.equals("mcpl.ok.removed")) stackRemoval = null;
             return;
         }

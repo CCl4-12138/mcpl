@@ -10,8 +10,6 @@ import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
-import mekanism.client.gui.element.window.GuiConfirmationDialog;
-import mekanism.client.gui.element.window.GuiConfirmationDialog.DialogType;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -33,6 +31,8 @@ final class LineMachinePanel {
     private Upgrade selectedUpgrade;
     private int requestedCount = -1;
     private int requestedLevel = -1;
+    private MekanismButton collectLegacy;
+    private MekanismButton cancelPending;
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
@@ -59,7 +59,6 @@ final class LineMachinePanel {
                   .click((element, mx, my) -> useMachineSlot(selected)));
             addButton(screen, addWidget, x, 59, 41, tierLabel(rank), () -> chooseTier(selected));
         }
-        addButton(screen, addWidget, 161, 72, 71, Component.translatable("mcpl.machine.force_remove"), () -> forceRemove(screen));
         if (menu.enrichment()) addInstaller(screen, addWidget);
 
         var upgrades = supportedUpgrades();
@@ -82,10 +81,18 @@ final class LineMachinePanel {
             addButton(screen, addWidget, 199, 123, 33, Component.translatable("mcpl.pool.cancel_short"),
                   () -> send(LineMenu.POOL_CANCEL, node.ordinal(), 0, 0));
         }
-        var cancel = addButton(screen, addWidget, 175, 205, 57, Component.translatable("mcpl.machine.cancel_return"), () -> {
+        collectLegacy = addButton(screen, addWidget, 175, 150, 57, Component.translatable("mcpl.machine.collect_legacy"),
+              () -> send(LineMenu.COLLECT_LEGACY_RETURNS, node.ordinal(), 0, 0));
+        cancelPending = addButton(screen, addWidget, 175, 167, 57, Component.translatable("mcpl.machine.cancel_return"), () -> {
             if (type().key().equals(menu.view().getString("maintenance_node"))) send(LineMenu.CANCEL_MAINTENANCE, 0, 0, 0);
         });
-        cancel.setTooltip(Tooltip.create(Component.translatable("mcpl.machine.cancel_return_help")));
+        cancelPending.setTooltip(Tooltip.create(Component.translatable("mcpl.machine.cancel_return_help")));
+        sync();
+    }
+
+    void sync() {
+        collectLegacy.visible = collectLegacy.active = pool().getBoolean("legacy_returns");
+        cancelPending.visible = cancelPending.active = type().key().equals(menu.view().getString("maintenance_node"));
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {
@@ -152,18 +159,8 @@ final class LineMachinePanel {
             return true;
         }
         int count = stackInfo(rank).count();
-        if (count == 0) return true;
-        boolean bulk = Screen.hasShiftDown();
-        send(LineMenu.STACK_REMOVE, node.ordinal(), bulk ? count : 1, rank << 1 | (bulk ? 0 : 1));
+        if (count > 0) send(LineMenu.STACK_REMOVE, node.ordinal(), count, rank);
         return true;
-    }
-
-    private void forceRemove(LineScreen screen) {
-        int count = stackInfo(tier).count();
-        if (count == 0 || !screen.getWindows().isEmpty()) return;
-        int rank = tier;
-        GuiConfirmationDialog.show(screen, Component.translatable("mcpl.machine.force_confirm", count),
-              () -> send(LineMenu.STACK_FORCE_REMOVE, node.ordinal(), count, rank << 1), DialogType.DANGER);
     }
 
     private boolean movePoolItem(Upgrade upgrade) {
@@ -292,7 +289,7 @@ final class LineMachinePanel {
         }
         var stack = stackInfo(tier);
         centered(graphics, font, Component.translatable("mcpl.machine.stack_summary", tierLabel(tier), stack.count(),
-              stack.idle(), stack.count() * type().channels(tier)), 82, 74, 150);
+              stack.idle(), stack.count() * type().channels(tier)), WIDTH / 2, 74, WIDTH - 16);
         if (menu.enrichment()) {
             var preview = installer();
             int from = preview.getInt("from");
@@ -319,7 +316,6 @@ final class LineMachinePanel {
             centered(graphics, font, Component.translatable("mcpl.pool.count_short", count(stack)), 45, 125, 46);
             centered(graphics, font, Component.translatable("mcpl.pool.level", level(stack)), 125, 125, 47);
         }
-        graphics.drawString(font, Component.translatable("mcpl.machine.claim"), 176, 138, 0xff333333, false);
         Component status = status();
         if (status != null) centered(graphics, font, status, WIDTH / 2, 224, WIDTH - 16);
     }

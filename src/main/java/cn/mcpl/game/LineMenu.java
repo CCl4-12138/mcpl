@@ -43,8 +43,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_WITHDRAW = 27;
     public static final int FACTORY_APPLY = 28;
     public static final int FACTORY_CANCEL = 29;
-    public static final int STACK_REMOVE = 30;
-    public static final int STACK_FORCE_REMOVE = 31;
+    public static final int COLLECT_LEGACY_RETURNS = 30;
+    public static final int STACK_REMOVE = 31;
     public static final int STACK_ALLOCATE = 32;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -57,7 +57,6 @@ public final class LineMenu extends AbstractContainerMenu {
     private int updateDelay;
     private boolean stagingVisible = true;
     private boolean playerSlotsVisible = true;
-    private @Nullable Type visibleReturns;
     private final Player owner;
     private final long session;
 
@@ -90,16 +89,6 @@ public final class LineMenu extends AbstractContainerMenu {
             }
         }
         for (int column = 0; column < 9; column++) addPlayerSlot(inventory, column, 9 + column * 18, 207);
-        for (Type type : DeviceBay.NODE_TYPES) {
-            ItemStackHandler returns = line == null ? new ItemStackHandler(DeviceBay.NODE_RETURNS) : line.devices.returns(type);
-            for (int i = 0; i < DeviceBay.NODE_RETURNS; i++) {
-                addSlot(new SlotItemHandler(returns, i, 176 + i % 3 * 18, 149 + i / 3 * 18) {
-                    @Override public boolean mayPlace(ItemStack stack) { return false; }
-                    @Override public boolean mayPickup(Player player) { return line == null || !line.frozen(); }
-                    @Override public boolean isActive() { return visibleReturns == type; }
-                });
-            }
-        }
     }
 
     private void addPlayerSlot(Inventory inventory, int index, int x, int y) {
@@ -113,7 +102,6 @@ public final class LineMenu extends AbstractContainerMenu {
         playerSlotsVisible = playerSlots;
     }
 
-    public void showNodeReturns(@Nullable Type type) { visibleReturns = type; }
     public static boolean isPlayerSlot(int index) { return index >= DeviceBay.SLOTS && index < PLAYER_END; }
 
     public CompoundTag view() { return view; }
@@ -168,16 +156,19 @@ public final class LineMenu extends AbstractContainerMenu {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
-            case STACK_REMOVE, STACK_FORCE_REMOVE -> {
+            case STACK_REMOVE -> {
                 Type type = nodeType(target);
-                int tier = settings >> 1;
-                boolean toCursor = (settings & 1) != 0;
-                if (type == null || tier < 0 || tier > 4 || toCursor && (count != 1 || !getCarried().isEmpty())) {
+                if (type == null || settings < 0 || settings > 4 || !getCarried().isEmpty()) {
                     yield "mcpl.error.selection";
                 }
                 resultNode = type.key();
-                yield packet.action() == STACK_FORCE_REMOVE ? line.devices.forceStack(type, tier, count)
-                      : line.devices.removeStack(type, tier, count, toCursor ? this::setCarried : null);
+                yield line.devices.forceStack(type, settings, count, ItemPlan.backpack(player.getInventory()));
+            }
+            case COLLECT_LEGACY_RETURNS -> {
+                Type type = nodeType(target);
+                if (type == null) yield "mcpl.error.selection";
+                resultNode = type.key();
+                yield line.devices.collectLegacyReturns(type, ItemPlan.backpack(player.getInventory()));
             }
             case STACK_ALLOCATE -> {
                 Type type = nodeType(target);
@@ -452,6 +443,7 @@ public final class LineMenu extends AbstractContainerMenu {
         for (Type type : DeviceBay.NODE_TYPES) {
             if (!line.accepts(type)) continue;
             CompoundTag pool = new CompoundTag();
+            if (line.devices.hasLegacyReturns(type)) pool.putBoolean("legacy_returns", true);
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;
                 CompoundTag counts = new CompoundTag();

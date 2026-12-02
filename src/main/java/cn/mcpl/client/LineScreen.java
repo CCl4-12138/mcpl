@@ -90,7 +90,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             default -> 237;
         };
         menu.setSlotsVisible(page == Page.RECOVERY, page != Page.FLOW);
-        menu.showNodeReturns(page == Page.MACHINE ? machine.type() : null);
         super.init();
     }
 
@@ -268,6 +267,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
         if (page == Page.CONTROLLER) dashboard.sync();
+        if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
