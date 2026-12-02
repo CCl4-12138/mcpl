@@ -322,16 +322,18 @@ final class LineTowerPanel {
 
         AssemblyWindow(LineScreen screen) {
             super(screen, (LineTowerPanel.WIDTH - WIDTH) / 2, 8, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
-            addChild(button(screen, relativeX + 9, relativeY + 23, 20, Component.literal("−"),
-                  () -> assemblyHeight = Math.max(TowerAssembly.MIN_HEIGHT, assemblyHeight - 1)));
-            addChild(button(screen, relativeX + WIDTH - 29, relativeY + 23, 20, Component.literal("+"),
-                  () -> assemblyHeight = Math.min(TowerAssembly.MAX_HEIGHT, assemblyHeight + 1)));
-            addChild(button(screen, relativeX + 9, relativeY + 42, 20, Component.literal("−"),
-                  () -> count = Math.max(1, count - 1)));
-            addChild(button(screen, relativeX + WIDTH - 29, relativeY + 42, 20, Component.literal("+"),
-                  () -> count = Math.min(TowerAssembly.MAX_PER_STAGE, count + 1)));
+            adjustment(screen, 9, 23, "−", () -> assemblyHeight = Math.max(TowerAssembly.MIN_HEIGHT, assemblyHeight - LineScreen.adjustmentStep()));
+            adjustment(screen, WIDTH - 29, 23, "+", () -> assemblyHeight = Math.min(TowerAssembly.MAX_HEIGHT, assemblyHeight + LineScreen.adjustmentStep()));
+            adjustment(screen, 9, 42, "−", () -> count = Math.max(1, count - LineScreen.adjustmentStep()));
+            adjustment(screen, WIDTH - 29, 42, "+", () -> count = Math.min(TowerAssembly.MAX_PER_STAGE, count + LineScreen.adjustmentStep()));
             addChild(button(screen, relativeX + (WIDTH - 90) / 2, relativeY + 106, 90, Component.translatable("mcpl.control.assemble"),
                   () -> send(LineMenu.ASSEMBLE, graphNode == null ? node.towerStage() : 0, count, assemblyHeight)));
+        }
+
+        private void adjustment(LineScreen screen, int x, int y, String label, Runnable action) {
+            var control = button(screen, relativeX + x, relativeY + y, 20, Component.literal(label), action);
+            control.setTooltip(LineScreen.adjustmentTooltip());
+            addChild(control);
         }
 
         @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {

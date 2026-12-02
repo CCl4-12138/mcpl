@@ -22,6 +22,7 @@ import mekanism.common.util.MekanismUtils;
 import mekanism.common.util.MekanismUtils.ResourceType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -38,6 +39,14 @@ import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
 public final class LineScreen extends GuiMekanism<LineMenu> {
+    static int adjustmentStep() {
+        return (Screen.hasShiftDown() ? 8 : 1) * (Screen.hasControlDown() ? 5 : 1);
+    }
+
+    static Tooltip adjustmentTooltip() {
+        return Tooltip.create(Component.translatable("mcpl.control.adjustment_step"));
+    }
+
     private enum Page { CONTROLLER, FLOW, EDIT, MACHINE, TOWER }
 
     private final LineDashboard dashboard;

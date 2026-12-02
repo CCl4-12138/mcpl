@@ -1,4 +1,5 @@
 {
+  "mcpl.control.adjustment_step": "Click: 1 · Shift: 8 · Ctrl: 5 · Shift + Ctrl: 40",
   "block.mcpl.fusion_line": "Fusion Fuel Production Line",
   "block.mcpl.production_line": "Production Line Controller",
   "mcpl.line.fusion_fuel": "Fusion Fuel Production Line",

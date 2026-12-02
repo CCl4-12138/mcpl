@@ -111,10 +111,10 @@ final class LineMachinePanel {
                   Component.translatable("mcpl.pool.kind." + upgrade.getSerializedName()), () -> chooseUpgrade(upgrade));
         }
         if (!upgrades.isEmpty()) {
-            addButton(screen, addWidget, 8, 123, 13, Component.literal("−"), () -> changeCount(-1));
-            addButton(screen, addWidget, 69, 123, 13, Component.literal("+"), () -> changeCount(1));
-            addButton(screen, addWidget, 88, 123, 13, Component.literal("−"), () -> changeLevel(-1));
-            addButton(screen, addWidget, 150, 123, 13, Component.literal("+"), () -> changeLevel(1));
+            addButton(screen, addWidget, 8, 123, 13, Component.literal("−"), () -> changeCount(-1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 69, 123, 13, Component.literal("+"), () -> changeCount(1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 88, 123, 13, Component.literal("−"), () -> changeLevel(-1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 150, 123, 13, Component.literal("+"), () -> changeLevel(1)).setTooltip(LineScreen.adjustmentTooltip());
             addButton(screen, addWidget, 169, 123, 27, Component.translatable("mcpl.pool.apply"), this::apply);
             addButton(screen, addWidget, 199, 123, 33, Component.translatable("mcpl.pool.cancel_short"),
               () -> send(LineMenu.POOL_CANCEL, targetNode(), 0, 0));
@@ -314,11 +314,14 @@ final class LineMachinePanel {
 
     private void changeCount(int direction) {
         var stack = stackInfo(tier);
-        requestedCount = Math.clamp(count(stack) + direction * (Screen.hasShiftDown() ? 16 : 1), 0, stack.count());
+        requestedCount = Math.clamp(count(stack) + direction * LineScreen.adjustmentStep(), 0, stack.count());
     }
 
     private void changeLevel(int direction) {
-        if (selectedUpgrade != null) requestedLevel = Math.clamp(level(stackInfo(tier)) + direction, 0, MekDevices.upgradeLimit(selectedUpgrade));
+        if (selectedUpgrade != null) {
+            requestedLevel = Math.clamp(level(stackInfo(tier)) + direction * LineScreen.adjustmentStep(),
+                  0, MekDevices.upgradeLimit(selectedUpgrade));
+        }
     }
 
     private void apply() {

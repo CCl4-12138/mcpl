@@ -41,8 +41,8 @@ final class LineFactoryInstallWindow extends GuiWindow {
                   else send(LineMenu.FACTORY_DEPOSIT, 0, -1);
                   return true;
               }));
-        button(screen, 11, 70, 21, Component.literal("−"), () -> change(-1));
-        button(screen, 140, 70, 21, Component.literal("+"), () -> change(1));
+        button(screen, 11, 70, 21, Component.literal("−"), () -> change(-1)).setTooltip(LineScreen.adjustmentTooltip());
+        button(screen, 140, 70, 21, Component.literal("+"), () -> change(1)).setTooltip(LineScreen.adjustmentTooltip());
         button(screen, 11, 91, 69, Component.translatable("mcpl.pilot.confirm_button"), () -> confirm(screen));
         button(screen, 87, 91, 74, Component.translatable("mcpl.pool.cancel"), () -> {
             if (preview().getInt("reserved") > 0) send(LineMenu.FACTORY_CANCEL, 0, 0);
@@ -69,7 +69,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
 
     private void change(int delta) {
         int max = available();
-        if (max > 0) requested = Math.clamp(count() + delta * (Screen.hasShiftDown() ? 16 : 1), 1, max);
+        if (max > 0) requested = Math.clamp(count() + delta * LineScreen.adjustmentStep(), 1, max);
     }
 
     private void confirm(LineScreen screen) {
@@ -98,9 +98,11 @@ final class LineFactoryInstallWindow extends GuiWindow {
         if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
     }
 
-    private void button(LineScreen screen, int x, int y, int width, Component label, Runnable action) {
-        addChild(new MekanismButton(screen, relativeX + x, relativeY + y, width, 15, label,
-              (element, mx, my) -> { action.run(); return true; }));
+    private MekanismButton button(LineScreen screen, int x, int y, int width, Component label, Runnable action) {
+        var control = new MekanismButton(screen, relativeX + x, relativeY + y, width, 15, label,
+              (element, mx, my) -> { action.run(); return true; });
+        addChild(control);
+        return control;
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
