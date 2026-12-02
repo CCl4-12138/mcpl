@@ -7,7 +7,9 @@ import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Collection;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -131,7 +133,7 @@ final class DeviceBay {
     }
 
     String planAllocation(int id, int count, Upgrade upgrade, int level) {
-        if (hasMaintenance()) return "mcpl.error.maintenance";
+        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null) return "mcpl.error.selection";
         Type type = MekDevices.type(group.spec().type());
@@ -299,7 +301,7 @@ final class DeviceBay {
     }
 
     private String requestRemoval(int id, int count, boolean local, Consumer<ItemStack> receive) {
-        if (hasMaintenance()) return "mcpl.error.maintenance";
+        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null || count <= 0 || group.count() < count) return "mcpl.error.selection";
         if (group.idle() < count) return queue(group, count, null, local);
@@ -307,6 +309,7 @@ final class DeviceBay {
     }
 
     String forceRemove(int id, int count) {
+        if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         Group group = groups.get(id);
         if (group == null || count != group.count()) return "mcpl.error.selection";
         if (pending != null && (pending.group() != id || pending.target() != null)) return "mcpl.error.maintenance";
@@ -320,6 +323,43 @@ final class DeviceBay {
         pending = null;
         maintenanceStatus = "";
         return "mcpl.ok.force_removed";
+    }
+
+    private boolean pendingFactoryConversion() { return host.enrichment() && host.workshop.installers.busy(); }
+
+    String convertFactoryGroups(List<FactoryInstallers.Target> plan, int from) {
+        if (!host.enrichment() || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
+        record Conversion(Group source, Spec destination, int count) {}
+        var changes = new ArrayList<Conversion>();
+        var newGroups = new HashSet<Spec>();
+        int emptied = 0;
+        try {
+            long capacity = capacity();
+            for (var entry : plan) {
+                Group source = groups.get(entry.group());
+                if (source == null || source.spec().tier() != from || entry.count() <= 0 || entry.count() > source.count()) {
+                    return "mcpl.error.pilot_preview";
+                }
+                if (source.idle() < entry.count()) return "mcpl.ok.queued";
+                Spec destination = source.spec().withTier(from + 1);
+                if (find(destination) == null) newGroups.add(destination);
+                if (entry.count() == source.count()) emptied++;
+                capacity = Math.addExact(capacity, Math.multiplyExact(
+                      Type.ENRICHER.capacity(destination) - Type.ENRICHER.capacity(source.spec()), entry.count()));
+                changes.add(new Conversion(source, destination, entry.count()));
+            }
+            if (groups.size() - emptied + newGroups.size() > MAX_GROUPS || nextId > Integer.MAX_VALUE - newGroups.size()) {
+                return "mcpl.error.limit";
+            }
+            if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
+            for (var change : changes) decrease(change.source(), change.count());
+            for (var change : changes) add(change.destination(), change.count(), find(change.destination()));
+            host.battery.setCapacity(capacity);
+            host.setChanged();
+            return "mcpl.ok.factory_converted";
+        } catch (ArithmeticException e) {
+            return "mcpl.error.limit";
+        }
     }
 
     ItemStackHandler returns(Type type) { return nodeReturns.get(type); }

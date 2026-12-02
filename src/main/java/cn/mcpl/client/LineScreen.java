@@ -14,6 +14,7 @@ import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.lib.transmitter.TransmissionType;
+import mekanism.common.item.ItemTierInstaller;
 import mekanism.common.util.MekanismUtils;
 import mekanism.common.util.MekanismUtils.ResourceType;
 import net.minecraft.client.gui.GuiGraphics;
@@ -161,6 +162,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                   send(LineMenu.WORKSHOP_OUTPUT, 0, 0, hasShiftDown() ? 1 : 0);
                   return true;
               }));
+        addNativeControl("mcpl.pilot.installer", "mcpl.pilot.installer", 176, 154, 80, () -> {
+            if (getWindows().isEmpty()) addWindow(new LineFactoryInstallWindow(this));
+        });
         addNativeControl("mcpl.control.pause", "mcpl.control.pause", 176, 186, 80, () -> send(LineMenu.PAUSE, 0, 0, 0));
         addNativeControl("mcpl.control.pack", "mcpl.control.pack", 176, 206, 80, () -> send(LineMenu.PACK, 0, 0, 0));
     }
@@ -288,6 +292,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
             if (machine.depositFromInventory(slotId)) return;
+            if (menu.enrichment() && slot.getItem().getItem() instanceof ItemTierInstaller) {
+                send(LineMenu.FACTORY_DEPOSIT, 0, 0, slotId);
+                return;
+            }
             if (menu.enrichment() && getWindows().isEmpty() && slot.getItem().is(Items.RAW_IRON)) {
                 send(LineMenu.WORKSHOP_INPUT, 0, 0, slotId);
                 return;

@@ -25,12 +25,16 @@ final class EnrichmentRuntime {
     private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
     final Tank input = new Tank(4096);
     final Tank output = new Tank(4096);
+    final FactoryInstallers installers;
     private final LineBlockEntity host;
     private final EnergyScheduler energy = new EnergyScheduler();
 
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
-    EnrichmentRuntime(LineBlockEntity host) { this.host = host; }
+    EnrichmentRuntime(LineBlockEntity host) {
+        this.host = host;
+        installers = new FactoryInstallers(host);
+    }
 
     static ItemStack prototype(boolean input) {
         return new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(DUST));
@@ -47,13 +51,25 @@ final class EnrichmentRuntime {
               : Work.pair(input, needed, output, result.getCount());
     }
 
+    String reason(Level level) {
+        if (!host.canRun()) return "paused";
+        if (host.devices.groups().isEmpty()) return "machine";
+        Process recipe = recipe(level);
+        if (recipe == null) return "recipe";
+        if (input.amount() < recipe.inputs().get(input)) return "input";
+        if (output.space() < recipe.outputs().get(output)) return "output";
+        return host.devices.groups().stream().anyMatch(group -> MekDevices.enrichmentCost(group.spec()) <= host.battery.stored())
+              ? "ready" : "power";
+    }
+
     void tick(Level level) {
+        installers.finish();
         if (!host.canRun()) return;
         Process recipe = recipe(level);
         List<Job> jobs = new ArrayList<>();
         List<EnergyScheduler.Request> demand = new ArrayList<>();
         for (DeviceBay.Group group : host.devices.groups()) {
-            if (host.devices.waitingForMaintenance(group)) continue;
+            if (host.devices.waitingForMaintenance(group) || installers.holds(group)) continue;
             Job job = job(group, recipe);
             if (job == null) continue;
             if (job.cost() == 0) advance(job, job.maximum());
@@ -112,6 +128,7 @@ final class EnrichmentRuntime {
             entries.add(batch);
         }
         data.put("batches", entries);
+        data.put("installers", installers.save());
         return data;
     }
 
@@ -125,5 +142,6 @@ final class EnrichmentRuntime {
             if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid enrichment batch group");
             group.batch = BatchSaves.load(entry, input, output, group.count() * group.channels());
         }
+        installers.load(data.getCompound("installers"));
     }
 }

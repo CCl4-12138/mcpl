@@ -155,7 +155,7 @@ final class LineMachinePanel {
     void addFactoryTiers(LineScreen screen, Consumer<GuiElement> addWidget) {
         for (int i = 0; i <= 4; i++) {
             int level = i;
-            addWidget.accept(new MekanismButton(screen, 175, 26 + i * 18, 44, 16, tierLabel(i),
+            addWidget.accept(new MekanismButton(screen, 175, 26 + i * 18, 48, 16, tierLabel(i),
                   (element, x, y) -> {
                       tier = level;
                       groupId = 0;
@@ -177,7 +177,7 @@ final class LineMachinePanel {
         }
         for (int i = 0; i <= 4; i++) {
             centered(graphics, font, Component.literal((i == tier ? "• " : "") + counts[i] + "/" + counts[i] * type().channels(i)),
-                  242, 30 + 18 * i, 43);
+                  243, 30 + 18 * i, 36);
         }
     }
 
@@ -203,7 +203,8 @@ final class LineMachinePanel {
             centered(graphics, font, Component.translatable("mcpl.field.progress", group.getInt("remaining"),
                   group.getInt("progress_min"), group.getInt("progress_max"), group.getInt("idle")), 88, 78, 158);
         } else {
-            String reason = menu.view().getCompound("stages").getCompound(node.key()).getString("reason");
+            String reason = menu.enrichment() ? menu.view().getString("workshop_status")
+                  : menu.view().getCompound("stages").getCompound(node.key()).getString("reason");
             centered(graphics, font, Component.translatable("mcpl.reason." + (reason.isEmpty() ? "idle" : reason)), 88, 78, 158);
         }
         String result = result();

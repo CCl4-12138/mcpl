@@ -506,7 +506,8 @@ public final class FusionGameTests {
         line.workshop.tick(level);
         var factory = line.devices.groups.lastEntry().getValue();
         helper.assertTrue(line.devices.groups.firstEntry().getValue().batch.participants() == 1
-              && factory.batch.participants() == 3 && factory.idle() == 0 && line.workshop.output.reserved() == 16,
+              && factory.batch.participants() == 3 && factory.idle() == 0 && line.workshop.output.reserved() == 16
+              && line.battery.stored() == 1_000_000 - 4 * MekDevices.enrichmentCost(basic),
               "Enrichment did not start 1 ordinary and 3 factory lanes");
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
         helper.assertTrue(packed.is(McplMod.ENRICHMENT_ITEM.get()), "Enrichment controller lost its preset identity in the drop");
@@ -522,6 +523,56 @@ public final class FusionGameTests {
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(restored.devices.removeToCursor(factory.id(), returned::set).equals("mcpl.ok.removed")
               && returned.get().is(type.item(1)), "Returning a factory lost its grade");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void tierInstallersReserveExactMachinesAndConsumeOnConversion(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.ENRICHMENT_LINE.get());
+        helper.setBlock(destination, McplMod.ENRICHMENT_LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        Type type = Type.ENRICHER;
+        helper.assertTrue(line.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && line.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+              "Could not install tier conversion equipment");
+        int ordinary = line.devices.groups.firstKey();
+        helper.assertTrue(line.devices.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem())) == 1
+              && line.devices.planAllocation(ordinary, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained"),
+              "Could not split the two ordinary devices");
+        var bay = line.workshop.installers;
+        helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(2))) == 1
+              && bay.request(1, bay.previewToken()).equals("mcpl.error.pilot_preview") && bay.stock() == 1,
+              "An installer for which there was no prerequisite grade was consumed");
+        bay.withdraw(1);
+        line.workshop.input.insert(3, false);
+        line.battery.add(1_000_000, false);
+        line.workshop.tick(helper.getLevel());
+        helper.assertTrue(line.devices.groups.get(ordinary).batch != null, "The first ordinary group did not begin its batch");
+        helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(0), 2)) == 2
+              && bay.request(2, bay.previewToken()).equals("mcpl.ok.queued")
+              && bay.stock() == 2 && bay.free() == 0 && bay.cancel() && bay.free() == 2,
+              "Cancellation lost or charged the reserved installers");
+        helper.assertTrue(bay.request(2, bay.previewToken()).equals("mcpl.ok.queued"), "Could not queue the two conversions");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var resumed = restored.workshop.installers;
+        helper.assertTrue(!restored.frozen() && resumed.busy() && resumed.stock() == 2 && resumed.free() == 0,
+              "Saved conversion lost its reservation");
+        for (int tick = 0; tick < 200; tick++) restored.workshop.tick(helper.getLevel());
+        helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.workshop.output.amount() == 4
+              && restored.devices.groups().stream().allMatch(group -> group.spec().tier() == 1)
+              && restored.devices.groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
+              && restored.devices.allocated(type, Upgrade.SPEED) == 1,
+              "Conversion lost equipment, material, or upgrades, or charged the wrong number of installers");
+        int firstBasic = restored.devices.groups.firstKey();
+        helper.assertTrue(resumed.deposit(new ItemStack(MekDevices.factoryInstaller(1))) == 1
+              && resumed.request(1, resumed.previewToken()).equals("mcpl.ok.factory_converted")
+              && restored.devices.groups.get(firstBasic).count() == 1
+              && restored.devices.groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.spec().speed() == 0),
+              "Advanced installer did not convert the first eligible basic group");
         helper.succeed();
     }
 

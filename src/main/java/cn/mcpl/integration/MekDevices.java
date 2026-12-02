@@ -216,6 +216,16 @@ public final class MekDevices {
         return Math.max(1, (int) (200 * Math.pow(multiplier(), -spec.speed() / 8.0)));
     }
 
+    public static Item factoryInstaller(int fromTier) {
+        return switch (fromTier) {
+            case 0 -> MekanismItems.BASIC_TIER_INSTALLER.asItem();
+            case 1 -> MekanismItems.ADVANCED_TIER_INSTALLER.asItem();
+            case 2 -> MekanismItems.ELITE_TIER_INSTALLER.asItem();
+            case 3 -> MekanismItems.ULTIMATE_TIER_INSTALLER.asItem();
+            default -> throw new IllegalArgumentException("Invalid factory installer tier");
+        };
+    }
+
     public static int enrichmentOperations(Spec spec) {
         return Math.max(1, (int) (Math.pow(multiplier(), spec.speed() / 8.0) / 200));
     }
