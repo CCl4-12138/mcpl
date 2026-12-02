@@ -35,16 +35,12 @@ final class LineMachinePanel {
     private final LineMenu menu;
     private Node node;
     private int groupId;
-    private int upgradeAmount;
-    private Spec groupAfterUpgrade;
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
     void select(Node node) {
         this.node = node;
         groupId = 0;
-        upgradeAmount = 0;
-        groupAfterUpgrade = null;
     }
 
     MekDevices.Type type() { return node.device(); }
@@ -72,17 +68,28 @@ final class LineMachinePanel {
             @Override protected void colorTab(GuiGraphics graphics) { MekanismRenderer.color(graphics, SpecialColors.TAB_UPGRADE); }
 
             @Override public void onClick(double x, double y, int button) {
-                if (!selected().isEmpty() && screen.getWindows().isEmpty()) screen.addWindow(new UpgradeWindow(screen));
+                if (screen.getWindows().isEmpty()) screen.addWindow(new UpgradeWindow(screen));
             }
 
             @Override public void updateTooltip(int mouseX, int mouseY) {
-                setTooltip(Tooltip.create(Component.translatable(selected().isEmpty() ? "mcpl.machine.upgrades_empty" : "mcpl.machine.upgrades")));
+                setTooltip(Tooltip.create(Component.translatable("mcpl.machine.upgrades")));
             }
         };
         addWidget.accept(tab);
     }
 
     void installFromInventory(int slot) { send(LineMenu.NODE_INSTALL, node.ordinal(), 0, slot); }
+
+    boolean depositFromInventory(int slot) {
+        ItemStack stack = menu.slots.get(slot).getItem();
+        for (Upgrade upgrade : supportedUpgrades()) {
+            if (stack.is(MekDevices.upgradeItems().get(upgrade))) {
+                send(LineMenu.POOL_DEPOSIT, node.ordinal(), upgrade.ordinal(), slot);
+                return true;
+            }
+        }
+        return false;
+    }
 
     private List<Component> machineTooltip() {
         var tooltip = new ArrayList<Component>();
@@ -106,7 +113,6 @@ final class LineMachinePanel {
         } else {
             var group = selected();
             if (group.isEmpty()) return false;
-            groupAfterUpgrade = null;
             boolean bulk = Screen.hasShiftDown();
             send(LineMenu.NODE_REMOVE, group.getInt("id"), bulk ? group.getInt("count") : 1, bulk ? 0 : 1);
         }
@@ -129,15 +135,6 @@ final class LineMachinePanel {
     private CompoundTag selected() {
         var groups = groups();
         for (CompoundTag group : groups) if (group.getInt("id") == groupId) return group;
-        if (groupAfterUpgrade != null) {
-            for (CompoundTag group : groups) {
-                if (!groupAfterUpgrade.equals(spec(group))) continue;
-                groupId = group.getInt("id");
-                groupAfterUpgrade = null;
-                upgradeAmount = 0;
-                return group;
-            }
-        }
         if (groups.isEmpty()) return new CompoundTag();
         groupId = groups.getFirst().getInt("id");
         return groups.getFirst();
@@ -146,32 +143,15 @@ final class LineMachinePanel {
     private void selectGroup(int delta) {
         var groups = groups();
         if (!groups.isEmpty()) groupId = groups.get(Math.floorMod(groups.indexOf(selected()) + delta, groups.size())).getInt("id");
-        upgradeAmount = 0;
-        groupAfterUpgrade = null;
-    }
-
-    private int amount() {
-        int count = selected().getInt("count");
-        return upgradeAmount == 0 ? count : Math.min(count, upgradeAmount);
-    }
-
-    private boolean changeUpgrade(Upgrade upgrade, boolean remove) {
-        var group = selected();
-        if (group.isEmpty() || (!remove && menu.getCarried().isEmpty() && !Screen.hasShiftDown())) return false;
-        groupAfterUpgrade = null;
-        var spec = spec(group);
-        int level = MekDevices.counts(spec).getOrDefault(upgrade, 0) + (remove ? -1 : 1);
-        if (level >= 0 && level <= MekDevices.upgradeLimit(upgrade) && amount() == group.getInt("count")) {
-            groupAfterUpgrade = MekDevices.withUpgrade(spec, upgrade, level);
-        }
-        int flags = (remove ? 16 : 0) | (!remove && menu.getCarried().isEmpty() ? 32 : 0);
-        send(LineMenu.NODE_UPGRADE, group.getInt("id"), amount(), upgrade.ordinal() | flags);
-        return true;
     }
 
     private static Spec spec(CompoundTag group) {
         return new Spec(group.getString("type"), group.getInt("speed"), group.getInt("energy"), group.getBoolean("filter"), group.getBoolean("quiet"));
     }
+
+    private CompoundTag pool() { return menu.view().getCompound("upgrade_pools").getCompound(type().key()); }
+
+    private CompoundTag balance(Upgrade upgrade) { return pool().getCompound(upgrade.getSerializedName()); }
 
     private void send(int action, int target, int count, int options) {
         if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
@@ -182,7 +162,8 @@ final class LineMachinePanel {
         var groups = groups();
         var group = selected();
         Component summary = groups.isEmpty() ? Component.translatable("mcpl.machine.empty")
-              : Component.translatable("mcpl.machine.group", groups.indexOf(group) + 1, groups.size(), group.getInt("count"));
+              : Component.translatable("mcpl.machine.ordinary", groups.stream().mapToInt(entry -> entry.getInt("count")).sum(),
+                    groups.indexOf(group) + 1, groups.size(), group.getInt("count"));
         centered(graphics, font, summary, 88, 66, 158);
         if (group.getInt("participants") > 0) {
             centered(graphics, font, Component.translatable("mcpl.field.progress", group.getInt("remaining"),
@@ -199,12 +180,14 @@ final class LineMachinePanel {
     private String result() {
         var view = menu.view();
         if (view.getBoolean("frozen")) return "mcpl.error.frozen";
-        if (type().key().equals(view.getString("result_node")) && view.getString("result").startsWith("mcpl.error.")) {
+        if (type().key().equals(view.getString("result_node")) && view.getString("result").startsWith("mcpl.error.")
+              && !view.getString("result").equals("mcpl.error.pool_shortage")) {
             return view.getString("result");
         }
         if (type().key().equals(view.getString("maintenance_node"))) return view.getString("maintenance");
         if (!type().key().equals(view.getString("result_node"))) return "";
         String result = view.getString("result");
+        if (result.equals("mcpl.error.pool_shortage") || result.equals("mcpl.ok.maintained")) return "";
         return result.equals("mcpl.ok.queued") ? view.getString("maintenance") : result;
     }
 
@@ -215,52 +198,108 @@ final class LineMachinePanel {
 
     private final class UpgradeWindow extends GuiWindow {
         private static final int WIDTH = 160;
-        private static final int HEIGHT = 117;
+        private static final int HEIGHT = 140;
         private final List<Upgrade> upgrades = supportedUpgrades();
+        private Upgrade requested = upgrades.getFirst();
+        private int requestedLevel;
+        private int requestedCount;
 
         UpgradeWindow(LineScreen screen) {
-            super(screen, 8, 8, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
-            addChild(new MekanismButton(screen, relativeX + 10, relativeY + 26, 20, 14, Component.literal("−"),
-                  (element, x, y) -> { upgradeAmount = Math.max(1, amount() - (Screen.hasShiftDown() ? 16 : 1)); return true; }));
-            addChild(new MekanismButton(screen, relativeX + 130, relativeY + 26, 20, 14, Component.literal("+"),
-                  (element, x, y) -> { upgradeAmount = Math.min(selected().getInt("count"), amount() + (Screen.hasShiftDown() ? 16 : 1)); return true; }));
+            super(screen, 8, 5, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
+            requestedCount = selected().getInt("count");
+            requestedLevel = currentLevel(requested);
+            CompoundTag previous = pool().getCompound("target");
+            if (!previous.isEmpty() && previous.getInt("group") == selected().getInt("id")) {
+                requested = Upgrade.values()[previous.getInt("upgrade")];
+                requestedCount = previous.getInt("count");
+                requestedLevel = previous.getInt("level");
+            }
             for (int i = 0; i < upgrades.size(); i++) {
                 Upgrade upgrade = upgrades.get(i);
-                int x = upgradeX(i);
-                addChild(new GuiSlot(SlotType.NORMAL, screen, relativeX + x - 9, relativeY + 49)
+                int y = relativeY + 24 + i * 17;
+                addChild(new GuiSlot(SlotType.NORMAL, screen, relativeX + 9, y)
                       .stored(() -> new ItemStack(MekDevices.upgradeItems().get(upgrade))).setRenderHover(true)
-                      .hover(slot -> List.of(Component.translatable(upgrade.getTranslationKey()), Component.translatable("mcpl.machine.upgrade_input")))
-                      .click((element, mouseX, mouseY) -> changeUpgrade(upgrade, false)));
-                var remove = new MekanismButton(screen, relativeX + x - 10, relativeY + 81, 20, 13, Component.literal("−"),
-                      (element, mouseX, mouseY) -> changeUpgrade(upgrade, true));
-                remove.setTooltip(Tooltip.create(Component.translatable("mcpl.machine.upgrade_remove")));
-                addChild(remove);
+                      .hover(slot -> poolTooltip(upgrade))
+                      .click((element, mouseX, mouseY) -> movePoolItem(upgrade)));
+                addChild(new MekanismButton(screen, relativeX + 31, y + 1, 61, 15,
+                      Component.translatable("mcpl.pool.kind." + upgrade.getSerializedName()),
+                      (element, x, mouseY) -> {
+                          requested = upgrade;
+                          requestedLevel = currentLevel(upgrade);
+                          return true;
+                      }));
+            }
+            addButton(screen, 8, 94, 15, Component.literal("−"), () -> changeCount(-1));
+            addButton(screen, 87, 94, 15, Component.literal("+"), () -> changeCount(1));
+            addButton(screen, 8, 111, 15, Component.literal("−"), () -> changeLevel(-1));
+            addButton(screen, 87, 111, 15, Component.literal("+"), () -> changeLevel(1));
+            addButton(screen, 107, 94, 45, Component.translatable("mcpl.pool.apply"), this::apply);
+            addButton(screen, 107, 111, 45, Component.translatable("mcpl.pool.cancel"), () -> {
+                if (!pool().getCompound("target").isEmpty()) send(LineMenu.POOL_CANCEL, node.ordinal(), 0, 0);
+            });
+        }
+
+        private void addButton(LineScreen screen, int x, int y, int width, Component label, Runnable apply) {
+            addChild(new MekanismButton(screen, relativeX + x, relativeY + y, width, 14, label,
+                  (element, mouseX, mouseY) -> { apply.run(); return true; }));
+        }
+
+        private int currentLevel(Upgrade upgrade) {
+            var group = selected();
+            return group.isEmpty() ? 0 : MekDevices.counts(spec(group)).getOrDefault(upgrade, 0);
+        }
+
+        private void changeCount(int delta) {
+            int count = selected().getInt("count");
+            if (count != 0) requestedCount = Math.clamp(requestedCount + delta * (Screen.hasShiftDown() ? 16 : 1), 1, count);
+        }
+
+        private void changeLevel(int delta) {
+            requestedLevel = Math.clamp(requestedLevel + delta, 0, MekDevices.upgradeLimit(requested));
+        }
+
+        private void apply() {
+            var group = selected();
+            if (!group.isEmpty() && requestedCount > 0 && requestedCount <= group.getInt("count")) {
+                send(LineMenu.POOL_APPLY, group.getInt("id"), requestedCount, requested.ordinal() << 4 | requestedLevel);
             }
         }
 
-        private int upgradeX(int index) { return WIDTH / 2 + index * 32 - (upgrades.size() - 1) * 16; }
+        private boolean movePoolItem(Upgrade upgrade) {
+            if (menu.getCarried().isEmpty()) {
+                send(LineMenu.POOL_WITHDRAW, node.ordinal(), upgrade.ordinal(), Screen.hasShiftDown() ? 1 : 0);
+            } else {
+                send(LineMenu.POOL_DEPOSIT, node.ordinal(), upgrade.ordinal(), -1);
+            }
+            return true;
+        }
+
+        private List<Component> poolTooltip(Upgrade upgrade) {
+            var counts = balance(upgrade);
+            return List.of(Component.translatable(upgrade.getTranslationKey()),
+                  Component.translatable("mcpl.pool.balance", counts.getInt("held"), counts.getInt("free"), counts.getInt("active"), counts.getInt("reserved")),
+                  Component.translatable("mcpl.pool.slot_help"));
+        }
 
         @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
             super.renderForeground(graphics, mouseX, mouseY);
             var font = gui().font();
             centered(graphics, font, Component.translatable("mcpl.machine.upgrades"), relativeX + WIDTH / 2, relativeY + 8, 116);
-            centered(graphics, font, Component.translatable("mcpl.machine.upgrade_amount", amount(), selected().getInt("count")),
-                  relativeX + WIDTH / 2, relativeY + 29, 94);
-            var group = selected();
+            centered(graphics, font, Component.translatable("mcpl.pool.free_total"), relativeX + 124, relativeY + 14, 64);
             for (int i = 0; i < upgrades.size(); i++) {
                 Upgrade upgrade = upgrades.get(i);
-                int level = switch (upgrade) {
-                    case SPEED -> group.getInt("speed");
-                    case ENERGY -> group.getInt("energy");
-                    case FILTER -> group.getBoolean("filter") ? 1 : 0;
-                    case MUFFLING -> group.getBoolean("quiet") ? 1 : 0;
-                    default -> 0;
-                };
-                centered(graphics, font, Component.literal(level + "/" + MekDevices.upgradeLimit(upgrade)),
-                      relativeX + upgradeX(i), relativeY + 69, 28);
+                var counts = balance(upgrade);
+                String prefix = upgrade == requested ? "• " : "";
+                centered(graphics, font, Component.literal(prefix + counts.getInt("free") + "/" + counts.getInt("held")),
+                      relativeX + 124, relativeY + 28 + 17 * i, 64);
             }
-            String result = result();
-            if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), relativeX + WIDTH / 2, relativeY + 103, WIDTH - 12);
+            centered(graphics, font, Component.translatable("mcpl.pool.device_count", requestedCount), relativeX + 55, relativeY + 97, 62);
+            centered(graphics, font, Component.translatable("mcpl.pool.level", requestedLevel), relativeX + 55, relativeY + 114, 62);
+            CompoundTag target = pool().getCompound("target");
+            Component status = target.isEmpty() ? Component.translatable(result())
+                  : target.getInt("missing") > 0 ? Component.translatable("mcpl.pool.missing", target.getInt("missing"))
+                  : Component.translatable(target.getString("status"));
+            centered(graphics, font, status, relativeX + WIDTH / 2, relativeY + 129, WIDTH - 12);
         }
     }
 }

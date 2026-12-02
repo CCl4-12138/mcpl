@@ -249,6 +249,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
+            if (machine.depositFromInventory(slotId)) return;
             if (!getWindows().isEmpty()) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             else machine.installFromInventory(slotId);
             return;
