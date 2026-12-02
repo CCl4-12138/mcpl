@@ -10,7 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 final class GraphPanel {
-    static final int CARD_WIDTH = 66;
+    static final int CARD_WIDTH = 56;
     static final int CARD_HEIGHT = 25;
 
     private GraphPanel() {}

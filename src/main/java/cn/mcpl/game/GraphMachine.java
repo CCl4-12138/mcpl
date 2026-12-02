@@ -43,7 +43,10 @@ final class GraphMachine {
 
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
-        reason = !host.canRun() ? "paused" : operation == null ? "recipe" : !acceptsInput() ? "machine" : "ready";
+        reason = !host.canRun() ? "paused" : operation == null ? "recipe" : "ready";
+        if (reason.equals("ready") && !acceptsInput()) {
+            reason = towers != null ? "tower" : node.machine() == GraphDefinition.Machine.PUMP ? "filter" : "machine";
+        }
         if (towers != null) {
             collectTowers(node, tanks, operation, power);
             return;
@@ -58,7 +61,7 @@ final class GraphMachine {
             if (devices.waitingForMaintenance(group)) continue;
             switch (node.machine()) {
                 case PUMP -> queuePump(node, group, process, power);
-                case ACTIVATING -> runActivation(group, process, sunlight);
+                case ACTIVATING -> runActivation(group, process, sunlight, power);
                 case SEPARATING, ROTARY, INFUSING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
@@ -70,21 +73,20 @@ final class GraphMachine {
     private void queuePump(Node node, DeviceBay.Group group, Process process, LinePower power) {
         if (!group.spec().filter()) return;
         int period = group.batch == null ? MekDevices.pumpPeriod(group.spec()) : group.batch.period();
-            long cost = group.batch == null ? MekDevices.stepCost(Type.PUMP, group.spec()) : group.batch.stepCost();
-            int maximum = group.batch == null ? process == null ? 0 : (int) process.limit(group.idle()) : group.batch.remaining();
-            power.request(node.id(), group.id(), cost, maximum, grant -> {
-                if (group.batch == null) {
-                    int admitted = (int) process.limit(maximum);
-                    if (admitted == 0) return;
-                    group.batch = Batch.start(process, admitted, period, cost);
-                }
-                int steps = Math.min(grant, group.batch.remaining());
-                if (host.battery.spend(Math.multiplyExact(cost, steps))) {
-                    group.batch.advance(steps, period);
-                    if (group.batch.finished()) group.batch = null;
-                    host.setChanged();
-                }
-            });
+        long cost = group.batch == null ? MekDevices.stepCost(Type.PUMP, group.spec()) : group.batch.stepCost();
+        int maximum = group.batch == null ? process == null ? 0 : (int) process.limit(group.idle()) : group.batch.remaining();
+        if (maximum > 0 && cost > host.battery.stored()) reason = "power";
+        power.request(node.id(), group.id(), cost, maximum, grant -> {
+            int steps = power.limit(grant);
+            if (steps == 0) return;
+            if (group.batch == null) {
+                int admitted = (int) process.limit(power.limit(maximum));
+                if (admitted == 0) return;
+                group.batch = Batch.start(process, admitted, period, cost);
+            }
+            steps = Math.min(steps, group.batch.remaining());
+            if (host.battery.spend(Math.multiplyExact(cost, steps))) advance(group, steps, period, power);
+        });
     }
 
     private void queueImmediate(Node node, DeviceBay.Group group, Process process, long multiplier, LinePower power) {
@@ -99,32 +101,38 @@ final class GraphMachine {
         }
         int maximum = (int) process.limit((long) group.count() << group.spec().speed());
         if (maximum > 0 && expense > host.battery.stored()) reason = "power";
-        power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense));
+        power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense, power));
     }
 
-    private void runActivation(DeviceBay.Group group, Process process, double rate) {
-        if (rate <= 0) return;
+    private void runActivation(DeviceBay.Group group, Process process, double rate, LinePower power) {
+        if (rate <= 0 || power.limit(1) == 0) return;
         if (group.batch != null) {
-            group.batch.advance(group.batch.remaining(), Work.ticks(rate));
-            if (group.batch.finished()) group.batch = null;
-            host.setChanged();
+            advance(group, power.limit(group.batch.remaining()), Work.ticks(rate), power);
         } else if (process != null) {
-            if (rate >= 1) execute(process, Work.operations(rate, group.count(), FusionRuntime.WORK_LIMIT), 0);
+            if (rate >= 1) execute(process, Work.operations(rate, group.count(), power.limit(Integer.MAX_VALUE)), 0, power);
             else {
-                int count = (int) process.limit(group.count());
+                int count = (int) process.limit(power.limit(group.count()));
                 if (count == 0) return;
                 int period = Work.ticks(rate);
                 group.batch = Batch.start(process, count, period, 0);
-                group.batch.advance(count, period);
-                if (group.batch.finished()) group.batch = null;
-                host.setChanged();
+                advance(group, count, period, power);
             }
         }
     }
 
-    private void execute(Process process, int grant, long cost) {
-        int count = (int) process.limit(grant);
-        if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) host.setChanged();
+    private void advance(DeviceBay.Group group, int steps, int period, LinePower power) {
+        group.batch.advance(steps, period);
+        if (group.batch.finished()) group.batch = null;
+        power.used(steps);
+        host.setChanged();
+    }
+
+    private void execute(Process process, int grant, long cost, LinePower power) {
+        int count = (int) process.limit(power.limit(grant));
+        if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) {
+            power.used(count);
+            host.setChanged();
+        }
     }
 
     private static String processReason(Process process) {
@@ -150,15 +158,15 @@ final class GraphMachine {
         var inlet = tanks.get(GraphDefinition.IN);
         var outlet = tanks.get(GraphDefinition.OUT);
         if (host.canRun() && operation != null && towerFeed.distribute(inlet,
-              towers.towers.values().stream().map(tower -> tower.input).toList(), FusionRuntime.MOVE_LIMIT) > 0) host.setChanged();
-        long remaining = FusionRuntime.MOVE_LIMIT;
+              towers.towers.values().stream().map(tower -> tower.input).toList(), GraphRuntime.MOVE_LIMIT) > 0) host.setChanged();
+        long remaining = GraphRuntime.MOVE_LIMIT;
         for (var tower : towers.towers.values()) {
             tower.supplied = 0;
             tower.produced = 0;
             tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
             if (!host.canRun()) continue;
             long before = tower.output.amount();
-            runTower(tower, operation);
+            runTower(tower, operation, power);
             tower.produced = tower.output.amount() - before;
             long moved = Work.move(tower.output, outlet, remaining);
             remaining -= moved;
@@ -169,24 +177,26 @@ final class GraphMachine {
                 });
             }
         }
+        if (reason.equals("ready") && towers.towers.values().stream().noneMatch(tower -> tower.rate > 0)) reason = "heat";
     }
 
-    private void runTower(TowerBay.Tower tower, GraphRecipes.Operation operation) {
-        if (tower.rate <= 0) return;
+    private void runTower(TowerBay.Tower tower, GraphRecipes.Operation operation, LinePower power) {
+        if (tower.rate <= 0 || power.limit(1) == 0) return;
         if (tower.batch != null) {
             tower.batch.advance(1, Work.ticks(tower.rate));
             if (tower.batch.finished()) tower.batch = null;
+            power.used(1);
             host.setChanged();
         } else if (operation != null) {
             Process process = Work.pair(tower.input, operation.inputs().get(GraphDefinition.IN),
                   tower.output, operation.outputs().get(GraphDefinition.OUT));
             if (tower.rate >= 1) {
-                int count = (int) process.limit(Work.operations(tower.rate, 1, FusionRuntime.WORK_LIMIT));
-                if (count > 0 && process.execute(count, 0, host.battery)) host.setChanged();
+                execute(process, Work.operations(tower.rate, 1, power.limit(Integer.MAX_VALUE)), 0, power);
             } else if (process.limit(1) > 0) {
                 int period = Work.ticks(tower.rate);
                 tower.batch = Batch.start(process, 1, period, 0);
                 tower.batch.advance(1, period);
+                power.used(1);
                 host.setChanged();
             }
         }

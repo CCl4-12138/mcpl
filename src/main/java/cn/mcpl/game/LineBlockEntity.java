@@ -123,12 +123,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (definition != LineDefinition.EMPTY || (graph != null && !graph.definition.nodes().isEmpty())) {
             throw new IllegalArgumentException("Import a blueprint into an empty controller");
         }
-        if (blueprint.fusion().isPresent()) {
-            if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot import a blueprint");
-            graph = null;
-            configure(LineDefinition.FUSION);
-            editFusionLayout(blueprint.fusion().orElseThrow());
-        } else replaceGraph(blueprint.items().orElseThrow());
+        replaceGraph(blueprint.graph());
     }
 
     int deviceCount() {
@@ -195,6 +190,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     boolean enrichment() { return workshop != null; }
     boolean accepts(Type type) { return definition.cards().stream().anyMatch(card -> card.node().device() == type); }
     @Override public Component getDisplayName() {
+        if (graph != null && !graph.definition.name().isBlank()) return Component.literal(graph.definition.name());
         if (fusionLayout != null && !fusionLayout.name().isBlank()) return Component.literal(fusionLayout.name());
         return definition.title();
     }
@@ -325,7 +321,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             state.putString("definition", tag.getString(LineBlock.DEFINITION_TAG));
         }
         try {
-            restore(state, registries);
+            restore(FusionMigration.needed(state) ? FusionMigration.upgrade(state) : state, registries);
             frozenState = null;
         } catch (IllegalArgumentException | ArithmeticException error) {
             frozenState = state.copy();
@@ -334,11 +330,13 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (level != null && !level.isClientSide) level.invalidateCapabilities(worldPosition);
     }
 
-    private void restore(CompoundTag state, HolderLookup.Provider registries) {
+    void restore(CompoundTag state, HolderLookup.Provider registries) {
         int version = state.getInt("version");
-        if (version < 1 || version > 6) throw new IllegalArgumentException("Unsupported controller state version");
+        if (version < 1 || version > FusionMigration.VERSION) throw new IllegalArgumentException("Unsupported controller state version");
+        graph = null;
         configure(version >= 4 ? LineDefinition.byId(state.getString("definition"))
               : state.getBoolean("enrichment") ? LineDefinition.ENRICHMENT : LineDefinition.FUSION);
+        if (version == FusionMigration.VERSION && runtime != null) throw new IllegalArgumentException("Expected a graph for D-T state");
         if (runtime != null) setFusionLayout(state.contains("fusion_layout")
               ? FusionLayout.CODEC.parse(NbtOps.INSTANCE, state.get("fusion_layout")).getOrThrow(IllegalArgumentException::new) : FusionLayout.builtin());
         for (LinePort port : definition.ports()) {
@@ -350,7 +348,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         towers.load(state.getCompound("towers"));
         if (workshop != null) workshop.load(state.getCompound("workshop"));
         if (runtime != null) runtime.load(state.getCompound("runtime"));
-        graph = null;
         graphRevision = Math.max(0, state.getLong("graph_revision"));
         if (state.contains("graph")) {
             if (version < 5 || definition != LineDefinition.EMPTY) throw new IllegalArgumentException("Invalid graph controller");
@@ -379,7 +376,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             return;
         }
         CompoundTag state = new CompoundTag();
-        state.putInt("version", 6);
+        state.putInt("version", runtime == null ? FusionMigration.VERSION : 6);
         state.putString("definition", definition.id());
         for (LinePort port : definition.ports()) {
             if (port.medium() == TransmissionType.FLUID || port.medium() == TransmissionType.CHEMICAL) state.putLong(port.key(), tank(port).amount());
@@ -432,6 +429,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private ItemStack packed(CompoundTag snapshot) {
         ItemStack stack = LineBlock.controllerItem(definition);
         stack.set(DataComponents.MAX_STACK_SIZE, 1);
+        if (graph != null && !graph.definition.name().isBlank()) {
+            stack.set(DataComponents.ITEM_NAME, Component.translatable("mcpl.item.configured", Component.literal(graph.definition.name())));
+        }
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(snapshot));
         return stack;
     }
@@ -473,7 +473,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private LinePort externalPort(TransmissionType medium, Direction side) {
-        if (graph != null && medium == TransmissionType.ENERGY) return LinePort.ENERGY.isOn(facing(), side) ? LinePort.ENERGY : null;
+        if (graph != null && medium == TransmissionType.ENERGY) return graph.energyPort.isOn(facing(), side) ? graph.energyPort : null;
         return ports().stream().filter(candidate -> candidate.medium() == medium && candidate.isOn(facing(), side)).findFirst().orElse(null);
     }
 

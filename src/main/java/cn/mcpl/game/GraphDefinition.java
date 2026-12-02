@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
+public record GraphDefinition(String name, List<Node> nodes, List<Link> links, String energyFace) {
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
     public static final int MAX_PORTS = 6;
     public static final int MAX_NODES = 24;
@@ -95,8 +95,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
         public ItemStack outputItem() { return item(OUT); }
         private ItemStack item(String key) { Port port = port(key); return port == null ? ItemStack.EMPTY : port.material().item(); }
         RelativeSide side() {
-            for (RelativeSide candidate : RelativeSide.values()) if (candidate.getSerializedName().equals(face)) return candidate;
-            throw new IllegalArgumentException("Invalid port side");
+            return relativeSide(face);
         }
     }
 
@@ -114,14 +113,18 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
     public static final Codec<GraphDefinition> CODEC = RecordCodecBuilder.create(builder -> builder.group(
           Codec.STRING.fieldOf("name").forGetter(GraphDefinition::name),
           Node.CODEC.listOf(0, MAX_NODES).fieldOf("nodes").forGetter(GraphDefinition::nodes),
-          Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links)
+          Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links),
+          Codec.STRING.optionalFieldOf("energy_face", "back").forGetter(GraphDefinition::energyFace)
     ).apply(builder, GraphDefinition::new));
+
+    public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, "back"); }
 
     public GraphDefinition {
         nodes = List.copyOf(nodes);
         links = List.copyOf(links);
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
         validate(nodes, links);
+        relativeSide(energyFace);
     }
 
     private static void validate(List<Node> nodes, List<Link> links) {
@@ -174,10 +177,34 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
                   || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty() || node.machine() != Machine.ENRICHING) {
                 throw new IllegalArgumentException("Invalid external node " + node.id());
             }
-        } else if (node.ports().stream().noneMatch(Port::input) || node.ports().stream().allMatch(Port::input)
-              || ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty()) {
+        } else if (!validMachinePorts(node) || ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty()) {
             throw new IllegalArgumentException("Invalid machine node " + node.id());
         }
+    }
+
+    private static boolean validMachinePorts(Node node) {
+        Port input = node.port(IN), output = node.port(OUT);
+        if (input == null || output == null || !input.input() || output.input() || output.discard()) return false;
+        var in = input.material().medium();
+        var out = output.material().medium();
+        if (node.machine() == Machine.SEPARATING) {
+            var secondary = node.port(GraphRecipes.SECONDARY);
+            return node.ports().size() == 3 && in == Medium.FLUID && out == Medium.CHEMICAL
+                  && secondary != null && !secondary.input() && secondary.material().medium() == Medium.CHEMICAL;
+        }
+        if (node.machine() == Machine.INFUSING) {
+            var second = node.port(GraphRecipes.SECOND_IN);
+            return node.ports().size() == 3 && in == Medium.CHEMICAL && out == Medium.CHEMICAL
+                  && second != null && second.input() && second.material().medium() == Medium.CHEMICAL;
+        }
+        if (node.ports().size() != 2) return false;
+        return switch (node.machine()) {
+            case ENRICHING -> in == Medium.ITEM && out == Medium.ITEM;
+            case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
+            case ACTIVATING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
+            case ROTARY -> in != Medium.ITEM && out != Medium.ITEM && in != out;
+            default -> false;
+        };
     }
 
     void validateRecipes(Level level) {
@@ -192,6 +219,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links) {
                 if (!valid) throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
             }
         }
+    }
+
+    private static RelativeSide relativeSide(String face) {
+        for (RelativeSide candidate : RelativeSide.values()) if (candidate.getSerializedName().equals(face)) return candidate;
+        throw new IllegalArgumentException("Invalid port side " + face);
+    }
+
+    public LinePort energyPort() {
+        return new LinePort(LinePort.ENERGY.key(), LinePort.ENERGY.medium(), relativeSide(energyFace), true,
+              LinePort.ENERGY.initialCapacity(), null, null, null, null);
     }
 
     public List<LinePort> materialPorts() {

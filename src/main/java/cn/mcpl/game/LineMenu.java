@@ -125,9 +125,9 @@ public final class LineMenu extends AbstractContainerMenu {
     public java.util.List<FusionLayout.Link> links() { return fusionLayout == null ? definition.links() : fusionLayout.links(); }
     public java.util.List<LinePort> ports() {
         if (fusionLayout != null) return fusionLayout.ports();
-        if (graphDefinition.nodes().isEmpty()) return definition.ports();
+        if (!view.contains("graph")) return definition.ports();
         var ports = new java.util.ArrayList<>(graphDefinition.materialPorts());
-        ports.add(LinePort.ENERGY);
+        ports.add(graphDefinition.energyPort());
         return ports;
     }
     void acceptView(CompoundTag state) {
@@ -156,12 +156,6 @@ public final class LineMenu extends AbstractContainerMenu {
         PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text));
     }
 
-    public void requestFusion(FusionLayout layout, long revision) {
-        if (view.getLong("session") == 0) return;
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 2,
-              new LineBlueprint(layout).encode()));
-    }
-
     void applyGraph(Player player, LinePackets.Edit request) {
         if (line == null || !stillValid(player) || request.session() != session || line.frozen()) return;
         resultNode = "";
@@ -176,15 +170,9 @@ public final class LineMenu extends AbstractContainerMenu {
                         line.replaceGraph(graph);
                     }
                     case 1 -> line.importBlueprint(LineBlueprint.decode(request.graph()));
-                    case 2 -> line.editFusionLayout(LineBlueprint.decode(request.graph()).fusion()
-                          .orElseThrow(() -> new IllegalArgumentException("Expected a D-T configuration")));
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 result = "mcpl.graph.applied";
-                if (line.definition() != definition && player instanceof ServerPlayer server) {
-                    server.openMenu(line, buffer -> buffer.writeUtf(line.definition().id()));
-                    return;
-                }
             } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();
                 editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));

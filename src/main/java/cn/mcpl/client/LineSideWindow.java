@@ -35,10 +35,12 @@ final class LineSideWindow extends GuiWindow {
     private final Supplier<CompoundTag> view;
     private final java.util.List<LinePort> ports;
     private TransmissionType medium;
+    private final boolean editable;
 
     LineSideWindow(LineScreen screen, Supplier<CompoundTag> view, TransmissionType medium, Consumer<TransmissionType> onSelect) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 12, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.view = view;
+        editable = screen.getMenu().definition() == cn.mcpl.game.LineDefinition.EMPTY;
         ports = List.copyOf(screen.getMenu().ports());
         var media = ports.stream().map(LinePort::medium).distinct().toList();
         this.medium = media.contains(medium) ? medium : media.getFirst();
@@ -92,10 +94,12 @@ final class LineSideWindow extends GuiWindow {
                 var port = portOn(face);
                 var tooltip = new ArrayList<Component>(3);
                 tooltip.add(title);
+                var graphNode = port == null ? null : screen.getMenu().graphDefinition().nodes().stream().filter(node ->
+                      node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
                 tooltip.add(port == null ? Component.translatable("mcpl.side.role.other_category", typeName(medium))
-                      : port.medium() == TransmissionType.ITEM && !screen.getMenu().graphDefinition().nodes().isEmpty()
-                            ? Component.translatable(port.input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT").append(" · ").append(port.item().getHoverName())
-                            : Component.translatable("mcpl.side.role." + port.key()));
+                      : graphNode == null ? Component.translatable("mcpl.side.role." + port.key())
+                      : Component.translatable(port.input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT").append(" · ")
+                            .append(graphNode.externalPort().material().name()));
                 var item = neighbor(face);
                 if (!item.isEmpty()) tooltip.add(item.getHoverName());
                 setTooltip(TooltipUtils.create(tooltip));
@@ -119,7 +123,8 @@ final class LineSideWindow extends GuiWindow {
         Direction facing = Direction.byName(view.get().getString("facing"));
         if (facing != null) {
             centered(graphics, Component.translatable("mcpl.side.facing", direction(facing)).append("  ·  ")
-                  .append(Component.translatable("mcpl.side.read_only")), 112);
+                  .append(Component.translatable(editable
+                        ? "mcpl.side.edit_in_graph" : "mcpl.side.read_only")), 112);
         }
     }
 

@@ -49,6 +49,7 @@ final class GraphEditorWindow extends GuiWindow {
     private int recipeIndex;
     private int portIndex;
     private String sourcePort = "";
+    private String energyFace;
     private String message = "";
     private boolean submitted;
     private boolean importing;
@@ -67,8 +68,10 @@ final class GraphEditorWindow extends GuiWindow {
         for (var options : choices.values()) for (var option : options) option.ports().forEach(port -> allMaterials.add(port.material()));
         for (var node : nodes) node.ports().forEach(port -> allMaterials.add(port.material()));
         materials = List.copyOf(allMaterials);
-        name = field(screen, 61, 6, 225, 64);
+        energyFace = graph.energyFace();
+        name = field(screen, 61, 6, 155, 64);
         name.setText(graph.name());
+        button(screen, 220, 7, 65, Component.translatable("mcpl.graph.energy_face"), this::cycleEnergy);
         filter = field(screen, 132, 48, 154, 100);
         for (int i = 0; i < ROWS; i++) {
             int row = i;
@@ -278,6 +281,14 @@ final class GraphEditorWindow extends GuiWindow {
         return "";
     }
 
+    private void cycleEnergy() {
+        var faces = RelativeSide.values();
+        for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(energyFace)) {
+            energyFace = faces[(i + 1) % faces.length].getSerializedName();
+            break;
+        }
+    }
+
     private boolean faceFree(String face, int node, GraphMaterial material) {
         return nodes.stream().noneMatch(other -> other.id() != node && other.external() && other.face().equals(face)
               && other.externalPort().material().medium() == material.medium());
@@ -347,7 +358,7 @@ final class GraphEditorWindow extends GuiWindow {
 
     private void apply() {
         try {
-            menu.requestGraph(new GraphDefinition(name.getText().trim(), nodes, links), revision);
+            menu.requestGraph(new GraphDefinition(name.getText().trim(), nodes, links, energyFace), revision);
             message = "mcpl.graph.sending";
             submitted = true;
         } catch (IllegalArgumentException error) {
@@ -409,8 +420,8 @@ final class GraphEditorWindow extends GuiWindow {
             if (source != 0 && from != null && from.port(sourcePort) != null) {
                 text(graphics, Component.literal(source + " ").append(from.port(sourcePort).material().name())
                       .append(" → ").append(Integer.toString(node.id())), 132, 143, 154);
-            } else if (external) text(graphics, Component.translatable("mcpl.side." + node.face()), 132, 143, 154);
-        }
+            } else if (external) text(graphics, Component.translatable("mcpl.side.face." + node.face()), 132, 143, 154);
+        } else text(graphics, Component.translatable("mcpl.graph.energy_at", Component.translatable("mcpl.side.face." + energyFace)), 132, 143, 154);
         String result = menu.view().getString("result");
         if (submitted && result.equals("mcpl.graph.applied") && menu.view().getLong("graph_revision") > revision) {
             revision = menu.view().getLong("graph_revision");
@@ -422,6 +433,7 @@ final class GraphEditorWindow extends GuiWindow {
                 links.clear();
                 links.addAll(graph.links());
                 name.setText(graph.name());
+                energyFace = graph.energyFace();
                 offset = selected = source = 0;
                 importing = false;
             }

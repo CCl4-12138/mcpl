@@ -93,6 +93,6 @@ public record FusionLayout(String name, List<Card> cards, List<Link> links, List
     public static FusionLayout builtin() { return Defaults.LAYOUT; }
 
     private static final class Defaults {
-        static final FusionLayout LAYOUT = LineBlueprint.builtin("fusion_fuel").fusion().orElseThrow();
+        static final FusionLayout LAYOUT = LineBlueprint.legacyFusion();
     }
 }

@@ -18,6 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 final class GraphRuntime {
+    static final int MOVE_LIMIT = 64_000;
     record NodeState(Node definition, Map<String, Tank> tanks, EnrichmentRuntime machine, GraphMachine processor) {
         Tank input() { return tanks.get(GraphDefinition.IN); }
         Tank output() { return tanks.get(GraphDefinition.OUT); }
@@ -28,6 +29,7 @@ final class GraphRuntime {
     final GraphDefinition definition;
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
+    final LinePort energyPort;
     private final List<EnrichmentRuntime> machines;
     private final List<NodeState> processors;
     private final List<List<Integer>> routes;
@@ -71,6 +73,7 @@ final class GraphRuntime {
         }
         routes = List.copyOf(bySource.values());
         ports = definition.materialPorts();
+        energyPort = definition.energyPort();
         moved = new long[definition.links().size()];
         average = new long[moved.length];
         if (previous != null) {
@@ -134,7 +137,7 @@ final class GraphRuntime {
     private void transfer(LineBlockEntity host, List<Integer> route) {
         var first = definition.links().get(route.getFirst());
         Tank source = nodes.get(first.from()).tanks().get(first.fromPort());
-        long budget = Math.min(source.amount(), FusionRuntime.MOVE_LIMIT);
+        long budget = Math.min(source.amount(), MOVE_LIMIT);
         if (budget == 0) return;
         var available = new ArrayList<Integer>(route.size());
         for (int i = 0; i < route.size(); i++) {

@@ -1,35 +1,30 @@
 {
-  "version": 1,
-  "fusion": {
+  "version": 2,
+  "graph": {
+    "name": "D-T",
     "nodes": [
-      {"node":"WATER","x":8,"y":111},
-      {"node":"PUMP","x":72,"y":65},
-      {"node":"SEPARATE","x":136,"y":65},
-      {"node":"OXYGEN","x":200,"y":65},
-      {"node":"FUEL","x":256,"y":65},
-      {"node":"INFUSE","x":256,"y":111},
-      {"node":"BRINE","x":8,"y":174},
-      {"node":"DISTILL","x":72,"y":174},
-      {"node":"ROTARY","x":136,"y":174},
-      {"node":"ACTIVATE","x":200,"y":174}
+      {"id":1,"kind":"INPUT","face":"left","x":8,"y":97,"ports":[{"id":"output","input":false,"type":{"medium":"FLUID","material":"minecraft:water"}}]},
+      {"id":2,"kind":"MACHINE","machine":"PUMP","recipe":"mcpl:pump/heavy_water","x":85,"y":52,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"output","input":false,"type":{"medium":"FLUID","material":"mekanism:heavy_water"}}]},
+      {"id":3,"kind":"MACHINE","machine":"SEPARATING","recipe":"mekanismgenerators:separator/heavy_water","x":162,"y":52,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"mekanism:heavy_water"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:deuterium"}},{"id":"secondary","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}]},
+      {"id":4,"kind":"OUTPUT","face":"bottom","x":244,"y":45,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}]},
+      {"id":5,"kind":"MACHINE","machine":"EVAPORATING","recipe":"mekanism:evaporating/brine","x":8,"y":171,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"output","input":false,"type":{"medium":"FLUID","material":"mekanism:brine"}}]},
+      {"id":6,"kind":"MACHINE","machine":"EVAPORATING","recipe":"mekanism:evaporating/lithium","x":85,"y":171,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"mekanism:brine"}},{"id":"output","input":false,"type":{"medium":"FLUID","material":"mekanism:lithium"}}]},
+      {"id":7,"kind":"MACHINE","machine":"ROTARY","recipe":"mekanism:rotary/lithium","x":162,"y":171,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"mekanism:lithium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:lithium"}}]},
+      {"id":8,"kind":"MACHINE","machine":"ACTIVATING","recipe":"mekanismgenerators:activating/tritium","x":244,"y":171,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:lithium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:tritium"}}]},
+      {"id":9,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanismgenerators:chemical_infusing/fusion_fuel","x":244,"y":98,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:deuterium"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:tritium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:fusion_fuel"}}]},
+      {"id":10,"kind":"OUTPUT","face":"front","x":162,"y":108,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanismgenerators:fusion_fuel"}}]}
     ],
     "links": [
-      {"edge":"WATER_PUMP","label_x":64,"label_y":94,"points":[35,111,35,77,72,77]},
-      {"edge":"PUMP_SEPARATION","label_x":131,"label_y":51,"points":[126,77,136,77]},
-      {"edge":"SEPARATION_OXYGEN","label_x":195,"label_y":51,"points":[190,77,200,77]},
-      {"edge":"SEPARATION_INFUSION","label_x":211,"label_y":108,"points":[163,90,163,123,256,123]},
-      {"edge":"WATER_BRINE","label_x":60,"label_y":147,"points":[35,136,35,174]},
-      {"edge":"BRINE_DISTILL","label_x":67,"label_y":161,"points":[62,186,72,186]},
-      {"edge":"DISTILL_ROTARY","label_x":131,"label_y":161,"points":[126,186,136,186]},
-      {"edge":"ROTARY_ACTIVATION","label_x":195,"label_y":161,"points":[190,186,200,186]},
-      {"edge":"ACTIVATION_INFUSION","label_x":252,"label_y":137,"points":[227,174,227,151,283,151,283,136]},
-      {"edge":"INFUSION_FUEL","label_x":278,"label_y":94,"points":[283,111,283,90]}
-    ],
-    "ports": [
-      {"port":"water","side":"left"},
-      {"port":"fuel","side":"front"},
-      {"port":"oxygen","side":"bottom"},
-      {"port":"energy","side":"back"}
+      {"from":1,"from_port":"output","to":2,"to_port":"input"},
+      {"from":2,"from_port":"output","to":3,"to_port":"input"},
+      {"from":3,"from_port":"secondary","to":4,"to_port":"input"},
+      {"from":3,"from_port":"output","to":9,"to_port":"input"},
+      {"from":1,"from_port":"output","to":5,"to_port":"input"},
+      {"from":5,"from_port":"output","to":6,"to_port":"input"},
+      {"from":6,"from_port":"output","to":7,"to_port":"input"},
+      {"from":7,"from_port":"output","to":8,"to_port":"input"},
+      {"from":8,"from_port":"output","to":9,"to_port":"second_input"},
+      {"from":9,"from_port":"output","to":10,"to_port":"input"}
     ]
   }
 }

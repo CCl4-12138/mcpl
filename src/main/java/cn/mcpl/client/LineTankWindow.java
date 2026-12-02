@@ -19,6 +19,7 @@ final class LineTankWindow extends GuiWindow {
     private final int towerId;
     private final List<String> stores;
     private final GraphDefinition.Node node;
+    private final long graphRevision;
     private int selected;
 
     LineTankWindow(LineScreen screen, int towerId, List<String> stores) {
@@ -36,6 +37,7 @@ final class LineTankWindow extends GuiWindow {
         this.towerId = towerId;
         this.stores = stores;
         this.node = node;
+        graphRevision = screen.getMenu().view().getLong("graph_revision");
         button(9, 25, 18, Component.literal("<"), () -> selected = Math.floorMod(selected - 1, stores.size()));
         button(131, 25, 18, Component.literal(">"), () -> selected = (selected + 1) % stores.size());
         button(9, 61, 77, Component.translatable("mcpl.buffer.take"), () -> send(LineMenu.DRAIN, 0));
@@ -81,7 +83,9 @@ final class LineTankWindow extends GuiWindow {
 
     private void send(int action, int selection, int options) {
         if (node == null) screen.send(action, towerId, selection, options);
-        else screen.send(action == LineMenu.DUMP ? LineMenu.GRAPH_DUMP : LineMenu.GRAPH_DRAIN, selection, towerId, options);
+        else if (graphRevision == screen.getMenu().view().getLong("graph_revision")) {
+            screen.send(action == LineMenu.DUMP ? LineMenu.GRAPH_DUMP : LineMenu.GRAPH_DRAIN, selection, towerId, options);
+        }
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {

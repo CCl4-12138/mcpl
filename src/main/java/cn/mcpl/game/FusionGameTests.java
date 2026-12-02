@@ -46,7 +46,22 @@ public final class FusionGameTests {
         var block = McplMod.CONTROLLER.get();
         helper.setBlock(position, block);
         LineBlockEntity line = helper.getBlockEntity(position);
-        block.setPlacedBy(helper.getLevel(), line.getBlockPos(), line.getBlockState(), null, LineBlock.controllerItem(definition));
+        loadLegacyPreset(line, definition);
+    }
+
+    private static void loadLegacyPreset(LineBlockEntity line, LineDefinition definition) {
+        var state = new CompoundTag();
+        state.putInt("version", 6);
+        state.putString("definition", definition.id());
+        line.restore(state, line.getLevel().registryAccess());
+    }
+
+    private static void loadLegacyFixture(LineBlockEntity line, CompoundTag snapshot) {
+        line.restore(snapshot.getCompound("mcpl_state"), line.getLevel().registryAccess());
+    }
+
+    private static void loadLegacyFixture(LineBlockEntity line, ItemStack packed) {
+        loadLegacyFixture(line, packed.get(DataComponents.CUSTOM_DATA).copyTag());
     }
 
     @GameTest(template = "internal_test")
@@ -84,7 +99,8 @@ public final class FusionGameTests {
         ItemStack configured = recipe.value().getResultItem(world.registryAccess());
         helper.assertTrue(ItemStack.matches(configured, LineBlock.controllerItem(LineDefinition.EMPTY)),
               "Crafting did not produce a blank controller");
-        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
+        loadLegacyPreset(line, LineDefinition.FUSION);
+        world.invalidateCapabilities(line.getBlockPos());
         helper.assertTrue(line.definition() == LineDefinition.FUSION && line.definition().cards().size() == 10
               && line.definition().links().size() == 10 && world.getCapability(fluids, position, Direction.EAST) != null,
               "The configured controller did not activate the D-T layout and input");
@@ -177,8 +193,9 @@ public final class FusionGameTests {
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity restored = helper.getBlockEntity(destination);
         helper.assertTrue(packed.has(DataComponents.CUSTOM_DATA), "Controller dropped without its saved state");
-        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
-        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.FUSION, "Packed controller did not restore");
+        loadLegacyFixture(restored, packed);
+        level.invalidateCapabilities(restored.getBlockPos());
+        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.FUSION, "Packed legacy fixture did not restore");
         helper.assertTrue(restored.tank(FusionPort.FUEL).amount() == amount
               && restored.tank(FusionPort.OXYGEN).amount() == line.tank(FusionPort.OXYGEN).amount()
               && restored.tank(FusionPort.WATER).amount() == line.tank(FusionPort.WATER).amount()
@@ -241,10 +258,10 @@ public final class FusionGameTests {
         line.loadWithComponents(saved, registries);
 
         var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == 6
-              && roundTrip.getString("definition").equals(LineDefinition.FUSION.id())
-              && roundTrip.getLong("water") == 7_001 && roundTrip.getLong("fuel") == 918
-              && roundTrip.getLong("oxygen") == 459 && roundTrip.getLong("energy") == 804
+        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == FusionMigration.VERSION
+              && line.definition() == LineDefinition.EMPTY && line.graph.nodes.get(1).output().amount() == 7_001
+              && line.graph.nodes.get(10).input().amount() == 918 && line.graph.nodes.get(4).input().amount() == 459
+              && roundTrip.getLong("energy") == 804
               && roundTrip.getString("energy_fraction").equals("0.25")
               && roundTrip.getCompound("devices").getCompound("items").equals(devices.getCompound("items")),
               "Version 1 port or staging contents did not round-trip");
@@ -257,8 +274,8 @@ public final class FusionGameTests {
             helper.assertTrue(fuel.is(GeneratorsChemicals.FUSION_FUEL) && fuel.getAmount() > 0
                   && oxygen.is(MekanismChemicals.OXYGEN) && oxygen.getAmount() > 0,
                   "The Mek tubes must pull the corresponding chemical from each output face");
-            helper.assertTrue(fuel.getAmount() + line.tank(FusionPort.FUEL).amount() == 918
-                  && oxygen.getAmount() + line.tank(FusionPort.OXYGEN).amount() == 459,
+            helper.assertTrue(fuel.getAmount() + line.graph.nodes.get(10).input().amount() == 918
+                  && oxygen.getAmount() + line.graph.nodes.get(4).input().amount() == 459,
                   "Chemical extraction did not conserve saved port contents");
         });
     }
@@ -268,8 +285,7 @@ public final class FusionGameTests {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
-        var blueprint = LineBlueprint.builtin("fusion_fuel");
-        line.importBlueprint(LineBlueprint.decode(blueprint.encode()));
+        loadLegacyPreset(line, LineDefinition.FUSION);
         var layout = line.fusionLayout();
         helper.assertTrue(line.definition() == LineDefinition.FUSION && line.devices.count() == 0
               && line.towers.towers.isEmpty() && line.battery.stored() == 0 && layout.links().size() == 10,
@@ -533,6 +549,136 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "internal_test", timeoutTicks = 220)
+    public static void editableBuiltInFusionRunsAfterBlueprintRoundTrip(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        var controller = McplMod.CONTROLLER.get();
+        helper.setBlock(origin, controller.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+        helper.setBlock(copy, controller);
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity second = helper.getBlockEntity(copy);
+        var level = helper.getLevel();
+        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
+        var original = line.graph.definition;
+        var oldWater = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var nodes = new java.util.ArrayList<>(original.nodes());
+        var d = original.nodes().stream().filter(node -> node.id() == 3).findFirst().orElseThrow().port(GraphDefinition.OUT).material();
+        nodes.add(external(11, false, d, "left", 85, 109));
+        var inlet = nodes.getFirst();
+        nodes.set(0, new GraphDefinition.Node(inlet.id(), inlet.kind(), inlet.ports(), "", "right", inlet.x() + 1, inlet.y()));
+        var links = new java.util.ArrayList<>(original.links());
+        links.remove(new GraphDefinition.Link(3, 9));
+        links.add(new GraphDefinition.Link(3, 11));
+        links.add(new GraphDefinition.Link(3, 9));
+        line.replaceGraph(new GraphDefinition("Edited D-T", nodes, links));
+        helper.assertTrue(oldWater.fill(new FluidStack(Fluids.WATER, 50), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0,
+              "A stale fluid capability kept access after an edit");
+        for (var state : line.graph.nodes.values()) {
+            var device = state.definition().machine().device();
+            if (state.devices() == null) continue;
+            var stack = device == Type.PUMP ? MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1) : new ItemStack(device.item());
+            helper.assertTrue(state.devices().installShared(stack, 1, device).equals("mcpl.ok.installed"), "Could not install " + device);
+            if (device == Type.PUMP) state.devices().planTierAllocation(device, 0, 1, Upgrade.FILTER, 1);
+        }
+        var supplies = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        supplies.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
+        supplies.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 2));
+        supplies.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 2));
+        supplies.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
+        for (int id : new int[]{5, 6}) {
+            var bay = line.graph.nodes.get(id).towers();
+            helper.assertTrue(bay.assemble(0, 3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not build tower in " + id);
+            var tower = bay.towers.firstEntry().getValue();
+            helper.assertTrue(bay.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+                  && bay.power(tower.id, 5_000).equals("mcpl.ok.power"), "Could not configure heater");
+        }
+        second.importBlueprint(LineBlueprint.decode(new LineBlueprint(line.graph.definition).encode()));
+        helper.assertTrue(second.graph.definition.equals(line.graph.definition)
+              && second.deviceCount() == 0 && second.graph.towerCount() == 0, "Blueprint did not preserve just the edited configuration");
+
+        level.setDayTime(6000);
+        level.updateSkyBrightness();
+        level.setWeatherParameters(6000, 0, false, false);
+        Direction waterSide = RelativeSide.RIGHT.getDirection(line.facing());
+        Direction fuelSide = RelativeSide.FRONT.getDirection(line.facing());
+        Direction deuteriumSide = RelativeSide.LEFT.getDirection(line.facing());
+        var pipePosition = origin.relative(waterSide);
+        helper.setBlock(pipePosition, MekanismBlocks.BASIC_MECHANICAL_PIPE.get());
+        TileEntityMechanicalPipe pipe = helper.getBlockEntity(pipePosition);
+        var fuelTube = placePullTube(helper, origin.relative(fuelSide), fuelSide.getOpposite());
+        var dTube = placePullTube(helper, origin.relative(deuteriumSide), deuteriumSide.getOpposite());
+        var power = line.energyPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.onEachTick(() -> {
+            power.receiveEnergy(60_000, false);
+            pipe.getTransmitter().takeFluid(new FluidStack(Fluids.WATER, 10_000), Action.EXECUTE);
+        });
+        helper.succeedWhen(() -> {
+            helper.assertTrue(pipe.getTransmitter().getConnectionType(waterSide.getOpposite()) != ConnectionType.NONE, "Water pipe did not connect");
+            helper.assertTrue(fuelTube.getTransmitter().getBufferWithFallback().is(GeneratorsChemicals.FUSION_FUEL)
+                  && dTube.getTransmitter().getBufferWithFallback().is(GeneratorsChemicals.DEUTERIUM),
+                  "Waiting for D-T and deuterium from separately connected tubes. Solar="
+                        + SolarConditions.measure(level, line.getBlockPos()).rate() + " fuel=" + line.graph.nodes.get(10).input().amount()
+                        + " water=" + line.graph.nodes.get(1).output().amount());
+        });
+    }
+
+    @GameTest(template = "internal_test")
+    public static void fixedFusionSnapshotMigratesWithHotTowersAndInFlightBatches(GameTestHelper helper) {
+        var source = new BlockPos(1, 1, 1);
+        var target = new BlockPos(3, 1, 1);
+        placePreset(helper, source, LineDefinition.FUSION);
+        helper.setBlock(target, McplMod.CONTROLLER.get());
+        LineBlockEntity old = helper.getBlockEntity(source);
+        LineBlockEntity restored = helper.getBlockEntity(target);
+        var level = helper.getLevel();
+        var layout = old.fusionLayout();
+        var bindings = new java.util.ArrayList<>(layout.bindings());
+        bindings.set(3, new FusionLayout.Binding("energy", "top"));
+        old.editFusionLayout(new FusionLayout("Migrated D-T", layout.cards(), layout.links(), bindings, true));
+        old.tank(FusionPort.WATER).insert(800, false);
+        old.tank(FusionPort.FUEL).insert(120, false);
+        old.runtime.bufferOxygen.insert(50, false);
+        old.battery.add(2_500, false);
+        var pump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1);
+        helper.assertTrue(old.devices.installDirect(pump, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not seed legacy pump");
+        var group = old.devices.groups.firstEntry().getValue();
+        old.runtime.pumpWater.insert(1_100, false);
+        group.batch = Batch.start(Work.pair(old.runtime.pumpWater, 1_000, old.runtime.pumpOutput, 10), 1, 19, 100);
+        group.batch.advance(3, 19);
+        var supplies = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        supplies.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 33));
+        supplies.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 1));
+        supplies.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 2));
+        helper.assertTrue(old.towers.assemble(1, 3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not seed lithium tower");
+        var tower = old.towers.towers.firstEntry().getValue();
+        tower.heat = 618 * tower.heatCapacity;
+        tower.input.insert(20, false);
+        tower.batch = Batch.start(Work.pair(tower.input, 10, tower.output, 1), 1, 5, 0);
+        tower.batch.advance(1, 5);
+        var packed = old.packed(level.registryAccess());
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        var finished = restored.graph;
+        var pumpNode = finished.nodes.get(2);
+        var newGroup = pumpNode.devices().groups.firstEntry().getValue();
+        var newTower = finished.nodes.get(6).towers().towers.firstEntry().getValue();
+        helper.assertTrue(!restored.frozen() && restored.runtime == null && finished.definition.name().equals("Migrated D-T")
+              && finished.definition.energyFace().equals("top") && restored.energyPort(Direction.UP) != null
+              && restored.energyPort(RelativeSide.BACK.getDirection(restored.facing())) == null
+              && finished.nodes.get(3).definition().port(GraphRecipes.SECONDARY).discard(),
+              "Old configuration did not become an editable graph");
+        helper.assertTrue(restored.battery.stored() == 2_500 && finished.nodes.get(1).output().amount() == 800
+              && finished.nodes.get(10).input().amount() == 120 && finished.nodes.get(3).tanks().get(GraphRecipes.SECONDARY).amount() == 50
+              && pumpNode.input().amount() == 100 && pumpNode.output().reserved() == 10
+              && newGroup.batch.state().equals(group.batch.state())
+              && newTower.heat == tower.heat && newTower.input.amount() == tower.input.amount()
+              && newTower.batch.state().equals(tower.batch.state()) && newTower.output.reserved() == 1,
+              "Migration lost stored material, energy, heat, or reserved work");
+        var legacyText = new LineBlueprint(old.fusionLayout()).encode();
+        helper.assertTrue(LineBlueprint.decode(legacyText).graph().equals(finished.definition), "Legacy blueprint configuration did not match the migrated graph");
+        helper.succeed();
+    }
+
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
         helper.setBlock(pos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
         TileEntityPressurizedTube tube = helper.getBlockEntity(pos);
@@ -641,7 +787,7 @@ public final class FusionGameTests {
         var state = saved.getCompound("mcpl_state");
         state.putLong("energy", LineBlockEntity.BASE_CAPACITY);
         state.putString("energy_fraction", "0.25");
-        line.loadWithComponents(saved, registries);
+        loadLegacyFixture(line, saved);
         int first = line.devices.groups.firstKey();
         int second = line.devices.groups.lastKey();
         helper.assertTrue(line.devices.remove(first, 1).equals("mcpl.ok.removed")
@@ -692,7 +838,7 @@ public final class FusionGameTests {
         LineBlockEntity after = helper.getBlockEntity(origin);
         McplMod.CONTROLLER.get().setPlacedBy(level, pos, after.getBlockState(), null, drops.getFirst());
         helper.assertTrue(after.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == (radiationEnabled ? 0 : 50)
-              && after.devices.items.getStackInSlot(1).getCount() == 7 && after.tank(FusionPort.WATER).amount() == 37,
+              && after.devices.items.getStackInSlot(1).getCount() == 7 && after.graph.nodes.get(1).output().amount() == 37,
               "Broken controller duplicated waste or lost unrelated inventory");
         manager.removeRadiationSource(level, pos);
         helper.succeed();
@@ -720,15 +866,17 @@ public final class FusionGameTests {
         maintenance.put("target", DeviceBay.writeSpec(Type.PUMP.spec(1, 0, true, false)));
         devices.put("maintenance", maintenance);
         original.loadWithComponents(legacy, registries);
-        helper.assertTrue(!original.frozen() && original.devices.allocated(Type.PUMP, Upgrade.FILTER) == 20
-              && original.devices.prepaid(Type.PUMP, Upgrade.SPEED) == 2
-              && original.devices.upgrades.available(Type.PUMP, Upgrade.FILTER) == 0,
+        var pump = original.graph.nodes.get(2).devices();
+        helper.assertTrue(!original.frozen() && pump.allocated(Type.PUMP, Upgrade.FILTER) == 20
+              && pump.prepaid(Type.PUMP, Upgrade.SPEED) == 2
+              && pump.upgrades.available(Type.PUMP, Upgrade.FILTER) == 0,
               "Legacy allocations and payments were not recovered");
-        original.devices.upgrades.change(Type.PUMP, Upgrade.FILTER, 4);
+        pump.upgrades.change(Type.PUMP, Upgrade.FILTER, 4);
         restored.loadWithComponents(original.saveCustomOnly(registries), registries);
-        helper.assertTrue(!restored.frozen() && restored.devices.allocated(Type.PUMP, Upgrade.FILTER) == 20
-              && restored.devices.prepaid(Type.PUMP, Upgrade.SPEED) == 2
-              && restored.devices.upgrades.available(Type.PUMP, Upgrade.FILTER) == 4,
+        var restoredPump = restored.graph.nodes.get(2).devices();
+        helper.assertTrue(!restored.frozen() && restoredPump.allocated(Type.PUMP, Upgrade.FILTER) == 20
+              && restoredPump.prepaid(Type.PUMP, Upgrade.SPEED) == 2
+              && restoredPump.upgrades.available(Type.PUMP, Upgrade.FILTER) == 4,
               "Reload duplicated or lost saved upgrades");
         helper.succeed();
     }
@@ -756,7 +904,7 @@ public final class FusionGameTests {
         var registries = helper.getLevel().registryAccess();
         var versionTwo = original.saveCustomOnly(registries);
         versionTwo.getCompound("mcpl_state").putInt("version", 2);
-        restored.loadWithComponents(versionTwo, registries);
+        loadLegacyFixture(restored, versionTwo);
         helper.assertTrue(!restored.frozen() && restored.devices.missing(Type.PUMP) == 4
               && restored.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
               "Reload lost the shortage or could not fund the saved target");
@@ -964,7 +1112,7 @@ public final class FusionGameTests {
         oldOrder.putInt("count", 3);
         oldOrder.putBoolean("local", true);
         devices.put("maintenance", oldOrder);
-        restored.loadWithComponents(snapshot, registries);
+        loadLegacyFixture(restored, snapshot);
         helper.assertTrue(!restored.frozen() && !restored.devices.hasMaintenance(), "Obsolete node retrieval stayed active");
 
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
@@ -974,7 +1122,7 @@ public final class FusionGameTests {
         helper.setBlock(origin, Blocks.AIR);
         placePreset(helper, origin, LineDefinition.FUSION);
         LineBlockEntity reloaded = helper.getBlockEntity(origin);
-        reloaded.loadWithComponents(restored.saveCustomOnly(registries), registries);
+        loadLegacyFixture(reloaded, restored.saveCustomOnly(registries));
         var remaining = reloaded.devices.groups.firstEntry().getValue();
         helper.assertTrue(!reloaded.frozen() && remaining.count() == 6 && remaining.batch != null && remaining.batch.participants() == 6
               && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloaded.runtime.pumpOutput.reserved() == 6,

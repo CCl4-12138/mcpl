@@ -10,6 +10,10 @@ final class LinePower {
     private record Job(EnergyScheduler.Request request, IntConsumer work) {}
 
     private final List<Job> jobs = new ArrayList<>();
+    private int remainingWork = 65_536;
+
+    int limit(int requested) { return Math.min(requested, remainingWork); }
+    void used(int count) { remainingWork -= count; }
 
     void request(int node, int worker, long cost, int maximum, IntConsumer work) {
         if (maximum <= 0) return;

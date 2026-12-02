@@ -335,5 +335,8 @@
   "mcpl.graph.material": "Search material",
   "mcpl.graph.choose_port": "Select the matching input or output port.",
   "mcpl.graph.incompatible": "The selected ports carry different materials.",
-  "mcpl.graph.choose_byproduct": "Select the secondary output to change its policy."
+  "mcpl.graph.choose_byproduct": "Select the secondary output to change its policy.",
+  "mcpl.graph.energy_face": "Power side",
+  "mcpl.graph.energy_at": "Power side · %s",
+  "mcpl.side.edit_in_graph": "Edit in production graph"
 }
