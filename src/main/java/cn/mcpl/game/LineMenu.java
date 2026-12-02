@@ -37,6 +37,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int NODE_INSTALL = 15;
     public static final int NODE_REMOVE = 16;
     public static final int NODE_UPGRADE = 17;
+    public static final int FORCE_NODE_REMOVE = 18;
+    public static final int FORCE_DISMANTLE = 19;
     private static final int PLAYER_END = DeviceBay.SLOTS + Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
     private CompoundTag view = new CompoundTag();
@@ -161,6 +163,11 @@ public final class LineMenu extends AbstractContainerMenu {
             case REMOVE -> line.devices.remove(target, count);
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
             case NODE_REMOVE -> removeFromNode(target, count, settings == 1);
+            case FORCE_NODE_REMOVE -> {
+                var group = line.devices.groups.get(target);
+                if (group != null) resultNode = group.spec().type();
+                yield line.devices.forceRemove(target, count);
+            }
             case NODE_UPGRADE -> upgradeFromPlayer(target, count, settings);
             case MAINTAIN -> {
                 var group = line.devices.groups.get(target);
@@ -174,9 +181,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 if (target == 0 || target == 1) resultNode = target == 0 ? Node.BRINE.key() : Node.DISTILL.key();
                 yield line.towers.assemble(target, settings, count, ItemPlan.backpack(player.getInventory()));
             }
-            case DISMANTLE -> {
+            case DISMANTLE, FORCE_DISMANTLE -> {
                 setTowerResult(target);
-                yield line.towers.dismantle(target, ItemPlan.backpack(player.getInventory()));
+                yield line.towers.dismantle(target, ItemPlan.backpack(player.getInventory()), packet.action() == FORCE_DISMANTLE);
             }
             case HEATER -> {
                 setTowerResult(target);
@@ -239,20 +246,8 @@ public final class LineMenu extends AbstractContainerMenu {
     private String removeFromNode(int id, int count, boolean toCursor) {
         var group = line.devices.groups.get(id);
         if (group == null || (toCursor && (count != 1 || !getCarried().isEmpty()))) return "mcpl.error.selection";
-        var spec = group.spec();
-        resultNode = spec.type();
-        String status = line.devices.remove(id, count, true);
-        if (toCursor && status.equals("mcpl.ok.removed")) {
-            var returns = line.devices.returns(MekDevices.type(spec.type()));
-            ItemStack prototype = MekDevices.make(spec, 1);
-            for (int i = 0; i < returns.getSlots(); i++) {
-                if (ItemStack.isSameItemSameComponents(prototype, returns.getStackInSlot(i))) {
-                    setCarried(returns.extractItem(i, 1, false));
-                    break;
-                }
-            }
-        }
-        return status;
+        resultNode = group.spec().type();
+        return toCursor ? line.devices.removeToCursor(id, this::setCarried) : line.devices.remove(id, count, true);
     }
 
     private String upgradeFromPlayer(int id, int count, int settings) {

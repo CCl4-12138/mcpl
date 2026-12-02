@@ -52,8 +52,16 @@ public final class LineBlock extends BaseEntityBlock {
     @Override
     protected List<ItemStack> getDrops(BlockState state, LootParams.Builder builder) {
         BlockEntity entity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
-        return List.of(entity instanceof LineBlockEntity line ? line.packed(builder.getLevel().registryAccess())
+        return List.of(entity instanceof LineBlockEntity line ? line.brokenDrop(builder.getLevel().registryAccess())
               : new ItemStack(McplMod.LINE_ITEM.get()));
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moving) {
+        if (!level.isClientSide && !moving && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof LineBlockEntity line) {
+            line.releaseOnBreak();
+        }
+        super.onRemove(state, level, pos, replacement, moving);
     }
 
     @Override

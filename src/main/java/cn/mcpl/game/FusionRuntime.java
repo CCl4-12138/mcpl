@@ -15,11 +15,14 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
+import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.util.ChemicalUtil;
 import mekanism.common.util.WorldUtils;
+import mekanism.generators.common.registries.GeneratorsChemicals;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -34,14 +37,14 @@ final class FusionRuntime {
     private final EnergyScheduler power = new EnergyScheduler();
     final Tank heavyWater = new Tank(128_000);
     final Tank liquidLithium = new Tank(128_000);
-    final Tank lithium = new Tank(128_000);
-    final Tank activationInput = new Tank(128_000);
-    final Tank deuterium = new Tank(128_000);
-    final Tank tritium = new Tank(128_000);
-    final Tank fuelDeuterium = new Tank(128_000);
-    final Tank fuelTritium = new Tank(128_000);
-    final Tank bufferFuel = new Tank(128_000);
-    final Tank bufferOxygen = new Tank(128_000);
+    final Tank lithium = new ChemicalStore(128_000, () -> MekanismChemicals.LITHIUM);
+    final Tank activationInput = new ChemicalStore(128_000, () -> MekanismChemicals.LITHIUM);
+    final Tank deuterium = new ChemicalStore(128_000, () -> GeneratorsChemicals.DEUTERIUM);
+    final Tank tritium = new ChemicalStore(128_000, () -> GeneratorsChemicals.TRITIUM);
+    final Tank fuelDeuterium = new ChemicalStore(128_000, () -> GeneratorsChemicals.DEUTERIUM);
+    final Tank fuelTritium = new ChemicalStore(128_000, () -> GeneratorsChemicals.TRITIUM);
+    final Tank bufferFuel = new ChemicalStore(128_000, () -> GeneratorsChemicals.FUSION_FUEL);
+    final Tank bufferOxygen = new ChemicalStore(128_000, () -> MekanismChemicals.OXYGEN);
     final Tank pumpWater = new Tank(512_000);
     final Tank pumpOutput = new Tank(128_000);
     final Tank towerWater = new Tank(512_000);
@@ -347,6 +350,17 @@ final class FusionRuntime {
         }
         data.put("batches", batches);
         return data;
+    }
+
+    void spillChemicals(CompoundTag snapshot, DoubleConsumer release) {
+        stores.forEach((name, tank) -> ChemicalDisposal.spillStore(snapshot, name, tank, release));
+        snapshot.getList("batches", Tag.TAG_COMPOUND).removeIf(batch -> {
+            var group = host.devices.groups.get(((CompoundTag) batch).getInt("group"));
+            double magnitude = ChemicalDisposal.heldRadiation(group.batch);
+            if (magnitude <= 0) return false;
+            release.accept(magnitude);
+            return true;
+        });
     }
 
     void load(CompoundTag data) {

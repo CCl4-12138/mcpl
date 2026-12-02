@@ -6,10 +6,12 @@ import cn.mcpl.core.Tank;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.EnumMap;
+import java.util.function.DoubleConsumer;
 import mekanism.api.Action;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
+import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.lib.transmitter.TransmissionType;
 import net.minecraft.core.BlockPos;
@@ -31,6 +33,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.items.ItemStackHandler;
 
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = FusionPort.ENERGY.initialCapacity();
@@ -46,10 +49,13 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private boolean paused;
     private boolean redstoneControl;
     private CompoundTag frozenState;
+    private boolean packing;
 
     public LineBlockEntity(BlockPos pos, BlockState state) {
         super(McplMod.LINE_ENTITY.get(), pos, state);
-        for (FusionPort port : FusionPort.MATERIALS) portTanks.put(port, new Tank(port.initialCapacity()));
+        for (FusionPort port : FusionPort.MATERIALS) {
+            portTanks.put(port, port.chemical() == null ? new Tank(port.initialCapacity()) : new ChemicalStore(port.initialCapacity(), port::chemical));
+        }
     }
 
     Tank tank(FusionPort port) { return portTanks.get(port); }
@@ -232,9 +238,37 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     ItemStack packed(HolderLookup.Provider registries) {
+        return packed(saveCustomOnly(registries));
+    }
+
+    ItemStack brokenDrop(HolderLookup.Provider registries) {
+        return packed(brokenSnapshot(registries, ignored -> {}));
+    }
+
+    void releaseOnBreak() {
+        if (!packing && !frozen() && ChemicalDisposal.releasesRadiation()) {
+            brokenSnapshot(level.registryAccess(), magnitude -> IRadiationManager.INSTANCE.radiate(level, worldPosition, magnitude));
+        }
+    }
+
+    private CompoundTag brokenSnapshot(HolderLookup.Provider registries, DoubleConsumer release) {
+        CompoundTag saved = saveCustomOnly(registries);
+        if (frozen() || !ChemicalDisposal.releasesRadiation()) return saved;
+        CompoundTag state = saved.getCompound("mcpl_state");
+        portTanks.forEach((port, tank) -> ChemicalDisposal.spillStore(state, port.key(), tank, release));
+        runtime.spillChemicals(state.getCompound("runtime"), release);
+        var items = new ItemStackHandler(DeviceBay.SLOTS);
+        for (int slot = 0; slot < items.getSlots(); slot++) {
+            items.setStackInSlot(slot, ChemicalDisposal.spillContainer(devices.items.getStackInSlot(slot), release));
+        }
+        state.getCompound("devices").put("items", items.serializeNBT(registries));
+        return saved;
+    }
+
+    private ItemStack packed(CompoundTag snapshot) {
         ItemStack stack = new ItemStack(McplMod.LINE_ITEM.get());
         stack.set(DataComponents.MAX_STACK_SIZE, 1);
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(saveCustomOnly(registries)));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(snapshot));
         return stack;
     }
 
@@ -242,7 +276,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         int slot = player.getInventory().getFreeSlot();
         if (slot < 0 || level == null || !player.containerMenu.getCarried().isEmpty()) return "mcpl.error.return";
         ItemStack snapshot = packed(level.registryAccess());
-        if (!level.removeBlock(worldPosition, false)) return "mcpl.error.selection";
+        packing = true;
+        try {
+            if (!level.removeBlock(worldPosition, false)) return "mcpl.error.selection";
+        } finally {
+            packing = false;
+        }
         player.getInventory().setItem(slot, snapshot);
         player.closeContainer();
         return "mcpl.ok.packed";

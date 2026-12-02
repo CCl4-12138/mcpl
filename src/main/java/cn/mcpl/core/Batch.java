@@ -82,4 +82,10 @@ public final class Batch {
         buckets.clear();
         return true;
     }
+
+    public void discard() {
+        int count = remaining();
+        process.outputs().forEach((tank, amount) -> tank.release(Math.multiplyExact(amount, count), false));
+        buckets.clear();
+    }
 }

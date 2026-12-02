@@ -1,11 +1,14 @@
 package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.core.Batch;
+import cn.mcpl.core.Work;
 import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Objects;
 import mekanism.api.Action;
+import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismChemicals;
@@ -248,14 +251,108 @@ public final class FusionGameTests {
         tower.output.insert(1, false);
         helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
               "A nonempty tower was dismantled");
-        tower.output.extract(1, false);
+        tower.input.insert(12, false);
+        tower.batch = Batch.start(Work.pair(tower.input, 10, tower.output, 1), 1, 10, 0);
+        helper.assertTrue(tower.batch != null, "Could not seed a pending tower batch");
         for (int i = 0; i < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
-        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.return")
-              && line.towers.towers.containsKey(tower.id), "Full inventory caused a tower or its parts to be lost");
+        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.error.backpack")
+              && line.towers.towers.containsKey(tower.id) && tower.output.amount() == 1 && tower.output.reserved() == 1,
+              "Full inventory caused a tower or its contents to be lost");
         inventory.clearContent();
-        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.ok.dismantled")
+        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.ok.force_dismantled")
               && inventory.countItem(parts.get(0).item()) == 33 && inventory.countItem(parts.get(1).item()) == 1
-              && inventory.countItem(parts.get(2).item()) == 2 && line.towers.towers.isEmpty(), "Dismantling did not return all parts");
+              && inventory.countItem(parts.get(2).item()) == 2 && line.towers.towers.isEmpty() && tower.output.reserved() == 0,
+              "Force dismantling did not return all parts or release the batch reservation");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test", timeoutTicks = 100)
+    public static void forceRemovalPreservesSharedAndProtectedStock(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var filterPump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 2);
+        helper.assertTrue(line.devices.installDirect(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed"), "Could not install pumps");
+        var group = line.devices.groups().iterator().next();
+        var input = line.runtime.pumpWater;
+        var output = line.runtime.pumpOutput;
+        input.insert(300, false);
+        output.insert(5, false);
+        group.batch = Batch.start(Work.pair(input, 50, output, 1), 2, 10, 1);
+        helper.assertTrue(group.batch != null && line.devices.remove(group.id(), 2, true).equals("mcpl.ok.queued"),
+              "Ordinary retrieval did not wait for the active batch");
+        line.battery.add(line.battery.capacity(), false);
+        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.error.energy")
+              && output.reserved() == 2 && line.devices.hasMaintenance(), "Rejected force action changed the queue or reservations");
+        line.battery.spend(line.battery.stored() - 700);
+        helper.assertTrue(line.devices.forceRemove(group.id(), 2).equals("mcpl.ok.force_removed")
+              && line.devices.groups.isEmpty() && !line.devices.hasMaintenance()
+              && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0 && line.battery.stored() == 700,
+              "Force removal did not preserve shared reserves and power or release the abandoned reservations");
+        ItemStack returned = line.devices.returns(Type.PUMP).getStackInSlot(0);
+        helper.assertTrue(returned.getCount() == 2 && MekDevices.read(returned).spec().filter(), "Returned machines lost their upgrades");
+
+        line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
+        var protectedGroup = line.devices.groups().iterator().next();
+        var waste = new ChemicalStore(100, () -> MekanismChemicals.SPENT_NUCLEAR_WASTE);
+        waste.insert(10, false);
+        protectedGroup.batch = Batch.start(Work.pair(waste, 6, output, 1), 1, 10, 1);
+        helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch != null
+              && line.devices.forceRemove(protectedGroup.id(), 1).equals("mcpl.error.protected_material")
+              && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4,
+              "Force removal destroyed or changed a protected batch");
+        helper.assertTrue(protectedGroup.batch.cancel(), "Could not recover the protected batch inputs");
+        protectedGroup.batch = null;
+        var claims = line.devices.returns(Type.PUMP);
+        for (int i = 0; i < claims.getSlots(); i++) claims.setStackInSlot(i, new ItemStack(Type.PUMP.item(), 64));
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(line.devices.removeToCursor(protectedGroup.id(), cursor::set).equals("mcpl.ok.removed")
+              && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == 1 && claims.getStackInSlot(0).getCount() == 64,
+              "Full claim slots blocked an immediate single-machine pickup into an empty cursor");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void brokenControllerReleasesSpentWaste(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.LINE.get());
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(origin);
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var capability = mekanism.common.capabilities.Capabilities.CHEMICAL.item();
+        ItemStack wasteTank = new ItemStack(MekanismBlocks.BASIC_CHEMICAL_TANK.asItem());
+        var contents = wasteTank.getCapability(capability);
+        contents.setChemicalInTank(0, MekanismChemicals.SPENT_NUCLEAR_WASTE.asStack(50));
+        helper.assertTrue(contents.getChemicalInTank(0).getAmount() == 50, "Could not seed spent waste in the staged tank");
+        line.devices.items.setStackInSlot(0, wasteTank);
+        line.devices.items.setStackInSlot(1, new ItemStack(Items.DIAMOND, 7));
+        line.tank(FusionPort.WATER).insert(37, false);
+        var manager = IRadiationManager.INSTANCE;
+        double before = manager.getRadiationLevel(level, pos);
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        helper.assertTrue(line.pack(player).equals("mcpl.ok.packed") && manager.getRadiationLevel(level, pos) == before,
+              "Deliberate packing accidentally released radiation");
+        var packed = player.getInventory().getItem(0);
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity restored = helper.getBlockEntity(origin);
+        McplMod.LINE.get().setPlacedBy(level, pos, restored.getBlockState(), null, packed);
+        helper.assertTrue(restored.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == 50,
+              "Deliberate packing destroyed spent waste");
+        var drops = Block.getDrops(restored.getBlockState(), level, pos, restored);
+        helper.assertTrue(manager.getRadiationLevel(level, pos) == before, "Evaluating loot released radiation before the block broke");
+        helper.assertTrue(level.destroyBlock(pos, true), "Could not destroy the controller");
+        boolean radiationEnabled = manager.isRadiationEnabled();
+        helper.assertTrue(radiationEnabled ? manager.getRadiationLevel(level, pos) > before : manager.getRadiationLevel(level, pos) == before,
+              "Breaking released the wrong radiation for the server setting");
+
+        helper.setBlock(origin, McplMod.LINE.get());
+        LineBlockEntity after = helper.getBlockEntity(origin);
+        McplMod.LINE.get().setPlacedBy(level, pos, after.getBlockState(), null, drops.getFirst());
+        helper.assertTrue(after.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == (radiationEnabled ? 0 : 50)
+              && after.devices.items.getStackInSlot(1).getCount() == 7 && after.tank(FusionPort.WATER).amount() == 37,
+              "Broken controller duplicated waste or lost unrelated inventory");
+        manager.removeRadiationSource(level, pos);
         helper.succeed();
     }
 

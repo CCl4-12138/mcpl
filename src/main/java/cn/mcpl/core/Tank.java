@@ -1,6 +1,6 @@
 package cn.mcpl.core;
 
-public final class Tank {
+public class Tank {
     private final long capacity;
     private long amount;
     private long reserved;

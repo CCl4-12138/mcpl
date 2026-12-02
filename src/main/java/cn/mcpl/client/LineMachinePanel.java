@@ -14,6 +14,8 @@ import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
+import mekanism.client.gui.element.window.GuiConfirmationDialog;
+import mekanism.client.gui.element.window.GuiConfirmationDialog.DialogType;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
@@ -55,6 +57,15 @@ final class LineMachinePanel {
               (element, x, y) -> { selectGroup(-1); return true; }));
         addWidget.accept(new MekanismButton(screen, 116, 46, 22, 13, Component.literal(">"),
               (element, x, y) -> { selectGroup(1); return true; }));
+        addWidget.accept(new MekanismButton(screen, 89, 99, 79, 13, Component.translatable("mcpl.machine.force_remove"),
+              (element, x, y) -> {
+                  var group = selected();
+                  if (group.isEmpty() || !screen.getWindows().isEmpty()) return false;
+                  int id = group.getInt("id"), count = group.getInt("count");
+                  GuiConfirmationDialog.show(screen, Component.translatable("mcpl.machine.force_confirm", count),
+                        () -> send(LineMenu.FORCE_NODE_REMOVE, id, count, 0), DialogType.DANGER);
+                  return true;
+              }));
         if (supportedUpgrades().isEmpty()) return;
         var tab = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "upgrade.png"), screen, this,
               screen.getXSize(), 13, 26, 18, false) {
@@ -187,6 +198,9 @@ final class LineMachinePanel {
     private String result() {
         var view = menu.view();
         if (view.getBoolean("frozen")) return "mcpl.error.frozen";
+        if (type().key().equals(view.getString("result_node")) && view.getString("result").startsWith("mcpl.error.")) {
+            return view.getString("result");
+        }
         if (type().key().equals(view.getString("maintenance_node"))) return view.getString("maintenance");
         if (!type().key().equals(view.getString("result_node"))) return "";
         String result = view.getString("result");

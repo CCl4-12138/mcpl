@@ -16,6 +16,8 @@ import mekanism.client.gui.element.gauge.GuiFluidGauge;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
 import mekanism.client.gui.element.text.GuiTextField;
+import mekanism.client.gui.element.window.GuiConfirmationDialog;
+import mekanism.client.gui.element.window.GuiConfirmationDialog.DialogType;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
@@ -49,7 +51,7 @@ final class LineTowerPanel {
     private int count = 1;
     private int lastPower;
     private GuiTextField powerField;
-    private MekanismButton powerButton, dismantleButton, recoveryButton, previous, next;
+    private MekanismButton powerButton, dismantleButton, forceDismantleButton, recoveryButton, previous, next;
 
     LineTowerPanel(LineMenu menu) {
         this.menu = menu;
@@ -94,10 +96,17 @@ final class LineTowerPanel {
         next = button(screen, 209, 145, 27, Component.literal(">"), () -> scroll(1));
         addWidget.accept(previous);
         addWidget.accept(next);
-        recoveryButton = button(screen, 175, 182, 61, Component.translatable("mcpl.tab.recovery"), () -> openRecovery.accept(selectedId));
+        recoveryButton = button(screen, 175, 180, 61, Component.translatable("mcpl.tab.recovery"), () -> openRecovery.accept(selectedId));
         addWidget.accept(recoveryButton);
-        dismantleButton = button(screen, 175, 204, 61, Component.translatable("mcpl.control.dismantle"), () -> send(LineMenu.DISMANTLE, selectedId, 0, 0));
+        dismantleButton = button(screen, 175, 197, 61, Component.translatable("mcpl.control.dismantle"), () -> send(LineMenu.DISMANTLE, selectedId, 0, 0));
         addWidget.accept(dismantleButton);
+        forceDismantleButton = button(screen, 173, 214, 66, Component.translatable("mcpl.tower.force_dismantle"), () -> {
+            if (selectedId == 0 || !screen.getWindows().isEmpty()) return;
+            int id = selectedId;
+            GuiConfirmationDialog.show(screen, Component.translatable("mcpl.tower.force_confirm", id),
+                  () -> send(LineMenu.FORCE_DISMANTLE, id, 0, 0), DialogType.DANGER);
+        });
+        addWidget.accept(forceDismantleButton);
         current = new CompoundTag();
         lastView = null;
         sync();
@@ -154,7 +163,7 @@ final class LineTowerPanel {
         lastPower = power;
         powerField.active = powerButton.active = tower.getBoolean("heater");
         recoveryButton.active = selectedId != 0;
-        dismantleButton.active = selectedId != 0;
+        dismantleButton.active = forceDismantleButton.active = selectedId != 0;
         boolean blocked = tower.getBoolean("busy") || tower.getLong("input") != 0 || tower.getLong("output") != 0;
         dismantleButton.setTooltip(Tooltip.create(Component.translatable(blocked ? "mcpl.error.tower_full" : "mcpl.tip.discard_heat")));
     }

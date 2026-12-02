@@ -94,20 +94,29 @@ final class TowerBay {
     }
 
     String dismantle(int id, ItemPlan plan) {
-        if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
+        return dismantle(id, plan, false);
+    }
+
+    String dismantle(int id, ItemPlan plan, boolean force) {
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
-        if (tower.batch != null || tower.input.amount() != 0 || tower.output.amount() != 0) return "mcpl.error.tower_full";
+        if (force) {
+            if (!ChemicalDisposal.canDiscard(tower.batch) || !ChemicalDisposal.canDiscard(tower.input)
+                  || !ChemicalDisposal.canDiscard(tower.output)) return "mcpl.error.protected_material";
+        } else if (tower.batch != null || tower.input.amount() != 0 || tower.output.amount() != 0) {
+            return "mcpl.error.tower_full";
+        }
         for (var part : TowerAssembly.parts(tower.height, 1)) {
-            if (!plan.give(new ItemStack(part.item()), part.count())) return "mcpl.error.return";
+            if (!plan.give(new ItemStack(part.item()), part.count())) return "mcpl.error.backpack";
         }
         if (tower.heater != null && !plan.give(heaterStack(tower), 1)) {
-            return "mcpl.error.return";
+            return "mcpl.error.backpack";
         }
+        if (tower.batch != null) tower.batch.discard();
         towers.remove(id);
         plan.commit();
         host.setChanged();
-        return "mcpl.ok.dismantled";
+        return force ? "mcpl.ok.force_dismantled" : "mcpl.ok.dismantled";
     }
 
     String attach(int id, ItemStack source) {
