@@ -57,6 +57,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private String result = "";
     private String resultNode = "";
+    private String editError = "";
     private int lastSequence;
     private int nextSequence;
     private int updateDelay;
@@ -125,6 +126,33 @@ public final class LineMenu extends AbstractContainerMenu {
     }
     public LinePackets.Command request(int action, int target, int amount, int options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options);
+    }
+
+    public void requestGraph(GraphDefinition graph, long revision) {
+        if (view.getLong("session") == 0) return;
+        String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, json));
+    }
+
+    void applyGraph(Player player, LinePackets.Edit request) {
+        if (line == null || !stillValid(player) || request.session() != session || line.frozen()) return;
+        resultNode = "";
+        editError = "";
+        if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
+        else {
+            try {
+                var json = com.google.gson.JsonParser.parseString(request.graph());
+                var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
+                line.replaceGraph(graph);
+                result = "mcpl.graph.applied";
+            } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
+                String detail = error.getMessage();
+                editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));
+                result = "mcpl.graph.rejected";
+            }
+        }
+        updateDelay = 0;
+        broadcastChanges();
     }
 
     @Override public boolean stillValid(Player player) { return line == null || line.definition() == definition && line.contains(player); }
@@ -428,6 +456,8 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putBoolean("enabled", line.canRun());
         data.putString("result", result);
         data.putString("result_node", resultNode);
+        data.putLong("graph_revision", line.graphRevision());
+        data.putString("graph_error", editError);
         data.putString("maintenance", line.devices.maintenanceStatus());
         data.putBoolean("maintenance_pending", line.devices.hasMaintenance());
         putGroups(data, line.devices);

@@ -124,6 +124,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 104, 121, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
+            if (menu.definition() == cn.mcpl.game.LineDefinition.EMPTY) {
+                addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
+                    if (getWindows().isEmpty()) addWindow(new GraphEditorWindow(this));
+                });
+            }
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.MACHINE) {
             if (menu.enrichment()) addWorkshopControls();

@@ -290,6 +290,16 @@ public final class FusionGameTests {
         helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(definition), "Saved graph could not be restored");
         helper.assertTrue(restored.graph.nodes.get(2).machine().output.reserved() == 4
               && restored.graph.nodes.get(5).machine().output.reserved() == 12, "Machine reservations crossed during restore");
+        var active = restored.graph.nodes.get(2).machine();
+        restored.replaceGraph(new GraphDefinition("Renamed", nodes, definition.links()));
+        helper.assertTrue(restored.graph.nodes.get(2).machine() == active && active.output.reserved() == 4,
+              "Renaming the graph replaced a live machine");
+        try {
+            restored.replaceGraph(GraphDefinition.EMPTY);
+            helper.fail("Graph edit discarded installed machines");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(restored.graph.nodes.get(2).machine() == active, "Rejected edit changed the active graph");
+        }
         for (int tick = 0; tick < 220; tick++) restored.graph.tick(restored, level);
         helper.assertTrue(restored.graph.nodes.get(3).input().amount() == 4 && restored.graph.nodes.get(6).input().amount() == 12,
               "The graph did not deliver each machine's output to its own port");

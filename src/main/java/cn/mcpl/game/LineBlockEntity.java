@@ -50,6 +50,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     FusionRuntime runtime;
     EnrichmentRuntime workshop;
     GraphRuntime graph;
+    private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
     private int receivedThisTick;
@@ -80,6 +81,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     public LineDefinition definition() { return definition; }
+    long graphRevision() { return graphRevision; }
 
     Tank tank(LinePort port) { return portTanks.get(port); }
 
@@ -88,7 +90,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     void replaceGraph(GraphDefinition next) {
         if (definition != LineDefinition.EMPTY || frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
         next.validateRecipes(level);
-        graph = new GraphRuntime(this, next);
+        graph = new GraphRuntime(this, next, graph);
+        graphRevision++;
         setChanged();
         level.invalidateCapabilities(worldPosition);
     }
@@ -293,6 +296,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (workshop != null) workshop.load(state.getCompound("workshop"));
         if (runtime != null) runtime.load(state.getCompound("runtime"));
         graph = null;
+        graphRevision = 0;
         if (state.contains("graph")) {
             if (version < 5 || definition != LineDefinition.EMPTY) throw new IllegalArgumentException("Invalid graph controller");
             var data = state.getCompound("graph");
@@ -300,6 +304,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                   .getOrThrow(IllegalArgumentException::new);
             graph = new GraphRuntime(this, definition);
             graph.load(registries, data);
+            graphRevision = Math.max(1, state.getLong("graph_revision"));
         }
         if (deviceCount() > DeviceBay.MAX_DEVICES) throw new IllegalArgumentException("Too many installed devices");
         battery.spend(battery.stored());
@@ -332,7 +337,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         state.put("towers", towers.save());
         if (workshop != null) state.put("workshop", workshop.save());
         if (runtime != null) state.put("runtime", runtime.save());
-        if (graph != null) state.put("graph", graph.save(registries));
+        if (graph != null) {
+            state.put("graph", graph.save(registries));
+            state.putLong("graph_revision", graphRevision);
+        }
         tag.put("mcpl_state", state);
     }
 

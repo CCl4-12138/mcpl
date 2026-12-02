@@ -26,8 +26,17 @@ final class GraphRuntime {
     private final long[] moved;
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition) {
+        this(host, definition, null);
+    }
+
+    GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous) {
         this.definition = definition;
         for (Node node : definition.nodes()) {
+            var old = previous == null ? null : previous.nodes.get(node.id());
+            if (old != null && compatible(old.definition(), node)) {
+                nodes.put(node.id(), new NodeState(node, old.input(), old.output(), old.machine()));
+                continue;
+            }
             var machine = node.kind() == Kind.MACHINE ? new EnrichmentRuntime(host, new DeviceBay(host, Type.ENRICHER),
                   node.id(), ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
             nodes.put(node.id(), switch (node.kind()) {
@@ -39,6 +48,27 @@ final class GraphRuntime {
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         ports = definition.itemPorts();
         moved = new long[definition.links().size()];
+        if (previous != null) {
+            for (var old : previous.nodes.values()) {
+                var retained = nodes.get(old.definition().id());
+                if ((retained == null || !compatible(old.definition(), retained.definition())) && hasAssets(old)) {
+                    throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());
+                }
+            }
+            energy.restore(previous.energy.cursor(), previous.energy.waiting());
+        }
+    }
+
+    private static boolean compatible(Node a, Node b) {
+        return a.kind() == b.kind() && a.input().equals(b.input()) && a.output().equals(b.output()) && a.recipe().equals(b.recipe());
+    }
+
+    private static boolean hasAssets(NodeState node) {
+        if (node.input() != null && (node.input().amount() > 0 || node.input().reserved() > 0)
+              || node.output() != null && (node.output().amount() > 0 || node.output().reserved() > 0)) return true;
+        var machine = node.machine();
+        return machine != null && (machine.devices.count() > 0 || machine.installers.stock() > 0
+              || !machine.devices.upgrades.save().isEmpty() || machine.devices.hasMaintenance());
     }
 
     List<EnrichmentRuntime> machines() { return machines; }

@@ -22,7 +22,6 @@ final class GraphPanel {
 
     static void draw(GuiGraphics graphics, Font font, LineMenu menu, int mouseX, int mouseY) {
         var graph = menu.graphDefinition();
-        graphics.drawString(font, Component.translatable("mcpl.graph.title"), 122, 16, 0xff333333, false);
         graphics.fill(6, 35, 312, 216, 0xffa5a5a5);
         graphics.enableScissor(6, 35, 312, 216);
         long[] rates = menu.view().getLongArray("graph_flows");
