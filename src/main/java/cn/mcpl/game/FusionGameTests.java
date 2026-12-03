@@ -6,6 +6,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import com.mojang.serialization.JsonOps;
 import java.util.List;
 import java.util.Objects;
 import mekanism.api.Action;
@@ -385,6 +386,81 @@ public final class FusionGameTests {
         helper.assertTrue(restored.graph.nodes.get(3).input().amount() == 4 && restored.graph.nodes.get(6).input().amount() == 12,
               "The graph did not deliver each machine's output to its own port");
         helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphEditorKeepsStockThroughRejectedAndValidSideChanges(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.importBlueprint(LineBlueprint.builtin("ethene"));
+        var original = line.graph;
+        long revision = line.graphRevision();
+        var water = original.nodes.get(1).output();
+        water.insert(500, false);
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        var originalInlet = line.waterPort(left);
+        var nodes = original.definition.nodes().stream().map(node -> node.id() == 1
+              ? node.withPorts(node.ports(), RelativeSide.TOP.getSerializedName()) : node).toList();
+        var edited = new GraphDefinition("Edited ethylene", nodes, original.definition.links(), original.definition.energyFaces());
+        var encoded = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, edited).getOrThrow();
+        var invalid = encoded.deepCopy().getAsJsonObject();
+        invalid.getAsJsonArray("nodes").get(2).getAsJsonObject().addProperty("recipe", "mcpl:missing_recipe");
+        try {
+            line.replaceGraph(GraphDefinition.CODEC.parse(JsonOps.INSTANCE, invalid).getOrThrow());
+            helper.fail("A graph with an unavailable recipe must not be accepted");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(line.graph == original && line.graphRevision() == revision && water.amount() == 500,
+                  "Rejected edits must leave the graph, revision and material stock intact");
+        }
+        line.replaceGraph(GraphDefinition.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
+        var top = RelativeSide.TOP.getDirection(line.facing());
+        var currentInlet = line.waterPort(top);
+        helper.assertTrue(line.graphRevision() == revision + 1 && line.graph.definition.equals(edited)
+              && line.graph.nodes.get(1).output() == water && line.waterPort(left) == null
+              && currentInlet != null && currentInlet.getFluidInTank(0).getAmount() == 500,
+              "A valid side change must move the fluid capability and retain the port's inventory");
+        var incoming = new FluidStack(Fluids.WATER, 250);
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(originalInlet.fill(incoming, execute) == 0 && currentInlet.fill(incoming, execute) == 250
+              && water.amount() == 750, "A stale pipe connection must not accept water after the port moves");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void graphEditorEnforcesTopologyAndMaterialPortLimits(GameTestHelper helper) {
+        var blueprint = LineBlueprint.builtin("ethene").graph();
+        var water = blueprint.nodes().getFirst().externalPort().material();
+        var newPort = new GraphDefinition.Port(GraphDefinition.OUT, false, water);
+        var nodes = new java.util.ArrayList<>(blueprint.nodes());
+        nodes.add(new GraphDefinition.Node(9, GraphDefinition.Kind.INPUT, List.of(newPort), "", "top", 12, 130));
+        var sixPorts = new GraphDefinition("Six material ports", nodes, blueprint.links());
+        helper.assertTrue(sixPorts.materialPorts().size() == 6 && sixPorts.energyPorts().size() == 6,
+              "A fluid inlet and chemical outlet may share a face, and power faces do not count toward the material limit");
+        nodes.add(new GraphDefinition.Node(10, GraphDefinition.Kind.INPUT, List.of(newPort), "", "bottom", 12, 163));
+        expectInvalidGraph(helper, nodes, blueprint.links(), "Too many external ports");
+        nodes.removeLast();
+        nodes.set(nodes.size() - 1, nodes.getLast().withPorts(List.of(newPort), "left"));
+        expectInvalidGraph(helper, nodes, blueprint.links(), "Conflicting FLUID ports");
+
+        var repeated = new java.util.ArrayList<>(blueprint.links());
+        repeated.add(repeated.getFirst());
+        expectInvalidGraph(helper, blueprint.nodes(), repeated, "Invalid link");
+        var first = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 8, 40);
+        var second = new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 85, 40);
+        expectInvalidGraph(helper, List.of(first, second), List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 1)),
+              "Production graph contains a cycle");
+        helper.succeed();
+    }
+
+    private static void expectInvalidGraph(GameTestHelper helper, List<GraphDefinition.Node> nodes, List<GraphDefinition.Link> links,
+          String error) {
+        try {
+            new GraphDefinition("Invalid edit", nodes, links);
+            helper.fail("Expected a rejected edit: " + error);
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(expected.getMessage().startsWith(error), "Unexpected edit error: " + expected.getMessage());
+        }
     }
 
     @GameTest(template = "internal_test")
