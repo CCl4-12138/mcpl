@@ -94,13 +94,7 @@ final class GraphMachine {
             return;
         }
         if (process == null) return;
-        int base = switch (node.machine()) {
-            case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
-            case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
-            case PURIFYING, INJECTING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
-            case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
-            default -> operation.duration();
-        };
+        int base = basePeriod(node.machine(), operation);
         int period = MekDevices.progressPeriod(spec, base);
         if (operation.perTickChemical()) {
             var inputs = new HashMap<>(process.inputs());
@@ -115,6 +109,16 @@ final class GraphMachine {
             if (reason.equals("ready")) reason = processReason(process);
         }
         queueProgress(node, group, process, period, MekDevices.progressOperations(spec, base), operation.extraEnergy(), power);
+    }
+
+    static int basePeriod(Machine machine, GraphRecipes.Operation operation) {
+        return switch (machine) {
+            case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
+            case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
+            case PURIFYING, INJECTING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
+            case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
+            default -> operation.duration();
+        };
     }
 
     private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy, LinePower power) {

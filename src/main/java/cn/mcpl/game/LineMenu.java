@@ -319,6 +319,7 @@ public final class LineMenu extends AbstractContainerMenu {
         if (carried.isEmpty()) {
             int count = (int) tank.extract(prototype.getMaxStackSize(), false);
             if (count == 0) return "mcpl.error.empty";
+            line.graph.recordExtraction(id, count);
             setCarried(prototype.copyWithCount(count));
         } else {
             if (!first && line.isAutoOreInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
@@ -471,6 +472,7 @@ public final class LineMenu extends AbstractContainerMenu {
             states.put(Integer.toString(id), state);
         });
         view.put("graph_nodes", states);
+        view.put("graph_diagnostics", GraphDiagnostics.snapshot(line));
         var lines = new long[graph.definition.links().size()];
         for (int i = 0; i < lines.length; i++) lines[i] = graph.average(i);
         view.putLongArray("graph_flows", lines);

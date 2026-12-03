@@ -30,6 +30,7 @@ final class GraphPanel {
     private static final int RIGHT = 312;
     private static final int BOTTOM = 216;
     private static final int FLOWING = 0xff205943;
+    private static final int BLOCKED = 0xff9b5514;
     private static final int IDLE = 0xff595959;
 
     private record Segment(int x1, int y1, int x2, int y2) {
@@ -167,7 +168,8 @@ final class GraphPanel {
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
-            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE,
+            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4,
+                  blocked(menu, node) ? BLOCKED : IDLE,
                   automaticLabel(node, automaticNodes, graph.inferredPorts()));
         }
         Flow hovered = null;
@@ -192,6 +194,73 @@ final class GraphPanel {
     private static String rateText(long rate, Medium medium) {
         String unit = medium == Medium.ITEM ? "/t" : " mB/t";
         return (rate == 0 ? "0" : String.format(Locale.ROOT, "%.2f", rate / 100.0)) + unit;
+    }
+
+    static void diagnosticsTooltip(GuiGraphics graphics, Font font, LineMenu menu, int left, int top, int mouseX, int mouseY) {
+        var graph = menu.graphDefinition();
+        int x = mouseX - left;
+        int y = mouseY - top;
+        var node = hit(graph, x, y);
+        if (node != null) {
+            var state = diagnostics(menu, node);
+            if (state.isEmpty()) return;
+            var tooltip = new ArrayList<Component>();
+            tooltip.add(node.external() ? node.externalPort().material().name() : GraphEditor.machineTitle(node.machine()));
+            String reason = state.getString("reason");
+            if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
+            for (var port : node.ports()) {
+                var values = state.getCompound("ports").getCompound(port.id());
+                var medium = port.material().medium();
+                if (!node.external()) tooltip.add(port.material().name());
+                if (values.contains("nominal")) tooltip.add(Component.translatable(
+                      port.input() ? "mcpl.diagnostic.nominal_input" : "mcpl.diagnostic.nominal_output",
+                      rateText(values.getLong("nominal"), medium)));
+                if (values.contains("demand")) tooltip.add(Component.translatable("mcpl.diagnostic.demand", rateText(values.getLong("demand"), medium)));
+                tooltip.add(bufferFlow(menu, node, port));
+                if (values.getBoolean("blocked")) tooltip.add(Component.translatable(
+                      port.input() ? "mcpl.diagnostic.missing" : "mcpl.diagnostic.full", port.material().name()));
+            }
+            if (node.kind() == GraphDefinition.Kind.OUTPUT) tooltip.add(Component.translatable("mcpl.diagnostic.extracted",
+                  rateText(state.getLong("extracted"), node.externalPort().material().medium())));
+            graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+            return;
+        }
+        if (!inside(x, y)) return;
+        long[] rates = menu.view().getLongArray("graph_flows");
+        for (int i = 0; i < graph.links().size(); i++) {
+            var link = graph.links().get(i);
+            if (segments(graph.nodes(), link).stream().noneMatch(segment -> segment.near(x, y))) continue;
+            var from = graph.nodes().stream().filter(source -> source.id() == link.from()).findFirst().orElseThrow();
+            var target = graph.nodes().stream().filter(destination -> destination.id() == link.to()).findFirst().orElseThrow();
+            var material = from.port(link.fromPort()).material();
+            var tooltip = new ArrayList<Component>();
+            tooltip.add(material.name());
+            tooltip.add(Component.translatable("mcpl.diagnostic.transfer", rateText(i < rates.length ? rates[i] : 0, material.medium())));
+            var state = diagnostics(menu, target);
+            var input = state.getCompound("ports").getCompound(link.toPort());
+            if (target.kind() == GraphDefinition.Kind.OUTPUT) {
+                tooltip.add(Component.translatable("mcpl.diagnostic.extracted", rateText(state.getLong("extracted"), material.medium())));
+            } else if (input.contains("nominal")) {
+                tooltip.add(Component.translatable("mcpl.diagnostic.demand", rateText(input.getLong("nominal"), material.medium())));
+            }
+            String reason = state.getString("reason");
+            if (!reason.isEmpty() && !reason.equals("ready")) tooltip.add(Component.translatable("mcpl.reason." + reason));
+            graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+            break;
+        }
+    }
+
+    private static net.minecraft.nbt.CompoundTag diagnostics(LineMenu menu, Node node) {
+        return menu.view().getCompound("graph_diagnostics").getCompound(Integer.toString(node.id()));
+    }
+
+    private static boolean blocked(LineMenu menu, Node node) {
+        var state = diagnostics(menu, node);
+        String reason = state.getString("reason");
+        if (!reason.isEmpty() && !reason.equals("ready") && !reason.equals("paused")) return true;
+        var ports = state.getCompound("ports");
+        for (String key : ports.getAllKeys()) if (ports.getCompound(key).getBoolean("blocked")) return true;
+        return false;
     }
 
     static Component bufferFlow(LineMenu menu, Node node, Port port) {

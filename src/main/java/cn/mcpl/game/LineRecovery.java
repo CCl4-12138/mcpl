@@ -15,7 +15,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import org.jetbrains.annotations.Nullable;
 
 final class LineRecovery {
-    private record Access(Tank tank, @Nullable Fluid fluid, @Nullable Holder<Chemical> chemical) {}
+    private record Access(int node, Tank tank, @Nullable Fluid fluid, @Nullable Holder<Chemical> chemical) {}
 
     private LineRecovery() {}
 
@@ -56,6 +56,7 @@ final class LineRecovery {
         }
         if (moved <= 0 || moved > offered || container.isEmpty() || container.getCount() != 1) return "mcpl.error.container";
         access.tank().extract(moved, false);
+        host.graph.recordExtraction(access.node(), moved);
         receive.accept(container);
         host.setChanged();
         return "mcpl.ok.drained";
@@ -77,7 +78,7 @@ final class LineRecovery {
             if (tower == null) return null;
             tank = port.input() ? tower.input : tower.output;
         }
-        return new Access(tank, material.medium() == GraphMaterial.Medium.FLUID ? material.fluid() : null, material.chemical());
+        return new Access(node.definition().id(), tank, material.medium() == GraphMaterial.Medium.FLUID ? material.fluid() : null, material.chemical());
     }
 
 }

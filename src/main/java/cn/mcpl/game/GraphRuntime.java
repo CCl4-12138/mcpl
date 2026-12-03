@@ -42,8 +42,15 @@ final class GraphRuntime {
     private int transportCursor;
     private final long[] moved;
     private final long[] average;
+    private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
+    private java.util.Set<Integer> powerLimited = java.util.Set.of();
     private boolean hadWork;
     private boolean hadOutput;
+
+    private static final class OutletFlow {
+        long extracted;
+        long average;
+    }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, CompoundTag saved) {
         this(host, definition, null, false, saved);
@@ -101,6 +108,7 @@ final class GraphRuntime {
         routes = List.copyOf(bySource.values());
         overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
               .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
+        for (var node : definition.nodes()) if (node.kind() == Kind.OUTPUT) outlets.put(node.id(), new OutletFlow());
         ports = definition.materialPorts();
         energyPorts = definition.energyPorts();
         moved = new long[definition.links().size()];
@@ -180,10 +188,15 @@ final class GraphRuntime {
         for (var machine : machines) machine.collect(level, power);
         for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
         power.apply(host, energy);
+        powerLimited = power.limitedNodes();
+        for (var outlet : outlets.values()) {
+            outlet.average = smooth(outlet.average, outlet.extracted);
+            outlet.extracted = 0;
+        }
         for (var node : processors) node.processor().finish(level);
         hadWork = hadOutput = false;
         for (int i = 0; i < moved.length; i++) {
-            average[i] = (average[i] * 19 + moved[i] * 100) / 20;
+            average[i] = smooth(average[i], moved[i]);
             if (average[i] > 0) {
                 hadWork = true;
                 if (nodes.get(definition.links().get(i).to()).definition().kind() == Kind.OUTPUT) hadOutput = true;
@@ -286,6 +299,18 @@ final class GraphRuntime {
         transportCursor = Math.max(0, tag.getInt("transport"));
         energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);
     }
+
+    private static long smooth(long previous, long amount) {
+        return (previous * 19 + amount * 100) / 20;
+    }
+
+    void recordExtraction(int node, long amount) {
+        var outlet = outlets.get(node);
+        if (outlet != null) outlet.extracted += amount;
+    }
+
+    long extractionRate(int node) { return outlets.get(node).average; }
+    boolean powerLimited(int node) { return powerLimited.contains(node); }
 
     long moved(int link) { return moved[link]; }
     long average(int link) { return average[link]; }

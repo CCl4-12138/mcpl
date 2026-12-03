@@ -57,6 +57,87 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void flowDiagnosticsSeparateProductionDemandTransferAndExtraction(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var node = graph.nodes.get(2);
+        var spec = Type.ENRICHER.spec(0, 0, false, false).withTier(1);
+        helper.assertTrue(node.devices().installShared(new ItemStack(Type.ENRICHER.item(1)), 1, Type.ENRICHER)
+              .equals("mcpl.ok.installed"), "Could not install diagnostic fixture");
+        graph.tick(line, helper.getLevel());
+        var view = GraphDiagnostics.snapshot(line);
+        var machine = view.getCompound("2");
+        long inputRate = Math.round(300.0 * 3 / MekDevices.enrichmentPeriod(spec));
+        long outputRate = Math.round(300.0 * 4 / MekDevices.enrichmentPeriod(spec));
+        helper.assertTrue(machine.getString("reason").equals("input")
+              && machine.getCompound("ports").getCompound("input").getLong("nominal") == inputRate
+              && machine.getCompound("ports").getCompound("output").getLong("nominal") == outputRate
+              && view.getCompound("1").getCompound("ports").getCompound("output").getLong("demand") == inputRate,
+              "Nominal production and consumption must remain visible when upstream stock is missing");
+
+        graph.nodes.get(1).output().insert(6, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 6 && graph.average(0) > 0
+              && GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
+              "Actual input transport and insufficient power were not recorded");
+
+        var outlet = graph.nodes.get(3).input();
+        outlet.insert(outlet.capacity(), false);
+        view = GraphDiagnostics.snapshot(line);
+        helper.assertTrue(view.getCompound("3").getString("reason").equals("extraction")
+              && view.getCompound("3").getLong("extracted") == 0, "A full outlet should ask for external extraction");
+        var handler = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        handler.extractItem(0, 8, true);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.extractionRate(3) == 0, "Simulated extraction affected diagnostics");
+        helper.assertTrue(handler.extractItem(0, 8, false).getCount() == 8, "Could not execute outlet extraction");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.extractionRate(3) == 40, "Eight extracted items should contribute 0.40 items/t to the moving average");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void flowDiagnosticsIdentifyTheBlockedByproductAndMissingSunlight(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var separator = graph.nodes.get(3);
+        var activator = graph.nodes.get(8);
+        helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR)
+              .equals("mcpl.ok.installed") && activator.devices().installShared(new ItemStack(Type.ACTIVATOR.item()), 1, Type.ACTIVATOR)
+              .equals("mcpl.ok.installed"), "Could not install diagnostic machines");
+
+        var oxygen = separator.tanks().get(GraphRecipes.SECONDARY);
+        var outlet = graph.nodes.get(4).input();
+        oxygen.insert(oxygen.capacity(), false);
+        outlet.insert(outlet.capacity(), false);
+        separator.input().insert(100, false);
+        activator.input().insert(100, false);
+        var world = helper.getLevel();
+        long time = world.getDayTime();
+        try {
+            world.setDayTime(18000);
+            world.updateSkyBrightness();
+            graph.tick(line, world);
+            var view = GraphDiagnostics.snapshot(line);
+            var state = view.getCompound("3").getCompound("ports");
+            helper.assertTrue(state.getCompound(GraphRecipes.SECONDARY).getBoolean("blocked")
+                  && !state.getCompound(GraphDefinition.OUT).getBoolean("blocked"),
+                  "The oxygen byproduct was not distinguished from the main product");
+            helper.assertTrue(view.getCompound("8").getString("reason").equals("sun")
+                  && view.getCompound("8").getCompound("ports").getCompound("output").getLong("nominal") == 0,
+                  "Night should explain the inactive solar node and zero current output capacity");
+        } finally {
+            world.setDayTime(time);
+            world.updateSkyBrightness();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void localTankOperationsWorkOnHeldContainers(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         placeGraph(helper, origin, "fusion_fuel");

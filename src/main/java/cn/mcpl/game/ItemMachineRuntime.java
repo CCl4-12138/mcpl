@@ -78,7 +78,7 @@ final class ItemMachineRuntime {
         return needed <= 0 || needed > raw.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(raw.copyWithCount((int) needed));
     }
 
-    private Process recipe(Level level) {
+    Process recipe(Level level) {
         var recipe = recipe(level, recipeId, type);
         if (recipe == null) return null;
         ItemStack raw = inputItem;

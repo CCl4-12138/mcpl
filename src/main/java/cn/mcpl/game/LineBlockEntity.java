@@ -221,7 +221,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 if (port.input() || !bound(port, side)) return FluidStack.EMPTY;
                 int taken = (int) storage.extract(amount, action.simulate());
                 if (taken == 0) return FluidStack.EMPTY;
-                if (action.execute()) setChanged();
+                if (action.execute()) recordExtraction(port, taken);
                 return new FluidStack(port.fluid(), taken);
             }
         };
@@ -262,7 +262,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             if (tank != 0 || port.input() || !bound(port, side)) return ChemicalStack.EMPTY;
             long taken = output.extract(amount, action.simulate());
             if (taken == 0) return ChemicalStack.EMPTY;
-            if (action.execute()) setChanged();
+            if (action.execute()) recordExtraction(port, taken);
             return new ChemicalStack(chemical, taken);
         }
     }
@@ -402,7 +402,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 if (port == null || port.input()) return ItemStack.EMPTY;
                 ItemStack result = port.item();
                 int taken = (int) tank(port).extract(Math.min(amount, result.getMaxStackSize()), simulate);
-                if (!simulate && taken != 0) setChanged();
+                if (!simulate && taken != 0) recordExtraction(port, taken);
                 return result.copyWithCount(taken);
             }
             @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
@@ -412,6 +412,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 return accepts(port, stack) || ore != 0 && chooseOre(ore, stack) != null;
             }
         };
+    }
+
+    private void recordExtraction(LinePort port, long amount) {
+        graph.recordExtraction(Integer.parseInt(port.key()), amount);
+        setChanged();
     }
 
     boolean isAutoOreInput(int id) { return graph.definition.autoOreInput() == id && id != 0; }

@@ -1,4 +1,13 @@
 {
+  "mcpl.reason.extraction": "出口已满，等待外部取料",
+  "mcpl.reason.power_limited": "供电不足，部分机器等待",
+  "mcpl.diagnostic.nominal_input": "理论耗料 · %s",
+  "mcpl.diagnostic.nominal_output": "理论产量 · %s",
+  "mcpl.diagnostic.demand": "下游理论需求 · %s",
+  "mcpl.diagnostic.transfer": "实际转运 · %s",
+  "mcpl.diagnostic.extracted": "实际对外取出 · %s",
+  "mcpl.diagnostic.missing": "%s 不足",
+  "mcpl.diagnostic.full": "%s 的缓存空间不足",
   "mcpl.machine.tab.MATERIALS": "物料",
   "mcpl.machine.tab.EQUIPMENT": "设备",
   "mcpl.machine.tab.UPGRADES": "升级",
