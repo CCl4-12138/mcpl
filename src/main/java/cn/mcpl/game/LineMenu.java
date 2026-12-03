@@ -594,6 +594,9 @@ public final class LineMenu extends AbstractContainerMenu {
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entry.putInt("idle", group.idle());
+            var upgrades = new CompoundTag();
+            MekDevices.counts(group.spec()).forEach((upgrade, level) -> upgrades.putInt(upgrade.getSerializedName(), level));
+            entry.put("effective_upgrades", upgrades);
             if (group.batch != null) {
                 entry.putInt("participants", group.batch.participants());
                 entry.putInt("remaining", group.batch.remaining());

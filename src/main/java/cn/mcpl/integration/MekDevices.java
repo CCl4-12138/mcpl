@@ -83,6 +83,10 @@ public final class MekDevices {
             return -1;
         }
 
+        public int tierCount() {
+            return supportsFactories() ? 1 + FactoryTier.values().length : 1;
+        }
+
         public int channels(int tier) {
             return tier == 0 ? 1 : FactoryTier.values()[tier - 1].processes;
         }

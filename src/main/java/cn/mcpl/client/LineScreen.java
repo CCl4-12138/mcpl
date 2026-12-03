@@ -142,11 +142,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {
-            if (menu.enrichment()) addWorkshopControls();
-            else addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
+            if (menu.enrichment() && machine.showingMaterials()) addWorkshopControls();
+            if (!menu.enrichment()) addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
             machine.addWidgets(this, this::addRenderableWidget);
-            if (!menu.enrichment() && machine.targetNode() < LineMenu.GRAPH_TARGET) {
-                addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 172, 22, 60,
+            if (!menu.enrichment() && machine.showingMaterials() && machine.targetNode() < LineMenu.GRAPH_TARGET) {
+                addNativeControl("mcpl.buffer.title", "mcpl.buffer.title", 84, 72, 72,
                       () -> openTanks(0, switch (Node.values()[machine.targetNode()]) {
                           case PUMP -> List.of("pump_water", "pump_output");
                           case SEPARATE -> List.of("heavy", "deuterium", "oxygen");
@@ -219,22 +219,22 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     private void addWorkshopControls() {
         addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()))));
-        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 190, 19).setRenderHover(true)
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 52, 74).setRenderHover(true)
               .stored(() -> workshopIcon(true))
               .hover(slot -> List.of(Component.translatable("mcpl.pilot.ore", menu.view().getLong("ore"))))
               .click((element, x, y) -> {
                   if (!menu.getCarried().isEmpty()) send(LineMenu.WORKSHOP_INPUT, 0, 0, -1);
                   return true;
               }));
-        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 213, 19).setRenderHover(true)
+        addRenderableWidget(new GuiSlot(SlotType.NORMAL, this, 169, 74).setRenderHover(true)
               .stored(() -> workshopIcon(false))
               .hover(slot -> List.of(Component.translatable("mcpl.pilot.dust", menu.view().getLong("dust"))))
               .click((element, x, y) -> {
                   send(LineMenu.WORKSHOP_OUTPUT, 0, 0, hasShiftDown() ? 1 : 0);
                   return true;
               }));
-        addNativeControl("mcpl.control.pause", "mcpl.control.pause", 8, 20, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
-        addNativeControl("mcpl.control.pack", "mcpl.control.pack", 92, 20, 78, () -> send(LineMenu.PACK, 0, 0, 0));
+        addNativeControl("mcpl.control.pause", "mcpl.control.pause", 11, 113, 93, () -> send(LineMenu.PAUSE, 0, 0, 0));
+        addNativeControl("mcpl.control.pack", "mcpl.control.pack", 136, 113, 93, () -> send(LineMenu.PACK, 0, 0, 0));
     }
 
     private ItemStack workshopIcon(boolean input) {
@@ -262,6 +262,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         setFocused(null);
         init();
     }
+
+    void refreshMachinePanel() { openPage(Page.MACHINE); }
 
     void send(int action, int target, int count, int options) {
         if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));

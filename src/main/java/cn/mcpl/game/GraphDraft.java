@@ -1,0 +1,188 @@
+package cn.mcpl.game;
+
+import cn.mcpl.game.GraphDefinition.Link;
+import cn.mcpl.game.GraphDefinition.Machine;
+import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphMaterial.Medium;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import mekanism.api.RelativeSide;
+import net.minecraft.world.level.Level;
+
+import static cn.mcpl.game.GraphDefinition.IN;
+import static cn.mcpl.game.GraphDefinition.OUT;
+import static cn.mcpl.game.GraphMaterial.Medium.CHEMICAL;
+import static cn.mcpl.game.GraphMaterial.Medium.FLUID;
+import static cn.mcpl.game.GraphMaterial.Medium.ITEM;
+import static cn.mcpl.game.GraphRecipes.FLUID_IN;
+import static cn.mcpl.game.GraphRecipes.SECONDARY;
+import static cn.mcpl.game.GraphRecipes.SECOND_IN;
+
+public final class GraphDraft {
+    private GraphDraft() {}
+
+    public record Pin(String id, boolean input, Set<Medium> media, GraphMaterial material) {
+        public boolean canConnect(Pin other) {
+            if (input == other.input) return false;
+            if (material != null && other.material != null) return material.equals(other.material);
+            return media.stream().anyMatch(other.media::contains);
+        }
+    }
+
+    public static final class Problem extends IllegalArgumentException {
+        private final String key;
+        private final int node;
+
+        private Problem(String key, int node) {
+            super(key + ": " + node);
+            this.key = key;
+            this.node = node;
+        }
+
+        public String key() { return key; }
+        public int node() { return node; }
+    }
+
+    private record Endpoint(int node, String port) {}
+
+    public static List<Pin> pins(Node node) {
+        if (!node.ports().isEmpty()) {
+            return node.ports().stream().map(port -> new Pin(port.id(), port.input(), Set.of(port.material().medium()), port.material())).toList();
+        }
+        if (node.external()) {
+            return node.kind() == GraphDefinition.Kind.INPUT ? List.of(pin(OUT, false, ITEM, FLUID, CHEMICAL))
+                  : List.of(pin(IN, true, ITEM, FLUID, CHEMICAL));
+        }
+        return switch (node.machine()) {
+            case ENRICHING, CRUSHING, SMELTING -> pair(ITEM, ITEM);
+            case PUMP, EVAPORATING -> pair(FLUID, FLUID);
+            case ACTIVATING, CENTRIFUGING -> pair(CHEMICAL, CHEMICAL);
+            case OXIDIZING -> pair(ITEM, CHEMICAL);
+            case CRYSTALLIZING -> pair(CHEMICAL, ITEM);
+            case SEPARATING -> List.of(pin(IN, true, FLUID), pin(OUT, false, CHEMICAL), pin(SECONDARY, false, CHEMICAL));
+            case ROTARY -> List.of(pin(IN, true, FLUID, CHEMICAL), pin(OUT, false, FLUID, CHEMICAL));
+            case INFUSING -> pairWithReagent(CHEMICAL, CHEMICAL, CHEMICAL);
+            case DISSOLVING -> pairWithReagent(ITEM, CHEMICAL, CHEMICAL);
+            case PURIFYING, INJECTING -> pairWithReagent(ITEM, CHEMICAL, ITEM);
+            case WASHING -> pairWithReagent(CHEMICAL, FLUID, CHEMICAL);
+            case REACTING -> List.of(pin(IN, true, ITEM), pin(FLUID_IN, true, FLUID), pin(SECOND_IN, true, CHEMICAL),
+                  pin(OUT, false, ITEM), pin(SECONDARY, false, CHEMICAL));
+        };
+    }
+
+    private static Pin pin(String id, boolean input, Medium... media) {
+        return new Pin(id, input, Set.of(media), null);
+    }
+
+    private static List<Pin> pair(Medium input, Medium output) {
+        return List.of(pin(IN, true, input), pin(OUT, false, output));
+    }
+
+    private static List<Pin> pairWithReagent(Medium input, Medium reagent, Medium output) {
+        return List.of(pin(IN, true, input), pin(SECOND_IN, true, reagent), pin(OUT, false, output));
+    }
+
+    public static List<Node> resolve(Level level, List<Node> nodes, List<Link> links) {
+        if (nodes.stream().noneMatch(node -> node.ports().isEmpty())) return List.copyOf(nodes);
+
+        var byId = new HashMap<Integer, Node>();
+        var requiredPorts = new HashMap<Integer, Set<String>>();
+        for (var link : links) {
+            requiredPorts.computeIfAbsent(link.from(), ignored -> new HashSet<>()).add(link.fromPort());
+            requiredPorts.computeIfAbsent(link.to(), ignored -> new HashSet<>()).add(link.toPort());
+        }
+        // Each choice is a complete material layout. Narrowing one pin must preserve correlations with the other pins.
+        var domains = new HashMap<Integer, List<List<Port>>>();
+        var layouts = new EnumMap<Machine, List<List<Port>>>(Machine.class);
+        for (var node : nodes) {
+            byId.put(node.id(), node);
+            if (!node.ports().isEmpty()) {
+                domains.put(node.id(), List.of(node.ports()));
+            } else if (!node.external()) {
+                var all = layouts.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine).stream()
+                      .map(GraphRecipes.Choice::ports).distinct().toList());
+                var required = requiredPorts.getOrDefault(node.id(), Set.of());
+                var matching = all.stream().filter(ports -> required.stream().allMatch(id -> find(ports, id) != null)).toList();
+                if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", node.id());
+                domains.put(node.id(), matching);
+            }
+        }
+
+        boolean changed;
+        do {
+            changed = false;
+            for (var link : links) {
+                var source = new Endpoint(link.from(), link.fromPort());
+                var target = new Endpoint(link.to(), link.toPort());
+                changed |= narrow(domains, byId, source, target, false);
+                changed |= narrow(domains, byId, target, source, true);
+            }
+        } while (changed);
+
+        var assigned = new ArrayList<>(nodes.stream().filter(node -> node.external() && !node.ports().isEmpty()).toList());
+        var resolved = new ArrayList<Node>(nodes.size());
+        for (var node : nodes) {
+            if (!node.ports().isEmpty()) {
+                resolved.add(node);
+                continue;
+            }
+            var domain = domains.get(node.id());
+            if (domain == null || domain.size() != 1) {
+                throw new Problem("mcpl.graph.draft_need_material", node.id());
+            }
+            var ports = domain.getFirst();
+            String face = node.external() ? chooseFace(node, ports.getFirst().material(), assigned) : "";
+            var configured = new Node(node.id(), node.kind(), ports, "", face, node.x(), node.y(), node.machine());
+            if (node.external()) assigned.add(configured);
+            resolved.add(configured);
+        }
+        return List.copyOf(resolved);
+    }
+
+    private static boolean narrow(HashMap<Integer, List<List<Port>>> domains, HashMap<Integer, Node> byId,
+          Endpoint endpoint, Endpoint neighbor, boolean input) {
+        var other = domains.get(neighbor.node());
+        if (other == null) return false;
+        var materials = new HashSet<GraphMaterial>();
+        for (var ports : other) {
+            var port = find(ports, neighbor.port());
+            if (port != null && port.input() != input) materials.add(port.material());
+        }
+        var current = domains.get(endpoint.node());
+        List<List<Port>> matching;
+        if (current == null) {
+            var node = byId.get(endpoint.node());
+            if (node == null || !node.external() || (node.kind() == GraphDefinition.Kind.OUTPUT) != input) {
+                throw new Problem("mcpl.graph.draft_conflict", endpoint.node());
+            }
+            matching = materials.stream().map(material -> List.of(new Port(endpoint.port(), input, material))).toList();
+        } else {
+            matching = current.stream().filter(ports -> {
+                var port = find(ports, endpoint.port());
+                return port != null && port.input() == input && materials.contains(port.material());
+            }).toList();
+        }
+        if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", endpoint.node());
+        if (current != null && matching.size() == current.size()) return false;
+        domains.put(endpoint.node(), matching);
+        return true;
+    }
+
+    private static Port find(List<Port> ports, String id) {
+        return ports.stream().filter(port -> id.equals(port.id())).findFirst().orElse(null);
+    }
+
+    private static String chooseFace(Node node, GraphMaterial material, List<Node> assigned) {
+        for (var side : RelativeSide.values()) {
+            String face = side.getSerializedName();
+            if (assigned.stream().filter(other -> face.equals(other.face()))
+                  .allMatch(other -> GraphDefinition.canShareFace(node.kind(), material, other))) return face;
+        }
+        throw new Problem("mcpl.graph.draft_no_face", node.id());
+    }
+}

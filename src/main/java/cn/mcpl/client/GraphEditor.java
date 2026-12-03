@@ -6,6 +6,7 @@ import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.GraphMaterial;
 import cn.mcpl.game.GraphRecipes;
 import cn.mcpl.game.GraphRecipes.Choice;
@@ -125,8 +126,7 @@ final class GraphEditor {
         var node = new Node(id, kind, List.of(), "", "", position[0], position[1], type);
         nodes.add(node);
         select(node, null);
-        status = Component.translatable(node.external() && net.neoforged.fml.ModList.get().isLoaded("jei")
-              ? "mcpl.graph.drag_material_hint" : "mcpl.graph.configure_hint");
+        message(node.external() ? "mcpl.graph.draft_external_hint" : "mcpl.graph.draft_machine_hint");
     }
 
     private int[] freePosition() {
@@ -241,7 +241,7 @@ final class GraphEditor {
     }
 
     private void connect(GraphPanel.PortPin target) {
-        if (source.node().id() == target.node().id() || !source.port().material().equals(target.port().material())) {
+        if (source.node().id() == target.node().id() || !source.port().canConnect(target.port())) {
             message("mcpl.graph.incompatible");
             return;
         }
@@ -339,9 +339,9 @@ final class GraphEditor {
         replace(node);
         int before = links.size();
         links.removeIf(link -> {
-            var a = find(link.from()).port(link.fromPort());
-            var b = find(link.to()).port(link.toPort());
-            return a == null || b == null || !a.material().equals(b.material());
+            var a = GraphPanel.pin(find(link.from()), link.fromPort());
+            var b = GraphPanel.pin(find(link.to()), link.toPort());
+            return a == null || b == null || !a.port().canConnect(b.port());
         });
         source = null;
         startingWire = false;
@@ -439,17 +439,19 @@ final class GraphEditor {
     }
 
     private GraphDefinition draft() {
-        if (nodes.stream().anyMatch(node -> node.ports().isEmpty())) throw new IllegalArgumentException("Unbound node");
-        var inlet = find(autoOreInput);
+        var resolved = GraphDraft.resolve(Minecraft.getInstance().level, nodes, links);
+        var inlet = resolved.stream().filter(node -> node.id() == autoOreInput).findFirst().orElse(null);
         int ore = inlet != null && inlet.kind() == Kind.INPUT && inlet.externalPort().material().medium() == GraphMaterial.Medium.ITEM
               ? autoOreInput : 0;
-        return new GraphDefinition(name.trim(), nodes, links, energyFaces, ore);
+        return new GraphDefinition(name.trim(), resolved, links, energyFaces, ore);
     }
 
     private void apply() {
         try {
             menu.requestGraph(draft(), revision);
             submit();
+        } catch (GraphDraft.Problem problem) {
+            showProblem(problem);
         } catch (IllegalArgumentException error) {
             status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
         }
@@ -459,9 +461,19 @@ final class GraphEditor {
         try {
             Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft()).encode());
             message("mcpl.blueprint.copied");
+        } catch (GraphDraft.Problem problem) {
+            showProblem(problem);
         } catch (IllegalArgumentException error) {
             message("mcpl.graph.invalid_draft");
         }
+    }
+
+    private void showProblem(GraphDraft.Problem problem) {
+        var failed = find(problem.node());
+        select(failed, null);
+        var title = failed == null ? Component.literal("#" + problem.node()) : failed.external()
+              ? Component.translatable("mcpl.graph.kind." + failed.kind().name()) : machineTitle(failed.machine());
+        status = Component.translatable(problem.key(), title);
     }
 
     private void openBlueprints() {
@@ -509,8 +521,7 @@ final class GraphEditor {
             }
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
-        GraphPanel.PortPin active = nodes.stream().filter(node -> node.id() == selected).findFirst()
-              .map(node -> GraphPanel.pin(node, node.port(portKey))).orElse(null);
+        GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active);
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
@@ -519,9 +530,9 @@ final class GraphEditor {
         if (note.getString().isEmpty() && selectedNode != null) {
             note = selectedNode.external() && !selectedNode.ports().isEmpty()
                   ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
-                  : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine()).copy()
-                        .append(selectedNode.ports().isEmpty() ? Component.empty() : Component.literal(" · ").append(Component.translatable(
-                              selectedNode.recipe().isEmpty() ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe")));
+                  : selectedNode.external() ? Component.translatable("mcpl.graph.auto_material") : machineTitle(selectedNode.machine()).copy()
+                        .append(" · ").append(Component.translatable(selectedNode.recipe().isEmpty()
+                              ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe"));
         }
         if (note.getString().isEmpty()) {
             note = Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length);
@@ -533,9 +544,23 @@ final class GraphEditor {
         var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
         if (pin == null) return;
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
-        var label = Component.translatable(key).append(" · ").append(pin.port().material().name())
-              .append(pin.port().discard() ? " ×" : pin.port().overflow() ? " ↘" : "");
-        if (isByproduct(pin.node(), pin.port().id())) {
+        var port = pin.node().port(pin.port().id());
+        String role = switch (pin.port().id()) {
+            case GraphRecipes.SECOND_IN -> "mcpl.graph.extra_input";
+            case GraphRecipes.SECONDARY -> "mcpl.graph.secondary_output";
+            default -> key;
+        };
+        var label = Component.translatable(role).append(" · ").append(port == null
+              ? Component.translatable("mcpl.graph.auto_material") : port.material().name());
+        if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");
+        if (port == null) {
+            var media = Component.literal("");
+            for (var medium : pin.port().media().stream().sorted().toList()) {
+                if (!media.getSiblings().isEmpty()) media.append(" / ");
+                media.append(medium.nameLabel());
+            }
+            graphics.renderComponentTooltip(screen.font(), List.of(label, media), x, y);
+        } else if (isByproduct(pin.node(), pin.port().id())) {
             graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.graph.byproduct_hint")), x, y);
         } else {
             graphics.renderTooltip(screen.font(), label, x, y);

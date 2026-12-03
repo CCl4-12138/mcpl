@@ -4,6 +4,7 @@ import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
@@ -70,7 +71,7 @@ final class GraphPanel {
         }
     }
 
-    record PortPin(Node node, Port port, int x, int y) {
+    record PortPin(Node node, GraphDraft.Pin port, int x, int y) {
         boolean same(PortPin other) {
             return other != null && node.id() == other.node.id() && port.id().equals(other.port.id());
         }
@@ -78,9 +79,19 @@ final class GraphPanel {
 
     static PortPin portAt(List<Node> nodes, double x, double y) {
         if (!inside(x, y)) return null;
-        for (Node node : nodes.reversed()) for (Port port : node.ports()) {
-            var pin = pin(node, port);
-            if (Math.abs(x - pin.x()) <= 4 && Math.abs(y - pin.y()) <= 4) return pin;
+        for (Node node : nodes.reversed()) {
+            var pins = GraphDraft.pins(node);
+            PortPin closest = null;
+            double distance = 5;
+            for (var port : pins) {
+                var pin = pin(node, port, pins);
+                double vertical = Math.abs(y - pin.y());
+                if (Math.abs(x - pin.x()) <= 4 && vertical <= 4 && vertical < distance) {
+                    closest = pin;
+                    distance = vertical;
+                }
+            }
+            if (closest != null) return closest;
         }
         return null;
     }
@@ -110,11 +121,14 @@ final class GraphPanel {
                       node.id() == selected ? FLOWING : IDLE);
             }
             PortPin under = portAt(nodes, mouseX, mouseY);
-            for (Node node : nodes) for (Port port : node.ports()) {
-                var pin = pin(node, port);
-                int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : port.input() ? 0xff3d6890 : 0xff3a826b;
-                graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
-                graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, pin.same(under) ? 0xfff7dfa1 : color);
+            for (Node node : nodes) {
+                var pins = GraphDraft.pins(node);
+                for (var port : pins) {
+                    var pin = pin(node, port, pins);
+                    int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : port.input() ? 0xff3d6890 : 0xff3a826b;
+                    graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
+                    graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, pin.same(under) ? 0xfff7dfa1 : color);
+                }
             }
             if (nodes.isEmpty()) graphics.drawString(font, Component.translatable("mcpl.graph.canvas_empty"), 17, 51, 0xff333333, false);
         } finally {
@@ -216,23 +230,29 @@ final class GraphPanel {
         if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
         var icon = port != null ? port.material().item() : ItemStack.EMPTY;
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
-        String detail = port == null ? Component.translatable("mcpl.graph.unbound").getString() : port.material().name().getString();
+        String detail = port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
+              : port.material().name().getString();
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
               x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
     }
 
-    static PortPin pin(Node node, Port port) {
-        if (port == null) return null;
-        var ports = node.ports().stream().filter(candidate -> candidate.input() == port.input()).toList();
-        int y = ports.size() <= 1 ? 13 : ports.size() == 2 ? 8 + ports.indexOf(port) * 9 : 6 + ports.indexOf(port) * 6;
+    static PortPin pin(Node node, String id) {
+        if (node == null || id == null) return null;
+        var pins = GraphDraft.pins(node);
+        return pins.stream().filter(port -> port.id().equals(id)).findFirst().map(port -> pin(node, port, pins)).orElse(null);
+    }
+
+    private static PortPin pin(Node node, GraphDraft.Pin port, List<GraphDraft.Pin> pins) {
+        var ports = pins.stream().filter(candidate -> candidate.input() == port.input()).toList();
+        int y = ports.size() <= 1 ? 13 : ports.size() == 2 ? 8 + ports.indexOf(port) * 9 : 5 + ports.indexOf(port) * 8;
         return new PortPin(node, port, node.x() + (port.input() ? 0 : CARD_WIDTH), node.y() + y);
     }
 
     private static List<Segment> segments(List<Node> nodes, Link link) {
         var from = nodes.stream().filter(node -> node.id() == link.from()).findFirst().orElseThrow();
         var to = nodes.stream().filter(node -> node.id() == link.to()).findFirst().orElseThrow();
-        var source = pin(from, from.port(link.fromPort()));
-        var target = pin(to, to.port(link.toPort()));
+        var source = pin(from, link.fromPort());
+        var target = pin(to, link.toPort());
         int x1 = source.x(), y1 = source.y(), x2 = target.x(), y2 = target.y();
         if (x2 >= x1 + 8) {
             int bend = (x1 + x2) / 2;

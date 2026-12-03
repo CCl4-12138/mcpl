@@ -832,6 +832,69 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "internal_test")
+    public static void draftWiresResolveAnUnlockedMachineChain(GameTestHelper helper) {
+        var rawIron = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:raw_iron"));
+        var nodes = List.of(external(1, true, rawIron, "left", 10, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ENRICHING),
+              draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.SMELTING),
+              draftNode(4, GraphDefinition.Kind.OUTPUT, GraphDefinition.Machine.ENRICHING));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 4));
+        var resolved = GraphDraft.resolve(helper.getLevel(), nodes, links);
+        var graph = new GraphDefinition("Automatic iron processing", resolved, links);
+        helper.assertTrue(resolved.get(1).recipe().isEmpty() && resolved.get(2).recipe().isEmpty()
+              && resolved.get(3).externalPort().material().item().is(Items.IRON_INGOT),
+              "The recipes and outlet should be inferred without recipe locks");
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.replaceGraph(graph);
+        helper.assertTrue(!line.graph.nodes.get(2).execution().recipe().isEmpty()
+              && !line.graph.nodes.get(3).execution().recipe().isEmpty(), "Inferred machines must resolve during server validation");
+        for (int id : new int[]{2, 3}) {
+            var state = line.graph.nodes.get(id);
+            var type = state.definition().machine().device();
+            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install " + type);
+        }
+        helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false).isEmpty(), "Could not insert raw iron");
+        var output = line.graph.nodes.get(4).input();
+        for (int tick = 0; tick < 2_000 && output.amount() < 4; tick++) biomassTick(line, helper.getLevel());
+        helper.assertTrue(output.amount() == 4, "The unlocked chain did not produce four iron ingots from three raw iron");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void draftWiresReportAmbiguousAndIncompatibleMaterials(GameTestHelper helper) {
+        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, GraphDefinition.Machine.ENRICHING);
+        var machine = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ENRICHING);
+        var links = List.of(new GraphDefinition.Link(1, 2));
+        expectDraftProblem(helper, List.of(inlet, machine), links, "mcpl.graph.draft_need_material");
+
+        var bedrock = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:bedrock"));
+        expectDraftProblem(helper, List.of(external(1, true, bedrock, "left", 10, 40), machine), links, "mcpl.graph.draft_conflict");
+
+        var rawIron = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:raw_iron"));
+        var outlet = external(3, false, rawIron, "right", 160, 40);
+        var result = GraphDraft.resolve(helper.getLevel(), List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)));
+        helper.assertTrue(result.getFirst().externalPort().material().equals(rawIron)
+              && !result.getFirst().face().equals(outlet.face()), "An inlet can infer material from its outlet and must pick a compatible face");
+        helper.succeed();
+    }
+
+    private static void expectDraftProblem(GameTestHelper helper, List<GraphDefinition.Node> nodes, List<GraphDefinition.Link> links, String key) {
+        try {
+            GraphDraft.resolve(helper.getLevel(), nodes, links);
+            helper.fail("Expected draft resolution to report " + key);
+        } catch (GraphDraft.Problem problem) {
+            helper.assertTrue(problem.key().equals(key), "Unexpected draft resolution error: " + problem.key());
+        }
+    }
+
+    private static GraphDefinition.Node draftNode(int id, GraphDefinition.Kind kind, GraphDefinition.Machine machine) {
+        return new GraphDefinition.Node(id, kind, List.of(), "", "", id * 70, 40, machine);
+    }
+
     @GameTest(template = "internal_test", timeoutTicks = 220)
     public static void oreTriplingSelectsOreAndHonorsRecipeLocks(GameTestHelper helper) {
         var line = oreLine(helper, "ore_3x");

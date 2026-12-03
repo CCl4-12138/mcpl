@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import mekanism.api.Upgrade;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.client.gui.element.GuiElement;
@@ -34,15 +35,18 @@ import net.neoforged.neoforge.network.PacketDistributor;
 final class LineMachinePanel {
     static final int WIDTH = 240;
     static final int HEIGHT = 238;
-    private static final int MACHINE_Y = 39;
-    private static final int UPGRADE_Y = 103;
+    private static final int TIERS_PER_PAGE = 5;
+    private static final int UPGRADES_PER_PAGE = 4;
+    private enum Tab { MATERIALS, EQUIPMENT, UPGRADES }
+
     private final LineMenu menu;
     private final List<Consumer<CompoundTag>> tankUpdates = new ArrayList<>();
-    private List<GraphDefinition.Port> tankPorts = List.of();
     private CompoundTag displayedTanks;
-    private int tankInputs;
     private Node node;
     private cn.mcpl.game.GraphDefinition.Node graphNode;
+    private Tab tab = Tab.MATERIALS;
+    private int tierPage;
+    private int upgradePage;
     private int tier;
     private Upgrade selectedUpgrade;
     private int requestedCount = -1;
@@ -53,16 +57,22 @@ final class LineMachinePanel {
     void select(Node node) {
         this.node = node;
         graphNode = null;
-        tier = 0;
-        chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
+        resetPanel();
     }
 
     void select(cn.mcpl.game.GraphDefinition.Node node) {
         this.node = null;
         graphNode = node;
-        tier = 0;
+        resetPanel();
+    }
+
+    private void resetPanel() {
+        tab = Tab.MATERIALS;
+        tier = tierPage = upgradePage = 0;
         chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
     }
+
+    boolean showingMaterials() { return tab == Tab.MATERIALS; }
 
     int targetNode() { return graphNode == null ? node.ordinal() : LineMenu.GRAPH_TARGET + graphNode.id(); }
 
@@ -75,13 +85,35 @@ final class LineMachinePanel {
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget) {
         tankUpdates.clear();
         displayedTanks = null;
-        tankPorts = graphNode == null ? List.of() : graphNode.ports().stream().filter(port -> port.material().medium() != Medium.ITEM)
-              .sorted(Comparator.comparing(GraphDefinition.Port::input).reversed()).toList();
-        tankInputs = (int) tankPorts.stream().filter(GraphDefinition.Port::input).count();
-        for (int rank = 0; rank < tierCount(); rank++) {
+        for (var page : Tab.values()) {
+            var button = addButton(screen, addWidget, tabX(page), 24, tabWidth(page), Component.translatable("mcpl.machine.tab." + page.name()), () -> {
+                tab = page;
+                if (tab == Tab.EQUIPMENT) tierPage = tier / TIERS_PER_PAGE;
+                screen.refreshMachinePanel();
+            });
+            button.active = tab != page;
+            if (page == Tab.UPGRADES && supportedUpgrades().isEmpty()) button.visible = false;
+        }
+        switch (tab) {
+            case MATERIALS -> {
+                if (graphNode != null) {
+                    addMaterialPorts(screen, addWidget, true);
+                    addMaterialPorts(screen, addWidget, false);
+                    syncTanks();
+                }
+            }
+            case EQUIPMENT -> addEquipment(screen, addWidget);
+            case UPGRADES -> addUpgrades(screen, addWidget);
+        }
+    }
+
+    private void addEquipment(LineScreen screen, Consumer<GuiElement> addWidget) {
+        addPageControls(screen, addWidget, tierPage, tierCount(), TIERS_PER_PAGE, page -> tierPage = page);
+        int first = tierPage * TIERS_PER_PAGE;
+        for (int rank = first; rank < Math.min(first + TIERS_PER_PAGE, tierCount()); rank++) {
             int selected = rank;
-            int x = machineX(rank);
-            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 11, MACHINE_Y) {
+            int x = machineX(rank - first);
+            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 11, 61) {
                 @Override protected void drawContents(GuiGraphics graphics) {
                     int count = stackInfo(selected).count();
                     if (count > 0) gui().renderItemWithOverlay(graphics, new ItemStack(type().item(selected)),
@@ -90,35 +122,55 @@ final class LineMachinePanel {
             }
                   .hover(slot -> machineTooltip(selected)).setRenderHover(true)
                   .click((element, mx, my) -> useMachineSlot(selected)));
-            addButton(screen, addWidget, x, 59, 41, tierLabel(rank), () -> chooseTier(selected));
+            addButton(screen, addWidget, x, 82, 40, tierLabel(rank), () -> chooseTier(selected));
         }
         if (type().supportsFactories()) addInstaller(screen, addWidget);
-        if (graphNode != null) {
-            screen.addGraphSlot(addWidget, graphNode, true, 198, 19);
-            screen.addGraphSlot(addWidget, graphNode, false, 220, 19);
-            addTankGauges(screen, addWidget);
-        }
+    }
 
+    private void addUpgrades(LineScreen screen, Consumer<GuiElement> addWidget) {
         var upgrades = supportedUpgrades();
-        for (int i = 0; i < upgrades.size(); i++) {
+        if (tierCount() > 1) {
+            addButton(screen, addWidget, 12, 44, 13, Component.literal("‹"), () -> chooseTier(Math.floorMod(tier - 1, tierCount())));
+            addButton(screen, addWidget, 99, 44, 13, Component.literal("›"), () -> chooseTier((tier + 1) % tierCount()));
+        }
+        addPageControls(screen, addWidget, upgradePage, upgrades.size(), UPGRADES_PER_PAGE, page -> {
+            upgradePage = page;
+            chooseUpgrade(upgrades.get(page * UPGRADES_PER_PAGE));
+        });
+        int first = upgradePage * UPGRADES_PER_PAGE;
+        for (int i = first; i < Math.min(first + UPGRADES_PER_PAGE, upgrades.size()); i++) {
             Upgrade upgrade = upgrades.get(i);
-            int x = upgradeX(i, upgrades.size());
-            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x, UPGRADE_Y)
+            int x = upgradeX(i - first);
+            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 16, 62)
                   .stored(() -> new ItemStack(MekDevices.upgradeItems().get(upgrade)))
                   .hover(slot -> poolTooltip(upgrade)).setRenderHover(true)
                   .click((element, mx, my) -> movePoolItem(upgrade)));
-            addButton(screen, addWidget, x + 20, UPGRADE_Y, upgradeWidth(upgrades.size()),
-                  Component.translatable("mcpl.pool.kind." + upgrade.getSerializedName()), () -> chooseUpgrade(upgrade));
+            addButton(screen, addWidget, x, 82, 50,
+                  Component.translatableWithFallback("mcpl.pool.kind." + upgrade.getSerializedName(),
+                        Component.translatable(upgrade.getTranslationKey()).getString()), () -> chooseUpgrade(upgrade));
         }
         if (!upgrades.isEmpty()) {
-            addButton(screen, addWidget, 8, 123, 13, Component.literal("−"), () -> changeCount(-1)).setTooltip(LineScreen.adjustmentTooltip());
-            addButton(screen, addWidget, 69, 123, 13, Component.literal("+"), () -> changeCount(1)).setTooltip(LineScreen.adjustmentTooltip());
-            addButton(screen, addWidget, 88, 123, 13, Component.literal("−"), () -> changeLevel(-1)).setTooltip(LineScreen.adjustmentTooltip());
-            addButton(screen, addWidget, 150, 123, 13, Component.literal("+"), () -> changeLevel(1)).setTooltip(LineScreen.adjustmentTooltip());
-            addButton(screen, addWidget, 169, 123, 27, Component.translatable("mcpl.pool.apply"), this::apply);
-            addButton(screen, addWidget, 199, 123, 33, Component.translatable("mcpl.pool.cancel_short"),
+            addButton(screen, addWidget, 12, 116, 13, Component.literal("−"), () -> changeCount(-1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 67, 116, 13, Component.literal("+"), () -> changeCount(1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 86, 116, 13, Component.literal("−"), () -> changeLevel(-1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 148, 116, 13, Component.literal("+"), () -> changeLevel(1)).setTooltip(LineScreen.adjustmentTooltip());
+            addButton(screen, addWidget, 168, 116, 27, Component.translatable("mcpl.pool.apply"), this::apply);
+            addButton(screen, addWidget, 198, 116, 30, Component.translatable("mcpl.pool.cancel_short"),
               () -> send(LineMenu.POOL_CANCEL, targetNode(), 0, 0));
         }
+    }
+
+    private static void addPageControls(LineScreen screen, Consumer<GuiElement> addWidget, int page, int count, int pageSize,
+          IntConsumer selectPage) {
+        if (count <= pageSize) return;
+        addButton(screen, addWidget, 174, 44, 13, Component.literal("‹"), () -> {
+            selectPage.accept(page - 1);
+            screen.refreshMachinePanel();
+        }).active = page > 0;
+        addButton(screen, addWidget, 215, 44, 13, Component.literal("›"), () -> {
+            selectPage.accept(page + 1);
+            screen.refreshMachinePanel();
+        }).active = (page + 1) * pageSize < count;
     }
 
     void syncTanks() {
@@ -129,42 +181,54 @@ final class LineMachinePanel {
         tankUpdates.forEach(update -> update.accept(state));
     }
 
-    private int tankX(int index) { return 71 + 48 * index + (index >= tankInputs ? 18 : 0); }
+    private List<GraphDefinition.Port> materialPorts(boolean input) {
+        return graphNode.ports().stream().filter(port -> port.input() == input)
+              .sorted(Comparator.comparing(port -> port.material().medium())).toList();
+    }
 
-    private void addTankGauges(LineScreen screen, Consumer<GuiElement> addWidget) {
-        var target = graphNode;
-        for (int i = 0; i < tankPorts.size(); i++) {
-            var port = tankPorts.get(i);
-            int x = tankX(i);
-            boolean small = target.machine() == GraphDefinition.Machine.SEPARATING && !port.input();
-            int y = small ? 47 : 41;
-            int height = small ? 31 : 37;
-            var type = port.input() ? (i == 0 ? DataType.INPUT : DataType.INPUT_2)
-                  : i == tankInputs ? DataType.OUTPUT_1 : DataType.OUTPUT_2;
-            var style = (small ? GaugeType.SMALL : GaugeType.STANDARD).with(type);
-            String key = port.id();
-            String capacity = key + "_capacity";
-            if (port.material().medium() == Medium.FLUID) {
-                var tank = VariableCapacityFluidTank.input(() -> (int) state().getLong(capacity), stack -> true, null);
-                tankUpdates.add(current -> tank.setStack(new FluidStack(port.material().fluid(),
-                      (int) Math.min(current.getLong(key), current.getLong(capacity)))));
-                var gauge = new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
-                    @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
-                    @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
-                };
-                addWidget.accept(gauge.setLabel(port.material().name()));
+    private static int materialX(boolean input, int index, int count) {
+        return (input ? 8 : 125) + 107 * (2 * index + 1) / (2 * count);
+    }
+
+    private void addMaterialPorts(LineScreen screen, Consumer<GuiElement> addWidget, boolean input) {
+        var ports = materialPorts(input);
+        for (int i = 0; i < ports.size(); i++) {
+            var port = ports.get(i);
+            int x = materialX(input, i, ports.size()) - 9;
+            if (port.material().medium() == Medium.ITEM) {
+                screen.addGraphSlot(addWidget, graphNode, input, x, 74);
             } else {
-                var tank = VariableCapacityChemicalTank.createAllValid(() -> state().getLong(capacity), null);
-                tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(),
-                      Math.min(current.getLong(key), current.getLong(capacity)))));
-                var gauge = new GuiChemicalGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
-                    @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
-                    @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
-                };
-                addWidget.accept(gauge.setLabel(port.material().name()));
+                var type = input ? (i == 0 ? DataType.INPUT : DataType.INPUT_2) : i == 0 ? DataType.OUTPUT_1 : DataType.OUTPUT_2;
+                addTankGauge(screen, addWidget, port, x, GaugeType.STANDARD.with(type));
             }
         }
-        syncTanks();
+    }
+
+    private void addTankGauge(LineScreen screen, Consumer<GuiElement> addWidget, GraphDefinition.Port port, int x, GaugeType style) {
+        var target = graphNode;
+        int y = 63;
+        int height = 38;
+        String key = port.id();
+        String capacity = key + "_capacity";
+        if (port.material().medium() == Medium.FLUID) {
+            var tank = VariableCapacityFluidTank.input(() -> (int) state().getLong(capacity), stack -> true, null);
+            tankUpdates.add(current -> tank.setStack(new FluidStack(port.material().fluid(),
+                  (int) Math.min(current.getLong(key), current.getLong(capacity)))));
+            var gauge = new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
+                @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
+                @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
+            };
+            addWidget.accept(gauge.setLabel(port.material().name()));
+        } else {
+            var tank = VariableCapacityChemicalTank.createAllValid(() -> state().getLong(capacity), null);
+            tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(),
+                  Math.min(current.getLong(key), current.getLong(capacity)))));
+            var gauge = new GuiChemicalGauge(() -> tank, () -> List.of(tank), style, screen, x, y, 18, height) {
+                @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
+                @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
+            };
+            addWidget.accept(gauge.setLabel(port.material().name()));
+        }
     }
 
     private List<Component> tankTooltip(GraphDefinition.Node target, GraphDefinition.Port port) {
@@ -174,7 +238,7 @@ final class LineMachinePanel {
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 8, 84) {
+        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 12, 111) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 CompoundTag preview = installer();
                 int stock = preview.getInt("stock");
@@ -190,7 +254,7 @@ final class LineMachinePanel {
                   send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
                   return true;
               }));
-        addButton(screen, addWidget, 161, 87, 71, Component.translatable("mcpl.pilot.confirm_button"), () -> {
+        addButton(screen, addWidget, 152, 114, 76, Component.translatable("mcpl.pilot.confirm_button"), () -> {
             if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), type(), this::state));
         });
     }
@@ -252,15 +316,18 @@ final class LineMachinePanel {
     }
 
     private List<Upgrade> supportedUpgrades() {
-        return List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.CHEMICAL, Upgrade.FILTER, Upgrade.MUFFLING).stream().filter(type()::supports).toList();
+        return MekDevices.upgradeItems().keySet().stream().filter(type()::supports).sorted().toList();
     }
 
-    private int tierCount() { return type().supportsFactories() ? 5 : 1; }
-    private static int machineX(int rank) { return 8 + 46 * rank; }
-    private static int upgradeX(int index, int count) { return 8 + (count == 4 ? 56 : 75) * index; }
-    private static int upgradeWidth(int count) { return count == 4 ? 34 : 46; }
+    private int tierCount() { return type().tierCount(); }
+    private static int tabX(Tab page) { return 104 + 42 * page.ordinal(); }
+    private static int tabWidth(Tab page) { return page == Tab.UPGRADES ? 44 : 40; }
+    private static int machineX(int rank) { return 12 + 44 * rank; }
+    private static int upgradeX(int index) { return 12 + 55 * index; }
 
-    static Component tierLabel(int tier) { return Component.translatable("mcpl.pilot.tier." + tier); }
+    static Component tierLabel(int tier) {
+        return tier < 5 ? Component.translatable("mcpl.pilot.tier." + tier) : Component.translatable("mcpl.machine.extra_tier", tier);
+    }
 
     private record StackInfo(int count, int idle, int upgraded, int minLevel, int maxLevel) {}
 
@@ -276,14 +343,7 @@ final class LineMachinePanel {
             int devices = group.getInt("count");
             count += devices;
             idle += group.getInt("idle");
-            int level = switch (selectedUpgrade) {
-                case SPEED -> group.getInt("speed");
-                case ENERGY -> group.getInt("energy");
-                case CHEMICAL -> group.getInt("chemical");
-                case FILTER -> group.getBoolean("filter") ? 1 : 0;
-                case MUFFLING -> group.getBoolean("quiet") ? 1 : 0;
-                case null, default -> 0;
-            };
+            int level = selectedUpgrade == null ? 0 : group.getCompound("effective_upgrades").getInt(selectedUpgrade.getSerializedName());
             if (level > 0) {
                 upgraded += devices;
                 minLevel = Math.min(minLevel, level);
@@ -366,52 +426,81 @@ final class LineMachinePanel {
     void draw(GuiGraphics graphics, Font font) {
         centered(graphics, font, menu.enrichment() ? menu.definition().title()
               : Component.translatable("block.mekanism." + type().key()), WIDTH / 2, 8, WIDTH - 12);
-        for (int rank = 0; rank < tierCount(); rank++) {
-            int x = machineX(rank);
-            if (rank == tier) graphics.fill(x + 1, 70, x + 40, 72, 0xff478271);
+        int tabLeft = tabX(tab);
+        graphics.fill(tabLeft, 36, tabLeft + tabWidth(tab), 38, 0xff478271);
+        switch (tab) {
+            case MATERIALS -> drawMaterials(graphics, font);
+            case EQUIPMENT -> drawEquipment(graphics, font);
+            case UPGRADES -> drawUpgrades(graphics, font);
         }
+        Component status = status();
+        if (status != null) centered(graphics, font, status, WIDTH / 2, 225, WIDTH - 16);
+    }
+
+    private void drawMaterials(GuiGraphics graphics, Font font) {
+        if (graphNode == null && !menu.enrichment()) return;
+        graphics.fill(119, 43, 120, 109, 0xff9d9d9d);
+        for (boolean input : new boolean[]{true, false}) {
+            centered(graphics, font, Component.translatable(input ? "mcpl.machine.material_input" : "mcpl.machine.material_output"),
+                  input ? 61 : 178, 46, 106);
+            if (graphNode == null) continue;
+            var ports = materialPorts(input);
+            for (int i = 0; i < ports.size(); i++) {
+                centered(graphics, font, ports.get(i).material().name(), materialX(input, i, ports.size()), 105, 107 / ports.size() - 4);
+            }
+        }
+        if (graphNode != null) {
+            String reason = state().getString("reason");
+            if (!reason.isEmpty()) centered(graphics, font, Component.translatable("mcpl.reason." + reason), WIDTH / 2, 122, WIDTH - 16);
+        }
+    }
+
+    private void drawEquipment(GuiGraphics graphics, Font font) {
+        int local = tier - tierPage * TIERS_PER_PAGE;
+        if (local >= 0 && local < TIERS_PER_PAGE) {
+            int x = machineX(local);
+            graphics.fill(x + 1, 94, x + 39, 96, 0xff478271);
+        }
+        drawPage(graphics, font, tierPage, tierCount(), TIERS_PER_PAGE);
         var stack = stackInfo(tier);
         var summary = Component.translatable("mcpl.machine.stack_summary", tierLabel(tier), stack.count(), stack.idle(), stack.count() * type().channels(tier));
-        if (tankPorts.isEmpty()) {
-            centered(graphics, font, summary, WIDTH / 2, 74, WIDTH - 16);
-        } else {
-            centered(graphics, font, summary, 167, 26, 128);
-            for (int i = 0; i < tankPorts.size(); i++) {
-                centered(graphics, font, tankPorts.get(i).material().name(), tankX(i) + 9, 80, 45);
-            }
-            if (tankInputs > 0 && tankInputs < tankPorts.size()) {
-                centered(graphics, font, Component.literal("→"), (tankX(tankInputs - 1) + 18 + tankX(tankInputs)) / 2, 55, 18);
-            }
-        }
+        centered(graphics, font, summary, WIDTH / 2, 99, WIDTH - 16);
         if (type().supportsFactories()) {
             var preview = installer();
             int from = preview.getInt("from");
             Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.pilot.insert_installer")
                   : Component.translatable("mcpl.pilot.installer").append(" · ")
                         .append(Component.translatable("mcpl.pilot.from_to", tierLabel(from), tierLabel(from + 1)));
-            centered(graphics, font, label, 92, 89, 128);
-        } else {
-            String reason = graphNode != null ? state().getString("reason")
-                  : menu.view().getCompound("stages").getCompound(node.key()).getString("reason");
-            if (tankPorts.isEmpty() && !reason.isEmpty()) centered(graphics, font, Component.translatable("mcpl.reason." + reason), 146, 50, 161);
-            Component hint = selectedUpgrade == null || stack.upgraded() == 0 ? Component.translatable("mcpl.machine.upgrades")
-                  : Component.translatable("mcpl.pool.stack_levels", stack.upgraded(), stack.minLevel(), stack.maxLevel());
-            centered(graphics, font, hint, WIDTH / 2, 89, WIDTH - 16);
+            centered(graphics, font, label, 90, 116, 114);
         }
+    }
+
+    private void drawUpgrades(GuiGraphics graphics, Font font) {
+        var stack = stackInfo(tier);
         var upgrades = supportedUpgrades();
-        for (int i = 0; i < upgrades.size(); i++) {
+        drawPage(graphics, font, upgradePage, upgrades.size(), UPGRADES_PER_PAGE);
+        centered(graphics, font, tierLabel(tier), 62, 46, 69);
+        if (stack.upgraded() > 0) {
+            centered(graphics, font, Component.translatable("mcpl.pool.stack_levels", stack.upgraded(), stack.minLevel(), stack.maxLevel()), 120, 106, 202);
+        }
+        int first = upgradePage * UPGRADES_PER_PAGE;
+        for (int i = first; i < Math.min(first + UPGRADES_PER_PAGE, upgrades.size()); i++) {
             Upgrade upgrade = upgrades.get(i);
-            int x = upgradeX(i, upgrades.size()), width = upgradeWidth(upgrades.size());
-            if (upgrade == selectedUpgrade) graphics.fill(x + 20, 113, x + 20 + width, 115, 0xff478271);
+            int x = upgradeX(i - first);
+            if (upgrade == selectedUpgrade) graphics.fill(x + 1, 94, x + 49, 96, 0xff478271);
             var counts = balance(upgrade);
-            centered(graphics, font, Component.literal(counts.getInt("free") + "/" + counts.getInt("held")), x + 20 + width / 2, 115, width);
+            centered(graphics, font, Component.literal(counts.getInt("free") + "/" + counts.getInt("held")), x + 25, 97, 50);
         }
         if (selectedUpgrade != null) {
-            centered(graphics, font, Component.translatable("mcpl.pool.count_short", count(stack)), 45, 125, 46);
-            centered(graphics, font, Component.translatable("mcpl.pool.level", level(stack)), 125, 125, 47);
+            centered(graphics, font, Component.translatable("mcpl.pool.count_short", count(stack)), 46, 118, 40);
+            centered(graphics, font, Component.translatable("mcpl.pool.level", level(stack)), 123, 118, 47);
         }
-        Component status = status();
-        if (status != null) centered(graphics, font, status, WIDTH / 2, 224, WIDTH - 16);
+    }
+
+    private static void drawPage(GuiGraphics graphics, Font font, int page, int count, int pageSize) {
+        if (count > pageSize) {
+            centered(graphics, font, Component.literal((page + 1) + "/" + Math.ceilDiv(count, pageSize)), 201, 46, 26);
+        }
     }
 
     private Component status() {

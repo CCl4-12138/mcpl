@@ -23,6 +23,8 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
 
         final TransmissionType transmission;
         Medium(TransmissionType transmission) { this.transmission = transmission; }
+
+        public Component nameLabel() { return Component.translatable(transmission.getTranslationKey()); }
     }
 
     static final Codec<GraphMaterial> CODEC = RecordCodecBuilder.create(builder -> builder.group(
