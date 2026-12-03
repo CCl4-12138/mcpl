@@ -1288,6 +1288,11 @@ public final class FusionGameTests {
         var graph = line.graph;
         helper.assertTrue(graph.definition.equals(original.graph()) && line.deviceCount() == 0,
               "Import must create an editable blueprint without free devices");
+        helper.assertTrue(graph.nodes.get(4).definition().externalPort().material().item().is(Items.COAL),
+              "Coal must replace the external sulfur dust inlet");
+        int electrolysisHydrogen = graph.definition.links().indexOf(new GraphDefinition.Link(2, 17));
+        int coalHydrogen = graph.definition.links().indexOf(new GraphDefinition.Link(16, GraphRecipes.SECONDARY, 17, GraphDefinition.IN));
+        helper.assertTrue(electrolysisHydrogen >= 0 && coalHydrogen >= 0, "Both hydrogen sources must feed the same outlet");
         for (var state : graph.nodes.values()) {
             if (state.devices() == null) continue;
             var node = state.definition();
@@ -1313,14 +1318,20 @@ public final class FusionGameTests {
               "Water inlet rejected ordinary water");
         var dissolution = graph.nodes.get(9);
         var group = dissolution.devices().groups().iterator().next();
-        for (int tick = 0; tick < 400 && group.batch == null; tick++) {
+        boolean sawElectrolysisHydrogen = false;
+        boolean sawCoalHydrogen = false;
+        for (int tick = 0; tick < 1_000 && group.batch == null; tick++) {
             line.battery.add(line.battery.capacity(), false);
             graph.tick(line, level);
+            sawElectrolysisHydrogen |= graph.average(electrolysisHydrogen) > 0;
+            sawCoalHydrogen |= graph.average(coalHydrogen) > 0;
         }
         var reagent = dissolution.tanks().get(GraphRecipes.SECOND_IN);
         helper.assertTrue(group.batch != null && group.batch.process().inputs().get(reagent) == 100
-              && dissolution.output().reserved() == 1_000 && graph.nodes.get(2).output().amount() == 0,
-              "Fluorite dissolution must reserve its product, charge a full batch of sulfuric acid and leave no hydrogen inventory");
+              && dissolution.output().reserved() == 1_000,
+              "Fluorite dissolution must reserve its product and charge a full batch of sulfuric acid");
+        helper.assertTrue(sawElectrolysisHydrogen && sawCoalHydrogen && graph.nodes.get(17).input().amount() > 100,
+              "The hydrogen outlet must retain gas from electrolysis and coal gasification");
         var savedBatch = group.batch.state();
         var registries = level.registryAccess();
         restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
@@ -1340,6 +1351,9 @@ public final class FusionGameTests {
               "Expected 1,000 mB of fissile fuel from one uranium ingot, got " + delivered.getAmount());
         helper.assertTrue(restored.graph.nodes.get(13).input().amount() == 500 && reloaded.output().amount() == 0,
               "The leftover hydrofluoric acid must remain in the infuser inlet");
+        var hydrogen = restored.chemicalPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractChemical(0, 10_000, Action.EXECUTE);
+        helper.assertTrue(hydrogen.is(MekanismChemicals.HYDROGEN) && hydrogen.getAmount() > 100,
+              "The right-side outlet must allow extraction of retained hydrogen after reload");
         helper.succeed();
     }
 
