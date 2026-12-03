@@ -1,5 +1,8 @@
 {
   "mcpl.control.adjustment_step": "单击 1 · Shift 8 · Ctrl 5 · Shift + Ctrl 40",
+  "mcpl.blueprint.fissile": "裂变燃料",
+  "mcpl.graph.keep_one_output": "电解分离器至少需要保留一种产物。",
+  "mcpl.pool.kind.chemical": "化学",
   "block.mcpl.fusion_line": "聚变燃料产线",
   "block.mcpl.production_line": "通用产线控制器",
   "mcpl.line.fusion_fuel": "聚变燃料产线",

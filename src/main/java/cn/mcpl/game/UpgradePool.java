@@ -36,6 +36,7 @@ final class UpgradePool {
         return switch (upgrade) {
             case SPEED -> spec.speed();
             case ENERGY -> spec.energy();
+            case CHEMICAL -> spec.chemical();
             case FILTER -> spec.filter() ? 1 : 0;
             case MUFFLING -> spec.muffling() ? 1 : 0;
             default -> 0;

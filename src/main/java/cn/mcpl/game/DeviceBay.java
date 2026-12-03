@@ -27,7 +27,7 @@ final class DeviceBay {
     static final int SLOTS = 27;
     static final int MAX_GROUPS = 32;
     static final int MAX_DEVICES = 256;
-    static final List<Type> NODE_TYPES = java.util.Arrays.stream(LineFlow.Node.values()).map(LineFlow.Node::device)
+    static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
           .filter(java.util.Objects::nonNull).toList();
     private static final int MAX_STACK_BYTES = 4_096;
     final ItemStackHandler items;
@@ -768,6 +768,7 @@ final class DeviceBay {
         tag.putString("type", spec.type());
         tag.putInt("speed", spec.speed());
         tag.putInt("energy", spec.energy());
+        if (spec.chemical() != 0) tag.putInt("chemical", spec.chemical());
         tag.putBoolean("filter", spec.filter());
         tag.putBoolean("quiet", spec.muffling());
         if (spec.tier() != 0) tag.putInt("tier", spec.tier());
@@ -776,6 +777,6 @@ final class DeviceBay {
 
     static Spec readSpec(CompoundTag tag) {
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"));
+              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"));
     }
 }

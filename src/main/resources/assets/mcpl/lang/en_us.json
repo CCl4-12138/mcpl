@@ -1,5 +1,8 @@
 {
   "mcpl.control.adjustment_step": "Click: 1 · Shift: 8 · Ctrl: 5 · Shift + Ctrl: 40",
+  "mcpl.blueprint.fissile": "Fissile Fuel",
+  "mcpl.graph.keep_one_output": "Keep at least one separator output.",
+  "mcpl.pool.kind.chemical": "Chem.",
   "block.mcpl.fusion_line": "Fusion Fuel Production Line",
   "block.mcpl.production_line": "Production Line Controller",
   "mcpl.line.fusion_fuel": "Fusion Fuel Production Line",

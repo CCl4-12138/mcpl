@@ -58,7 +58,7 @@ final class LineMachinePanel {
     }
 
     void select(cn.mcpl.game.GraphDefinition.Node node) {
-        this.node = java.util.Arrays.stream(Node.values()).filter(candidate -> candidate.device() == node.machine().device()).findFirst().orElseThrow();
+        this.node = null;
         graphNode = node;
         tier = 0;
         chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
@@ -70,7 +70,7 @@ final class LineMachinePanel {
         return graphNode == null ? menu.view() : menu.view().getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
     }
 
-    MekDevices.Type type() { return node.device(); }
+    MekDevices.Type type() { return graphNode == null ? node.device() : graphNode.machine().device(); }
 
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget) {
         tankUpdates.clear();
@@ -102,12 +102,12 @@ final class LineMachinePanel {
         var upgrades = supportedUpgrades();
         for (int i = 0; i < upgrades.size(); i++) {
             Upgrade upgrade = upgrades.get(i);
-            int x = upgradeX(i);
+            int x = upgradeX(i, upgrades.size());
             addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x, UPGRADE_Y)
                   .stored(() -> new ItemStack(MekDevices.upgradeItems().get(upgrade)))
                   .hover(slot -> poolTooltip(upgrade)).setRenderHover(true)
                   .click((element, mx, my) -> movePoolItem(upgrade)));
-            addButton(screen, addWidget, x + 20, UPGRADE_Y, 46,
+            addButton(screen, addWidget, x + 20, UPGRADE_Y, upgradeWidth(upgrades.size()),
                   Component.translatable("mcpl.pool.kind." + upgrade.getSerializedName()), () -> chooseUpgrade(upgrade));
         }
         if (!upgrades.isEmpty()) {
@@ -252,12 +252,13 @@ final class LineMachinePanel {
     }
 
     private List<Upgrade> supportedUpgrades() {
-        return List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.FILTER, Upgrade.MUFFLING).stream().filter(type()::supports).toList();
+        return List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.CHEMICAL, Upgrade.FILTER, Upgrade.MUFFLING).stream().filter(type()::supports).toList();
     }
 
     private int tierCount() { return type() == MekDevices.Type.ENRICHER ? 5 : 1; }
     private static int machineX(int rank) { return 8 + 46 * rank; }
-    private static int upgradeX(int index) { return 8 + 75 * index; }
+    private static int upgradeX(int index, int count) { return 8 + (count == 4 ? 56 : 75) * index; }
+    private static int upgradeWidth(int count) { return count == 4 ? 34 : 46; }
 
     static Component tierLabel(int tier) { return Component.translatable("mcpl.pilot.tier." + tier); }
 
@@ -278,6 +279,7 @@ final class LineMachinePanel {
             int level = switch (selectedUpgrade) {
                 case SPEED -> group.getInt("speed");
                 case ENERGY -> group.getInt("energy");
+                case CHEMICAL -> group.getInt("chemical");
                 case FILTER -> group.getBoolean("filter") ? 1 : 0;
                 case MUFFLING -> group.getBoolean("quiet") ? 1 : 0;
                 case null, default -> 0;
@@ -389,7 +391,8 @@ final class LineMachinePanel {
                         .append(Component.translatable("mcpl.pilot.from_to", tierLabel(from), tierLabel(from + 1)));
             centered(graphics, font, label, 92, 89, 128);
         } else {
-            String reason = menu.view().getCompound("stages").getCompound(node.key()).getString("reason");
+            String reason = graphNode != null ? state().getString("reason")
+                  : menu.view().getCompound("stages").getCompound(node.key()).getString("reason");
             if (tankPorts.isEmpty() && !reason.isEmpty()) centered(graphics, font, Component.translatable("mcpl.reason." + reason), 146, 50, 161);
             Component hint = selectedUpgrade == null || stack.upgraded() == 0 ? Component.translatable("mcpl.machine.upgrades")
                   : Component.translatable("mcpl.pool.stack_levels", stack.upgraded(), stack.minLevel(), stack.maxLevel());
@@ -398,10 +401,10 @@ final class LineMachinePanel {
         var upgrades = supportedUpgrades();
         for (int i = 0; i < upgrades.size(); i++) {
             Upgrade upgrade = upgrades.get(i);
-            int x = upgradeX(i);
-            if (upgrade == selectedUpgrade) graphics.fill(x + 20, 113, x + 66, 115, 0xff478271);
+            int x = upgradeX(i, upgrades.size()), width = upgradeWidth(upgrades.size());
+            if (upgrade == selectedUpgrade) graphics.fill(x + 20, 113, x + 20 + width, 115, 0xff478271);
             var counts = balance(upgrade);
-            centered(graphics, font, Component.literal(counts.getInt("free") + "/" + counts.getInt("held")), x + 43, 115, 46);
+            centered(graphics, font, Component.literal(counts.getInt("free") + "/" + counts.getInt("held")), x + 20 + width / 2, 115, width);
         }
         if (selectedUpgrade != null) {
             centered(graphics, font, Component.translatable("mcpl.pool.count_short", count(stack)), 45, 125, 46);

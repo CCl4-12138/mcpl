@@ -832,6 +832,75 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 220)
+    public static void editableBuiltInFissileFuelSurvivesReloadAndReachesOutlet(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var level = helper.getLevel();
+        var original = LineBlueprint.builtin("fissile_fuel");
+        line.importBlueprint(LineBlueprint.decode(original.encode()));
+        var graph = line.graph;
+        helper.assertTrue(graph.definition.equals(original.graph()) && line.deviceCount() == 0,
+              "Import must create an editable blueprint without free devices");
+        for (var state : graph.nodes.values()) {
+            if (state.devices() == null) continue;
+            var node = state.definition();
+            var type = node.machine().device();
+            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install " + type + " at node " + node.id());
+            var holder = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).orElseThrow();
+            helper.assertTrue(GraphRecipes.choices(node.machine(), holder).stream().anyMatch(choice -> choice.ports().size() == node.ports().size()),
+                  "The recipe chooser could not expose " + node.recipe());
+        }
+        var feed = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
+        for (int slot = 0; slot < 3; slot++) {
+            int id = switch (slot) {
+                case 0 -> 4;
+                case 1 -> 8;
+                default -> 10;
+            };
+            var item = graph.nodes.get(id).definition().externalPort().material().item();
+            helper.assertTrue(feed.insertItem(slot, item, false).isEmpty(), "Shared input rejected " + item);
+        }
+        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 2_000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 2_000,
+              "Water inlet rejected ordinary water");
+        var dissolution = graph.nodes.get(9);
+        var group = dissolution.devices().groups().iterator().next();
+        for (int tick = 0; tick < 400 && group.batch == null; tick++) {
+            line.battery.add(line.battery.capacity(), false);
+            graph.tick(line, level);
+        }
+        var reagent = dissolution.tanks().get(GraphRecipes.SECOND_IN);
+        helper.assertTrue(group.batch != null && group.batch.process().inputs().get(reagent) == 100
+              && dissolution.output().reserved() == 1_000 && graph.nodes.get(2).output().amount() == 0,
+              "Fluorite dissolution must reserve its product, charge a full batch of sulfuric acid and leave no hydrogen inventory");
+        var savedBatch = group.batch.state();
+        var registries = level.registryAccess();
+        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        var reloaded = restored.graph.nodes.get(9);
+        var batch = reloaded.devices().groups().iterator().next().batch;
+        helper.assertTrue(batch != null && batch.state().equals(savedBatch)
+              && batch.process().inputs().get(reloaded.tanks().get(GraphRecipes.SECOND_IN)) == 100L
+              && reloaded.output().reserved() == 1_000, "Saved dissolution lost reagent accounting or progress");
+        var fuel = restored.graph.nodes.get(15).input();
+        for (int tick = 0; tick < 1_500 && fuel.amount() < 1_000; tick++) {
+            restored.battery.add(restored.battery.capacity(), false);
+            restored.graph.tick(restored, level);
+        }
+        var output = restored.chemicalPort(RelativeSide.FRONT.getDirection(restored.facing()));
+        var delivered = output.extractChemical(0, 2_000, Action.EXECUTE);
+        helper.assertTrue(delivered.is(MekanismChemicals.FISSILE_FUEL) && delivered.getAmount() == 1_000,
+              "Expected 1,000 mB of fissile fuel from one uranium ingot, got " + delivered.getAmount());
+        helper.assertTrue(restored.graph.nodes.get(13).input().amount() == 500 && reloaded.output().amount() == 0,
+              "The leftover hydrofluoric acid must remain in the infuser inlet");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void editableBuiltInFusionRunsAfterBlueprintRoundTrip(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);

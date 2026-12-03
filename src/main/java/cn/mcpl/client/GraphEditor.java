@@ -404,10 +404,15 @@ final class GraphEditor {
     }
 
     private static boolean isByproduct(Node node, String port) {
-        return !node.external() && node.machine() == Machine.SEPARATING && GraphRecipes.SECONDARY.equals(port);
+        return !node.external() && node.machine() == Machine.SEPARATING
+              && (GraphDefinition.OUT.equals(port) || GraphRecipes.SECONDARY.equals(port));
     }
 
     private void toggleDiscard(Node node, Port byproduct) {
+        if (!byproduct.discard() && node.ports().stream().noneMatch(port -> !port.input() && port != byproduct && !port.discard())) {
+            message("mcpl.graph.keep_one_output");
+            return;
+        }
         try {
             var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), !port.discard()) : port).toList();
             replace(new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine()));

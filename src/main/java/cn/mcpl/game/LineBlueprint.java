@@ -35,7 +35,9 @@ public record LineBlueprint(Optional<GraphDefinition> items, Optional<FusionLayo
     }
 
     public static LineBlueprint builtin(String id) {
-        if (!id.equals("fusion_fuel") && !id.equals("enrichment")) throw new IllegalArgumentException("Unknown builtin blueprint");
+        if (!id.equals("fusion_fuel") && !id.equals("enrichment") && !id.equals("fissile_fuel")) {
+            throw new IllegalArgumentException("Unknown builtin blueprint");
+        }
         return readBuiltin(id);
     }
 

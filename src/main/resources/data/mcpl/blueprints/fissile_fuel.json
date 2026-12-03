@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "graph": {
+    "name": "Fissile Fuel",
+    "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
+    "nodes": [
+      {"id":1,"kind":"INPUT","face":"left","x":8,"y":62,"ports":[{"id":"output","input":false,"type":{"medium":"FLUID","material":"minecraft:water"}}]},
+      {"id":2,"kind":"MACHINE","machine":"SEPARATING","recipe":"mekanism:separator/water","x":69,"y":37,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen"},"discard":true},{"id":"secondary","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}]},
+      {"id":3,"kind":"MACHINE","machine":"ROTARY","recipe":"mekanism:rotary/water_vapor","x":69,"y":76,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:water_vapor"}}]},
+      {"id":4,"kind":"INPUT","face":"back","x":8,"y":114,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:dust_sulfur"}}]},
+      {"id":5,"kind":"MACHINE","machine":"OXIDIZING","recipe":"mekanism:oxidizing/sulfur_dioxide","x":69,"y":114,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:dust_sulfur"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:sulfur_dioxide"}}]},
+      {"id":6,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanism:chemical_infusing/sulfur_trioxide","x":130,"y":40,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:sulfur_trioxide"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:sulfur_dioxide"}}]},
+      {"id":7,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanism:chemical_infusing/sulfuric_acid","x":192,"y":64,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:sulfur_trioxide"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:sulfuric_acid"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:water_vapor"}}]},
+      {"id":8,"kind":"INPUT","face":"back","x":191,"y":107,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:fluorite_gem"}}]},
+      {"id":9,"kind":"MACHINE","machine":"DISSOLVING","recipe":"mekanism:processing/uranium/hydrofluoric_acid","x":252,"y":89,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:fluorite_gem"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrofluoric_acid"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:sulfuric_acid"}}]},
+      {"id":10,"kind":"INPUT","face":"back","x":8,"y":155,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:ingot_uranium"}}]},
+      {"id":11,"kind":"MACHINE","machine":"ENRICHING","recipe":"mekanism:processing/uranium/yellow_cake_uranium","x":69,"y":155,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:ingot_uranium"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:yellow_cake_uranium"}}]},
+      {"id":12,"kind":"MACHINE","machine":"OXIDIZING","recipe":"mekanism:processing/uranium/uranium_oxide","x":130,"y":155,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:yellow_cake_uranium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_oxide"}}]},
+      {"id":13,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanism:processing/uranium/sulfuric_acid","x":130,"y":189,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrofluoric_acid"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_hexafluoride"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_oxide"}}]},
+      {"id":14,"kind":"MACHINE","machine":"CENTRIFUGING","recipe":"mekanism:processing/uranium/fissile_fuel","x":192,"y":189,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_hexafluoride"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:fissile_fuel"}}]},
+      {"id":15,"kind":"OUTPUT","face":"front","x":252,"y":189,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:fissile_fuel"}}]}
+    ],
+    "links": [
+      {"from":1,"from_port":"output","to":2,"to_port":"input"},
+      {"from":1,"from_port":"output","to":3,"to_port":"input"},
+      {"from":2,"from_port":"secondary","to":6,"to_port":"input"},
+      {"from":4,"from_port":"output","to":5,"to_port":"input"},
+      {"from":5,"from_port":"output","to":6,"to_port":"second_input"},
+      {"from":6,"from_port":"output","to":7,"to_port":"input"},
+      {"from":3,"from_port":"output","to":7,"to_port":"second_input"},
+      {"from":7,"from_port":"output","to":9,"to_port":"second_input"},
+      {"from":8,"from_port":"output","to":9,"to_port":"input"},
+      {"from":10,"from_port":"output","to":11,"to_port":"input"},
+      {"from":11,"from_port":"output","to":12,"to_port":"input"},
+      {"from":9,"from_port":"output","to":13,"to_port":"input"},
+      {"from":12,"from_port":"output","to":13,"to_port":"second_input"},
+      {"from":13,"from_port":"output","to":14,"to_port":"input"},
+      {"from":14,"from_port":"output","to":15,"to_port":"input"}
+    ]
+  }
+}

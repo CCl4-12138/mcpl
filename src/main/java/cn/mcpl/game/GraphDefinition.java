@@ -33,7 +33,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     public enum Machine {
         ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
-        ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER);
+        ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
+        OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
@@ -208,24 +209,28 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     private static boolean validMachinePorts(Node node) {
         Port input = node.port(IN), output = node.port(OUT);
-        if (input == null || output == null || !input.input() || output.input() || output.discard()) return false;
+        if (input == null || output == null || !input.input() || output.input()
+              || output.discard() && node.machine() != Machine.SEPARATING) return false;
         var in = input.material().medium();
         var out = output.material().medium();
         if (node.machine() == Machine.SEPARATING) {
             var secondary = node.port(GraphRecipes.SECONDARY);
             return node.ports().size() == 3 && in == Medium.FLUID && out == Medium.CHEMICAL
-                  && secondary != null && !secondary.input() && secondary.material().medium() == Medium.CHEMICAL;
+                  && secondary != null && !secondary.input() && secondary.material().medium() == Medium.CHEMICAL
+                  && !(output.discard() && secondary.discard());
         }
-        if (node.machine() == Machine.INFUSING) {
+        if (node.machine() == Machine.INFUSING || node.machine() == Machine.DISSOLVING) {
             var second = node.port(GraphRecipes.SECOND_IN);
-            return node.ports().size() == 3 && in == Medium.CHEMICAL && out == Medium.CHEMICAL
+            Medium first = node.machine() == Machine.INFUSING ? Medium.CHEMICAL : Medium.ITEM;
+            return node.ports().size() == 3 && in == first && out == Medium.CHEMICAL
                   && second != null && second.input() && second.material().medium() == Medium.CHEMICAL;
         }
         if (node.ports().size() != 2) return false;
         return switch (node.machine()) {
             case ENRICHING -> in == Medium.ITEM && out == Medium.ITEM;
+            case OXIDIZING -> in == Medium.ITEM && out == Medium.CHEMICAL;
             case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
-            case ACTIVATING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
+            case ACTIVATING, CENTRIFUGING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
             case ROTARY -> in != Medium.ITEM && out != Medium.ITEM && in != out;
             default -> false;
         };
