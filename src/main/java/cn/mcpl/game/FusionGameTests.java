@@ -3,13 +3,11 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Work;
-import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.authlib.GameProfile;
 import com.mojang.serialization.JsonOps;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 import mekanism.api.Action;
 import mekanism.api.RelativeSide;
@@ -45,12 +43,17 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.items.ItemStackHandler;
 
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FusionGameTests {
     private FusionGameTests() {}
+
+    private static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
+        helper.setBlock(position, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(position);
+        line.importBlueprint(LineBlueprint.builtin(blueprint));
+    }
 
     private static void placePreset(GameTestHelper helper, BlockPos position, LineDefinition definition) {
         var block = McplMod.CONTROLLER.get();
@@ -66,226 +69,79 @@ public final class FusionGameTests {
         line.restore(state, line.getLevel().registryAccess());
     }
 
-    private static void loadLegacyFixture(LineBlockEntity line, CompoundTag snapshot) {
-        line.restore(snapshot.getCompound("mcpl_state"), line.getLevel().registryAccess());
-    }
-
-    private static void loadLegacyFixture(LineBlockEntity line, ItemStack packed) {
-        loadLegacyFixture(line, packed.get(DataComponents.CUSTOM_DATA).copyTag());
-    }
-
     @GameTest(template = "internal_test")
     public static void localTankOperationsWorkOnHeldContainers(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
-        line.tank(FusionPort.WATER).insert(2_500, false);
+        var tank = line.graph.nodes.get(1).output();
+        tank.insert(2_500, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.BUCKET));
-        int water = LineRecovery.STORES.indexOf("water");
-        helper.assertTrue(LineRecovery.dump(line, water, 0, 2_500).equals("mcpl.error.pause_required"), "Running tank was dumped");
+        int water = 1 << 4;
+        helper.assertTrue(LineRecovery.graphDump(line, water, 0, 2_500).equals("mcpl.error.pause_required"), "Running tank was dumped");
         line.togglePause();
-        helper.assertTrue(LineRecovery.drain(line, water, 0, cursor.get(), cursor::set).equals("mcpl.ok.drained")
-              && cursor.get().is(Items.WATER_BUCKET) && line.tank(FusionPort.WATER).amount() == 1_500,
+        helper.assertTrue(LineRecovery.graphDrain(line, water, 0, cursor.get(), cursor::set).equals("mcpl.ok.drained")
+              && cursor.get().is(Items.WATER_BUCKET) && tank.amount() == 1_500,
               "Water was not placed in the held container");
-        helper.assertTrue(LineRecovery.dump(line, water, 0, 2_500).equals("mcpl.error.selection")
-              && LineRecovery.dump(line, water, 0, 1_500).equals("mcpl.ok.dumped") && line.tank(FusionPort.WATER).amount() == 0,
+        helper.assertTrue(LineRecovery.graphDump(line, water, 0, 2_500).equals("mcpl.error.selection")
+              && LineRecovery.graphDump(line, water, 0, 1_500).equals("mcpl.ok.dumped") && tank.amount() == 0,
               "Tank dump ignored the confirmed quantity");
         helper.succeed();
     }
 
-    @GameTest(template = "internal_test", timeoutTicks = 360)
-    public static void waterToFusionAndRestore(GameTestHelper helper) {
-        BlockPos origin = new BlockPos(1, 1, 1);
-        var block = McplMod.CONTROLLER.get();
-        helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+    @GameTest(template = "internal_test")
+    public static void freshControllerCraftingAndPorts(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var world = helper.getLevel();
-        BlockPos position = helper.absolutePos(origin);
-        var fluids = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
-        helper.assertTrue(line.definition() == LineDefinition.EMPTY && !line.canRun() && !line.accepts(Type.PUMP)
-              && world.getCapability(fluids, position, Direction.EAST) == null, "A plain controller exposed the D-T layout or capabilities");
-        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID)).orElse(null);
-        helper.assertTrue(recipe != null, "The controller crafting recipe did not load");
-        ItemStack configured = recipe.value().getResultItem(world.registryAccess());
-        helper.assertTrue(ItemStack.matches(configured, LineBlock.controllerItem(LineDefinition.EMPTY)),
+        var fluid = Capabilities.FluidHandler.BLOCK;
+        helper.assertTrue(!line.canRun() && world.getCapability(fluid, line.getBlockPos(), Direction.EAST) == null,
+              "A plain controller exposed a configured material port");
+        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID)).orElseThrow();
+        var result = recipe.value().getResultItem(world.registryAccess());
+        helper.assertTrue(ItemStack.matches(result, new ItemStack(McplMod.CONTROLLER_ITEM.get())),
               "Crafting did not produce a blank controller");
-        loadLegacyPreset(line, LineDefinition.FUSION);
-        world.invalidateCapabilities(line.getBlockPos());
-        helper.assertTrue(line.definition() == LineDefinition.FUSION && line.definition().cards().size() == 10
-              && line.definition().links().size() == 10 && world.getCapability(fluids, position, Direction.EAST) != null,
-              "The configured controller did not activate the D-T layout and input");
-        world.setDayTime(6000);
-        world.setWeatherParameters(6000, 0, false, false);
 
-        line.devices.items.setStackInSlot(0, new ItemStack(Type.ROTARY.item()));
-        helper.assertTrue(line.devices.install(0, 1, 0, Type.PUMP).equals("mcpl.error.node_machine")
-              && line.devices.items.getStackInSlot(0).is(Type.ROTARY.item()) && line.devices.groups().isEmpty(),
-              "A mismatched machine must remain staged without creating a group");
-        for (Type type : new Type[]{Type.PUMP, Type.SEPARATOR, Type.ROTARY, Type.ACTIVATOR, Type.INFUSER}) {
-            line.devices.items.setStackInSlot(0, new ItemStack(type.item()));
-            helper.assertTrue(line.devices.install(0, 1, 0, type).equals("mcpl.ok.installed"), "Failed to install " + type);
-        }
-        var pump = line.devices.groups().iterator().next();
-        line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.FILTER_UPGRADE.get()));
-        helper.assertTrue(line.devices.maintain(pump.id(), 1, Type.PUMP.spec(0, 0, true, false)).equals("mcpl.ok.maintained"),
-              "Pump filter was not installed");
-        var filteredPump = line.devices.groups().stream().filter(group -> group.spec().filter()).findFirst().orElseThrow();
-        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
-        inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
-        inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 35));
-        inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 3));
-        inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 6));
-        helper.assertTrue(line.towers.assemble(0, 3, 2, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Failed to build brine towers");
-        helper.assertTrue(line.towers.assemble(1, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Failed to build lithium tower");
-
-        for (var tower : line.towers.towers.values()) {
-            helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Failed to attach heater");
-            helper.assertTrue(line.towers.power(tower.id, 5_000).equals("mcpl.ok.power"), "Failed to set power");
-        }
-        var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
-        var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
-        var waterPort = world.getCapability(fluid, position, Direction.EAST);
-        var energyPort = world.getCapability(energy, position, Direction.SOUTH);
-        helper.assertTrue(waterPort != null && energyPort != null && world.getCapability(fluid, position, Direction.WEST) == null
-              && world.getCapability(energy, position, Direction.EAST) == null,
-              "Input capabilities leaked onto the wrong sides");
-        BlockPos pipePos = origin.east();
-        helper.setBlock(pipePos, MekanismBlocks.BASIC_MECHANICAL_PIPE.get());
-        TileEntityMechanicalPipe pipe = helper.getBlockEntity(pipePos);
-
-        var queued = new java.util.concurrent.atomic.AtomicBoolean();
-        helper.onEachTick(() -> {
-            energyPort.receiveEnergy(60_000, false);
-            pipe.getTransmitter().takeFluid(new FluidStack(Fluids.WATER, 10_000), Action.EXECUTE);
-            if (!queued.get() && filteredPump.batch != null) {
-                line.devices.items.setStackInSlot(1, new ItemStack(MekanismItems.SPEED_UPGRADE.get()));
-                helper.assertTrue(line.devices.maintain(filteredPump.id(), 1, Type.PUMP.spec(1, 0, true, false)).equals("mcpl.ok.queued"),
-                      "Upgrade request must wait for a running batch");
-                helper.assertTrue(line.devices.items.getStackInSlot(1).isEmpty(), "Upgrade payment was not reserved");
-                queued.set(true);
-            }
-        });
-        helper.succeedWhen(() -> {
-            helper.assertTrue(pipe.getTransmitter().getConnectionType(Direction.WEST) != ConnectionType.NONE, "Mek pipe did not connect to the controller's left side");
-            helper.assertTrue(line.tank(FusionPort.FUEL).amount() > 0 && line.tank(FusionPort.OXYGEN).amount() > 0,
-                  "Waiting for water-only fuel. Recipe flags=" + line.runtime.recipeFlags + ", solar=" + line.runtime.solarRate
-                        + ", heavy water=" + line.runtime.heavyWater.amount() + ", brine=" + line.runtime.brine.amount()
-                        + ", lithium=" + line.runtime.liquidLithium.amount());
-            helper.assertTrue(line.runtime.processedRecently(world.getGameTime()) && line.runtime.outputRecently(world.getGameTime()),
-                  "Dashboard activity must reflect actual processing and transfer into the output tanks");
-            var flows = line.runtime.flow.view();
-            for (Edge edge : Edge.values()) {
-                helper.assertTrue(flows.getCompound(edge.key()).getDouble("average") > 0, "Missing measured transfer for " + edge);
-            }
-            helper.assertTrue(queued.get() && !line.devices.hasMaintenance() && line.devices.groups().stream()
-                  .anyMatch(group -> group.spec().equals(Type.PUMP.spec(1, 0, true, false))),
-                  "Queued upgrade did not apply on the batch boundary");
-            verifyRestore(helper, line);
-        });
-    }
-
-    private static void verifyRestore(GameTestHelper helper, LineBlockEntity line) {
-        var level = helper.getLevel();
-        var front = level.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.block(), line.getBlockPos(), Direction.NORTH);
-        helper.assertTrue(front != null, "D-T output capability is missing");
-        long amount = line.tank(FusionPort.FUEL).amount();
-        helper.assertTrue(front.extractChemical(0, 1, Action.SIMULATE).getAmount() == 1 && line.tank(FusionPort.FUEL).amount() == amount,
-              "Simulated output mutated stored fuel");
-        int legacyStaging = 4;
-        int legacyReturn = DeviceBay.INPUTS + 1;
-        line.devices.items.setStackInSlot(legacyStaging, new ItemStack(Items.DIAMOND, 7));
-        line.devices.items.setStackInSlot(legacyReturn, new ItemStack(Items.IRON_INGOT, 5));
-        var drops = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line);
-        helper.assertTrue(drops.size() == 1 && drops.getFirst().is(McplMod.CONTROLLER_ITEM.get()), "Controller must drop exactly one packed item");
-        ItemStack packed = drops.getFirst();
-        BlockPos destination = new BlockPos(3, 1, 1);
-        helper.setBlock(destination, Blocks.AIR);
-        helper.setBlock(destination, McplMod.CONTROLLER.get());
-        LineBlockEntity restored = helper.getBlockEntity(destination);
-        helper.assertTrue(packed.has(DataComponents.CUSTOM_DATA), "Controller dropped without its saved state");
-        loadLegacyFixture(restored, packed);
-        level.invalidateCapabilities(restored.getBlockPos());
-        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.FUSION, "Packed legacy fixture did not restore");
-        helper.assertTrue(restored.tank(FusionPort.FUEL).amount() == amount
-              && restored.tank(FusionPort.OXYGEN).amount() == line.tank(FusionPort.OXYGEN).amount()
-              && restored.tank(FusionPort.WATER).amount() == line.tank(FusionPort.WATER).amount()
-              && restored.battery.stored() == line.battery.stored() && restored.devices.groups().size() == 5
-              && restored.towers.towers.size() == 3, "Packed controller lost stored state");
-        for (var original : line.towers.towers.values()) {
-            var tower = restored.towers.towers.get(original.id);
-            helper.assertTrue(tower != null && tower.stage == original.stage && tower.height == original.height
-                  && tower.heat == original.heat && tower.heaterHeat == original.heaterHeat
-                  && Objects.equals(tower.heater, original.heater) && tower.power == original.power
-                  && tower.input.amount() == original.input.amount() && tower.output.amount() == original.output.amount(),
-                  "Packed tower lost its configuration or stored state");
-        }
-        var player = helper.makeMockPlayer(GameType.SURVIVAL);
-        var recovery = new LineMenu(1, player.getInventory(), restored);
-        recovery.quickMoveStack(player, legacyStaging);
-        recovery.quickMoveStack(player, legacyReturn);
-        helper.assertTrue(player.getInventory().countItem(Items.DIAMOND) == 7
-              && player.getInventory().countItem(Items.IRON_INGOT) == 5
-              && restored.devices.items.getStackInSlot(legacyStaging).isEmpty()
-              && restored.devices.items.getStackInSlot(legacyReturn).isEmpty(),
-              "Legacy staging items could not be claimed from the restored controller");
-        helper.setBlock(destination, restored.getBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
-        BlockPos position = helper.absolutePos(destination);
-        var fluid = net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK;
-        var energy = net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK;
+        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
+        helper.setBlock(origin, line.getBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));
         var chemical = mekanism.common.capabilities.Capabilities.CHEMICAL.block();
-        helper.assertTrue(level.getCapability(fluid, position, Direction.SOUTH) != null && level.getCapability(fluid, position, Direction.NORTH) == null
-              && level.getCapability(energy, position, Direction.WEST) != null && level.getCapability(energy, position, Direction.SOUTH) == null
-              && level.getCapability(chemical, position, Direction.EAST) != null && level.getCapability(chemical, position, Direction.DOWN) != null,
-              "Controller ports must match the side diagram after rotation");
+        helper.assertTrue(world.getCapability(fluid, line.getBlockPos(), Direction.SOUTH) != null
+              && world.getCapability(fluid, line.getBlockPos(), Direction.NORTH) == null
+              && world.getCapability(chemical, line.getBlockPos(), Direction.EAST) != null
+              && world.getCapability(chemical, line.getBlockPos(), Direction.DOWN) != null,
+              "Controller ports did not rotate with the face");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 60)
-    public static void versionOnePortsAndTubeExtraction(GameTestHelper helper) {
+    public static void currentPortsAndTubeExtraction(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        var block = McplMod.CONTROLLER.get();
-        var old = ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID);
-        helper.assertTrue(net.minecraft.core.registries.BuiltInRegistries.BLOCK.get(old) == block
-              && net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.get(old) == McplMod.LINE_ENTITY.get(),
-              "Legacy block or block entity ID did not resolve to the common controller");
-        helper.setBlock(origin, block.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
+        var copy = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        helper.setBlock(copy, McplMod.CONTROLLER.get().defaultBlockState()
+              .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
         LineBlockEntity line = helper.getBlockEntity(origin);
-        CompoundTag state = new CompoundTag();
-        state.putInt("version", 1);
-        state.putLong("water", 7_001);
-        state.putLong("fuel", 918);
-        state.putLong("oxygen", 459);
-        state.putLong("energy", 804);
-        state.putString("energy_fraction", "0.25");
-        state.putBoolean("paused", true);
-        var registries = helper.getLevel().registryAccess();
-        var items = new ItemStackHandler(DeviceBay.SLOTS);
-        items.setStackInSlot(2, new ItemStack(MekanismBlocks.ELECTRIC_PUMP.asItem(), 2));
-        CompoundTag devices = new CompoundTag();
-        devices.put("items", items.serializeNBT(registries));
-        state.put("devices", devices);
-        CompoundTag saved = new CompoundTag();
-        saved.put("mcpl_state", state);
-        line.loadWithComponents(saved, registries);
-
-        var roundTrip = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        helper.assertTrue(!line.frozen() && line.paused() && roundTrip.getInt("version") == FusionMigration.VERSION
-              && line.definition() == LineDefinition.EMPTY && line.graph.nodes.get(1).output().amount() == 7_001
-              && line.graph.nodes.get(10).input().amount() == 918 && line.graph.nodes.get(4).input().amount() == 459
-              && roundTrip.getLong("energy") == 804
-              && roundTrip.getString("energy_fraction").equals("0.25")
-              && roundTrip.getCompound("devices").getCompound("items").equals(devices.getCompound("items")),
-              "Version 1 port or staging contents did not round-trip");
-
-        var fuelTube = placePullTube(helper, origin.north(), Direction.SOUTH);
-        var oxygenTube = placePullTube(helper, origin.below(), Direction.UP);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        line.graph.nodes.get(1).output().insert(7_001, false);
+        line.graph.nodes.get(10).input().insert(918, false);
+        line.graph.nodes.get(4).input().insert(459, false);
+        line.togglePause();
+        var level = helper.getLevel();
+        var packed = line.packed(level.registryAccess());
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(!restored.frozen() && restored.paused() && restored.graph.nodes.get(1).output().amount() == 7_001,
+              "Current controller state did not survive packing");
+        var fuelTube = placePullTube(helper, copy.north(), Direction.SOUTH);
+        var oxygenTube = placePullTube(helper, copy.below(), Direction.UP);
         helper.succeedWhen(() -> {
             var fuel = fuelTube.getTransmitter().getBufferWithFallback();
             var oxygen = oxygenTube.getTransmitter().getBufferWithFallback();
             helper.assertTrue(fuel.is(GeneratorsChemicals.FUSION_FUEL) && fuel.getAmount() > 0
                   && oxygen.is(MekanismChemicals.OXYGEN) && oxygen.getAmount() > 0,
                   "The Mek tubes must pull the corresponding chemical from each output face");
-            helper.assertTrue(fuel.getAmount() + line.graph.nodes.get(10).input().amount() == 918
-                  && oxygen.getAmount() + line.graph.nodes.get(4).input().amount() == 459,
+            helper.assertTrue(fuel.getAmount() + restored.graph.nodes.get(10).input().amount() == 918
+                  && oxygen.getAmount() + restored.graph.nodes.get(4).input().amount() == 459,
                   "Chemical extraction did not conserve saved port contents");
         });
     }
@@ -293,32 +149,36 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test")
     public static void fusionBlueprintBindsPortsAndDiscardsOnlyNewOxygen(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
-        loadLegacyPreset(line, LineDefinition.FUSION);
-        var layout = line.fusionLayout();
-        helper.assertTrue(line.definition() == LineDefinition.FUSION && line.devices.count() == 0
-              && line.towers.towers.isEmpty() && line.battery.stored() == 0 && layout.links().size() == 10,
-              "The D-T example carried assets or missing layout");
-        var bindings = new java.util.ArrayList<>(layout.bindings());
-        bindings.set(0, new FusionLayout.Binding("water", RelativeSide.RIGHT.getSerializedName()));
-        Direction oldSide = RelativeSide.LEFT.getDirection(line.facing());
+        var original = line.graph.definition;
+        var oldSide = RelativeSide.LEFT.getDirection(line.facing());
         var oldWater = line.waterPort(oldSide);
-        line.editFusionLayout(new FusionLayout("Moved water", layout.cards(), layout.links(), bindings, true));
-        helper.assertTrue(line.waterPort(oldSide) == null
-              && line.waterPort(RelativeSide.RIGHT.getDirection(line.facing())) != null
+        var separator = line.graph.nodes.get(3);
+        helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed"),
+              "Could not install separator");
+        line.battery.add(line.battery.capacity(), false);
+        var oxygen = separator.tanks().get(GraphRecipes.SECONDARY);
+        oxygen.insert(oxygen.capacity(), false);
+        line.graph.nodes.get(4).input().insert(Long.MAX_VALUE, false);
+        separator.input().insert(100, false);
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(separator.output().amount() == 0, "A full oxygen tank should block separation");
+
+        var nodes = original.nodes().stream().map(node -> switch (node.id()) {
+            case 1 -> node.withPorts(node.ports(), RelativeSide.RIGHT.getSerializedName());
+            case 3 -> node.withPorts(node.ports().stream().map(port -> port.id().equals(GraphRecipes.SECONDARY)
+                  ? new GraphDefinition.Port(port.id(), false, port.material(), true) : port).toList(), "");
+            default -> node;
+        }).toList();
+        line.replaceGraph(new GraphDefinition(original.name(), nodes, original.links(), original.energyFaces()));
+        helper.assertTrue(line.waterPort(oldSide) == null && line.waterPort(RelativeSide.RIGHT.getDirection(line.facing())) != null
               && oldWater.fill(new FluidStack(Fluids.WATER, 1000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0,
               "An old water capability remained writable after rebinding");
-        helper.assertTrue(line.devices.installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed"),
-              "Could not install the separator in the imported example");
-        line.battery.add(line.deviceCapacity(), false);
-        line.tank(FusionPort.OXYGEN).insert(Long.MAX_VALUE, false);
-        line.runtime.bufferOxygen.insert(Long.MAX_VALUE, false);
-        line.runtime.heavyWater.insert(100, false);
-        long oxygen = line.runtime.bufferOxygen.amount();
-        long power = line.battery.stored();
-        line.runtime.tick(helper.getLevel());
-        helper.assertTrue(line.battery.stored() < power && line.runtime.deuterium.amount() > 0 && line.runtime.bufferOxygen.amount() == oxygen,
+        long beforeOxygen = oxygen.amount();
+        long beforeEnergy = line.battery.stored();
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.battery.stored() < beforeEnergy && separator.output().amount() > 0 && oxygen.amount() == beforeOxygen,
               "Discarding new oxygen did not unblock separation or changed stored oxygen");
         helper.succeed();
     }
@@ -523,13 +383,13 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void graphRoutesTypedPortsAndLoadsLegacyBlueprint(GameTestHelper helper) {
+    public static void graphRoutesTypedPortsAndLoadsExplicitBlueprint(GameTestHelper helper) {
         var position = new BlockPos(1, 1, 1);
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
-        var legacy = LineBlueprint.builtin("enrichment").items().orElseThrow();
-        helper.assertTrue(legacy.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
-              && link.toPort().equals(GraphDefinition.IN)), "Legacy links did not resolve to named ports");
+        var enrichment = LineBlueprint.builtin("enrichment").items().orElseThrow();
+        helper.assertTrue(enrichment.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
+              && link.toPort().equals(GraphDefinition.IN)), "The enrichment blueprint must use named ports");
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var oxygen = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:oxygen"));
         var definition = new GraphDefinition("Typed ports", java.util.List.of(
@@ -856,7 +716,7 @@ public final class FusionGameTests {
         var pump = graph.nodes.get(2).devices();
         helper.assertTrue(pump.installShared(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
               "A filtered electric pump could not be installed in its graph node");
-        pump.planTierAllocation(Type.PUMP, 0, 1, Upgrade.FILTER, 1);
+        pump.planNodeAllocation(Type.PUMP, 1, Upgrade.FILTER, 1);
         helper.assertTrue(pump.groups().iterator().next().spec().filter(), "The shared filter upgrade was not allocated to its pump");
         var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
         inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
@@ -1529,7 +1389,7 @@ public final class FusionGameTests {
             if (state.devices() == null) continue;
             var stack = device == Type.PUMP ? MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1) : new ItemStack(device.item());
             helper.assertTrue(state.devices().installShared(stack, 1, device).equals("mcpl.ok.installed"), "Could not install " + device);
-            if (device == Type.PUMP) state.devices().planTierAllocation(device, 0, 1, Upgrade.FILTER, 1);
+            if (device == Type.PUMP) state.devices().planNodeAllocation(device, 1, Upgrade.FILTER, 1);
         }
         var supplies = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
         supplies.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 64));
@@ -1570,6 +1430,12 @@ public final class FusionGameTests {
                   "Waiting for D-T and deuterium from separately connected tubes. Solar="
                         + SolarConditions.measure(level, line.getBlockPos()).rate() + " fuel=" + line.graph.nodes.get(10).input().amount()
                         + " water=" + line.graph.nodes.get(1).output().amount());
+            var registries = level.registryAccess();
+            var packed = line.packed(registries);
+            McplMod.CONTROLLER.get().setPlacedBy(level, second.getBlockPos(), second.getBlockState(), null, packed);
+            helper.assertTrue(!second.frozen() && second.graph.save(registries).equals(line.graph.save(registries))
+                  && second.battery.stored() == line.battery.stored(),
+                  "Packing the live D-T graph lost working equipment, thermal state, inventory or batch progress");
         });
     }
 
@@ -1639,41 +1505,42 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 60)
     public static void towerBackpackTransactions(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
+        var towers = line.graph.nodes.get(5).towers();
         var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
         var parts = TowerAssembly.parts(3, 1);
         inventory.setItem(0, new ItemStack(parts.get(0).item(), 40));
         inventory.setItem(1, new ItemStack(parts.get(1).item()));
-        helper.assertTrue(line.towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
-              && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && line.towers.towers.isEmpty(),
+        helper.assertTrue(towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
+              && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && towers.towers.isEmpty(),
               "Missing one part must not consume any materials");
         inventory.setItem(2, new ItemStack(parts.get(2).item(), 2));
-        helper.assertTrue(line.towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
+        helper.assertTrue(towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
               && inventory.getItem(0).getCount() == 7 && inventory.getItem(1).isEmpty() && inventory.getItem(2).isEmpty(),
               "Assembly did not consume exactly the backpack parts");
-        var tower = line.towers.towers.firstEntry().getValue();
-        helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.PUMP.item())).equals("mcpl.error.machine") && tower.heater == null,
+        var tower = towers.towers.firstEntry().getValue();
+        helper.assertTrue(towers.attach(tower.id, new ItemStack(Type.PUMP.item())).equals("mcpl.error.machine") && tower.heater == null,
               "A pump was accepted into the heater slot");
-        helper.assertTrue(line.towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-              && line.towers.power(tower.id, 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
+        helper.assertTrue(towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.power(tower.id, 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
         var removed = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(line.towers.detach(tower.id, removed::set).equals("mcpl.ok.removed") && tower.heater == null
+        helper.assertTrue(towers.detach(tower.id, removed::set).equals("mcpl.ok.removed") && tower.heater == null
               && MekDevices.read(removed.get()).power() == 7_120, "Detached heater lost its configured power");
         tower.output.insert(1, false);
-        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
+        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
               "A nonempty tower was dismantled");
         tower.input.insert(12, false);
         tower.batch = Batch.start(Work.pair(tower.input, 10, tower.output, 1), 1, 10, 0);
         helper.assertTrue(tower.batch != null, "Could not seed a pending tower batch");
         for (int i = 0; i < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
-        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.error.backpack")
-              && line.towers.towers.containsKey(tower.id) && tower.output.amount() == 1 && tower.output.reserved() == 1,
+        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.error.backpack")
+              && towers.towers.containsKey(tower.id) && tower.output.amount() == 1 && tower.output.reserved() == 1,
               "Full inventory caused a tower or its contents to be lost");
         inventory.clearContent();
-        helper.assertTrue(line.towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.ok.force_dismantled")
+        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.ok.force_dismantled")
               && inventory.countItem(parts.get(0).item()) == 33 && inventory.countItem(parts.get(1).item()) == 1
-              && inventory.countItem(parts.get(2).item()) == 2 && line.towers.towers.isEmpty() && tower.output.reserved() == 0,
+              && inventory.countItem(parts.get(2).item()) == 2 && towers.towers.isEmpty() && tower.output.reserved() == 0,
               "Force dismantling did not return all parts or release the batch reservation");
         helper.succeed();
     }
@@ -1681,41 +1548,44 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test", timeoutTicks = 100)
     public static void forceRemovalPreservesSharedAndProtectedStock(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
+        var pump = line.graph.nodes.get(2);
+        var bay = pump.devices();
         var filterPump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 2);
-        helper.assertTrue(line.devices.installDirect(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed"), "Could not install pumps");
-        var group = line.devices.groups().iterator().next();
-        var input = line.runtime.pumpWater;
-        var output = line.runtime.pumpOutput;
+        helper.assertTrue(bay.installShared(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed")
+              && bay.planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained"), "Could not install pumps");
+        var group = bay.groups().iterator().next();
+        var input = pump.input();
+        var output = pump.output();
         input.insert(300, false);
         output.insert(5, false);
         group.batch = Batch.start(Work.pair(input, 50, output, 1), 2, 10, 1);
-        helper.assertTrue(group.batch != null && line.devices.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(group.batch != null && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not prepare a running grade with more than one configuration");
         group.batch.advance(1, 10);
         long oldCapacity = line.battery.capacity();
         line.battery.add(oldCapacity, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(line.devices.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
-              && line.devices.groups.isEmpty() && !line.devices.hasMaintenance()
+        helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
+              && bay.groups.isEmpty() && !bay.hasMaintenance()
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Force removal did not preserve shared stock and the energy that fits the new capacity");
         ItemStack returned = cursor.getAndSet(ItemStack.EMPTY);
         helper.assertTrue(returned.is(Type.PUMP.item()) && returned.getCount() == 3 && !MekDevices.read(returned).spec().filter()
-              && line.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
+              && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
 
-        line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
-        var protectedGroup = line.devices.groups().iterator().next();
+        bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
+        var protectedGroup = bay.groups().iterator().next();
         var waste = new ChemicalStore(100, () -> MekanismChemicals.SPENT_NUCLEAR_WASTE);
         waste.insert(10, false);
         protectedGroup.batch = Batch.start(Work.pair(waste, 6, output, 1), 1, 10, 1);
         line.battery.add(1, false);
         long protectedEnergy = line.battery.stored();
         helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch != null
-              && line.devices.forceStack(Type.PUMP, 0, 1, cursor::set).equals("mcpl.error.protected_material") && cursor.get().isEmpty()
+              && bay.forceStack(Type.PUMP, 0, 1, cursor::set).equals("mcpl.error.protected_material") && cursor.get().isEmpty()
               && protectedGroup.batch.remaining() == 1 && output.reserved() == 1 && waste.amount() == 4
               && protectedEnergy > LineBlockEntity.BASE_CAPACITY && line.battery.stored() == protectedEnergy,
               "Rejected force removal changed a protected batch or drained energy");
@@ -1725,46 +1595,48 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void ordinaryRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
+    public static void stackRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        placeGraph(helper, origin, "enrichment");
         LineBlockEntity line = helper.getBlockEntity(origin);
-        helper.assertTrue(line.devices.installDirect(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
-              && line.devices.installDirect(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
-              "Could not install two distinct pump groups");
+        var bay = line.graph.nodes.get(2).devices();
+        var type = Type.ENRICHER;
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"), "Could not install factory grades");
         var registries = helper.getLevel().registryAccess();
         var saved = line.saveCustomOnly(registries);
         var state = saved.getCompound("mcpl_state");
         state.putLong("energy", LineBlockEntity.BASE_CAPACITY);
         state.putString("energy_fraction", "0.25");
-        loadLegacyFixture(line, saved);
-        int first = line.devices.groups.firstKey();
-        int second = line.devices.groups.lastKey();
-        helper.assertTrue(line.devices.remove(first, 1).equals("mcpl.ok.removed")
+        line.loadWithComponents(saved, registries);
+        var restored = line.graph.nodes.get(2).devices();
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(restored.forceStack(type, 0, 1, cursor::set).equals("mcpl.ok.force_removed")
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0.25"),
-              "Ordinary removal discarded fractional energy that fit");
-        helper.assertTrue(line.devices.remove(second, 1).equals("mcpl.ok.removed")
+              "Stack removal discarded fractional energy that fit");
+        helper.assertTrue(restored.forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
-              "Ordinary removal failed to discard the fractional excess at capacity");
+              "Stack removal failed to discard the fractional excess at capacity");
         helper.succeed();
     }
 
     @GameTest(template = "internal_test")
     public static void brokenControllerReleasesSpentWaste(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
         var level = helper.getLevel();
         var pos = helper.absolutePos(origin);
         LineBlockEntity line = helper.getBlockEntity(origin);
-        var capability = mekanism.common.capabilities.Capabilities.CHEMICAL.item();
-        ItemStack wasteTank = new ItemStack(MekanismBlocks.BASIC_CHEMICAL_TANK.asItem());
-        var contents = wasteTank.getCapability(capability);
-        contents.setChemicalInTank(0, MekanismChemicals.SPENT_NUCLEAR_WASTE.asStack(50));
-        helper.assertTrue(contents.getChemicalInTank(0).getAmount() == 50, "Could not seed spent waste in the staged tank");
-        line.devices.items.setStackInSlot(0, wasteTank);
-        line.devices.items.setStackInSlot(1, new ItemStack(Items.DIAMOND, 7));
-        line.tank(FusionPort.WATER).insert(37, false);
+        var waste = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:spent_nuclear_waste"));
+        var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
+        line.replaceGraph(new GraphDefinition("Waste handling", List.of(
+              external(1, false, waste, "front", 8, 40), external(2, true, water, "left", 8, 100)), List.of()));
+        line.graph.nodes.get(1).input().insert(50, false);
+        line.graph.nodes.get(2).output().insert(37, false);
+        line.togglePause();
+        helper.assertTrue(LineRecovery.graphDump(line, 1 << 4, 0, 50).equals("mcpl.error.protected_material"),
+              "Dumping a protected graph tank must be rejected");
         var manager = IRadiationManager.INSTANCE;
         double before = manager.getRadiationLevel(level, pos);
 
@@ -1772,10 +1644,10 @@ public final class FusionGameTests {
         helper.assertTrue(line.pack(player).equals("mcpl.ok.packed") && manager.getRadiationLevel(level, pos) == before,
               "Deliberate packing accidentally released radiation");
         var packed = player.getInventory().getItem(0);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity restored = helper.getBlockEntity(origin);
         McplMod.CONTROLLER.get().setPlacedBy(level, pos, restored.getBlockState(), null, packed);
-        helper.assertTrue(restored.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == 50,
+        helper.assertTrue(restored.graph.nodes.get(1).input().amount() == 50,
               "Deliberate packing destroyed spent waste");
         var drops = Block.getDrops(restored.getBlockState(), level, pos, restored);
         helper.assertTrue(manager.getRadiationLevel(level, pos) == before, "Evaluating loot released radiation before the block broke");
@@ -1784,11 +1656,11 @@ public final class FusionGameTests {
         helper.assertTrue(radiationEnabled ? manager.getRadiationLevel(level, pos) > before : manager.getRadiationLevel(level, pos) == before,
               "Breaking released the wrong radiation for the server setting");
 
-        placePreset(helper, origin, LineDefinition.FUSION);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity after = helper.getBlockEntity(origin);
         McplMod.CONTROLLER.get().setPlacedBy(level, pos, after.getBlockState(), null, drops.getFirst());
-        helper.assertTrue(after.devices.items.getStackInSlot(0).getCapability(capability).getChemicalInTank(0).getAmount() == (radiationEnabled ? 0 : 50)
-              && after.devices.items.getStackInSlot(1).getCount() == 7 && after.graph.nodes.get(1).output().amount() == 37,
+        helper.assertTrue(after.graph.nodes.get(1).input().amount() == (radiationEnabled ? 0 : 50)
+              && after.graph.nodes.get(2).output().amount() == 37,
               "Broken controller duplicated waste or lost unrelated inventory");
         manager.removeRadiationSource(level, pos);
         helper.succeed();
@@ -1835,54 +1707,54 @@ public final class FusionGameTests {
     public static void sharedUpgradeAllocationWaitsAndReturnsItems(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
-        placePreset(helper, destination, LineDefinition.FUSION);
+        placeGraph(helper, origin, "fusion_fuel");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity original = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
+        var sourceBay = original.graph.nodes.get(2).devices();
         var filter = MekanismItems.FILTER_UPGRADE.asItem();
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
         var bare = new ItemStack(Type.PUMP.item(), 19);
         var upgraded = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1);
-        helper.assertTrue(original.devices.installShared(bare, 19, Type.PUMP).equals("mcpl.ok.installed")
-              && original.devices.installShared(upgraded, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not install the pump group");
-        int id = original.devices.groups.firstKey();
-        helper.assertTrue(original.devices.allocated(Type.PUMP, Upgrade.FILTER) == 0
-              && original.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 15)) == 15
-              && original.devices.planAllocation(id, 20, Upgrade.FILTER, 1).equals("mcpl.error.pool_shortage")
-              && original.devices.missing(Type.PUMP) == 4 && original.devices.held(Type.PUMP, Upgrade.FILTER) == 16,
+        helper.assertTrue(sourceBay.installShared(bare, 19, Type.PUMP).equals("mcpl.ok.installed")
+              && sourceBay.installShared(upgraded, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not install the pump group");
+        helper.assertTrue(sourceBay.allocated(Type.PUMP, Upgrade.FILTER) == 0
+              && sourceBay.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 15)) == 15
+              && sourceBay.planNodeAllocation(Type.PUMP, 20, Upgrade.FILTER, 1).equals("mcpl.error.pool_shortage")
+              && sourceBay.missing(Type.PUMP) == 4 && sourceBay.held(Type.PUMP, Upgrade.FILTER) == 16,
               "A shortage did not preserve the pool and active configuration");
         var registries = helper.getLevel().registryAccess();
-        var versionTwo = original.saveCustomOnly(registries);
-        versionTwo.getCompound("mcpl_state").putInt("version", 2);
-        loadLegacyFixture(restored, versionTwo);
-        helper.assertTrue(!restored.frozen() && restored.devices.missing(Type.PUMP) == 4
-              && restored.devices.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
+        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
+        var pump = restored.graph.nodes.get(2);
+        var bay = pump.devices();
+        helper.assertTrue(!restored.frozen() && bay.missing(Type.PUMP) == 4
+              && bay.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
               "Reload lost the shortage or could not fund the saved target");
-        restored.devices.finishMaintenance();
-        var filtered = restored.devices.groups.firstEntry().getValue();
-        helper.assertTrue(filtered.count() == 20 && filtered.spec().filter() && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 0,
+        bay.finishMaintenance();
+        var filtered = bay.groups.firstEntry().getValue();
+        helper.assertTrue(filtered.count() == 20 && filtered.spec().filter() && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 0,
               "Funding the target did not apply all 20 filters exactly once");
-        restored.runtime.pumpWater.insert(40_000, false);
-        filtered.batch = Batch.start(Work.pair(restored.runtime.pumpWater, 1_000, restored.runtime.pumpOutput, 1), 20, 1, 0);
+        pump.input().insert(40_000, false);
+        filtered.batch = Batch.start(Work.pair(pump.input(), 1_000, pump.output(), 1), 20, 1, 0);
         helper.assertTrue(filtered.batch != null
-              && restored.devices.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed, 21)) == 21
-              && restored.devices.planAllocation(filtered.id(), 20, Upgrade.SPEED, 1).equals("mcpl.ok.queued")
-              && restored.devices.reserved(Type.PUMP, Upgrade.SPEED) == 20
-              && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
+              && bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed, 21)) == 21
+              && bay.planNodeAllocation(Type.PUMP, 20, Upgrade.SPEED, 1).equals("mcpl.ok.queued")
+              && bay.reserved(Type.PUMP, Upgrade.SPEED) == 20
+              && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
               "Busy machines did not reserve their upgrades");
-        restored.devices.withdraw(Type.PUMP, Upgrade.SPEED, 1);
-        restored.devices.finishMaintenance();
+        bay.withdraw(Type.PUMP, Upgrade.SPEED, 1);
+        bay.finishMaintenance();
         helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch.remaining() == 20, "Queued upgrades changed the current batch");
         filtered.batch.advance(20, 1);
         filtered.batch = null;
-        restored.devices.finishMaintenance();
-        var active = restored.devices.groups.firstEntry().getValue();
+        bay.finishMaintenance();
+        var active = bay.groups.firstEntry().getValue();
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(active.spec().speed() == 1 && active.count() == 20
-              && restored.devices.removeToCursor(active.id(), returned::set).equals("mcpl.ok.removed")
+              && bay.forceStack(Type.PUMP, 0, 20, returned::set).equals("mcpl.ok.force_removed")
               && MekDevices.counts(MekDevices.read(returned.get()).spec()).isEmpty()
-              && restored.devices.withdrawable(Type.PUMP, Upgrade.FILTER) == 1
-              && restored.devices.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
+              && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 20
+              && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 20,
               "Retrieval returned embedded upgrades or lost shared items");
         helper.succeed();
     }
@@ -1979,39 +1851,48 @@ public final class FusionGameTests {
     public static void gradeStackAllocatesAndRetrievesAcrossConfigurations(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.ENRICHMENT);
+        placeGraph(helper, origin, "enrichment");
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
+        var source = line.graph.nodes.get(2).devices();
         var type = Type.ENRICHER;
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
         var energy = MekanismItems.ENERGY_UPGRADE.asItem();
-        helper.assertTrue(line.devices.installShared(new ItemStack(type.item(1), 15), 15, type).equals("mcpl.ok.installed")
-              && line.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed"),
+        helper.assertTrue(source.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && source.installShared(new ItemStack(type.item(1), 15), 15, type).equals("mcpl.ok.installed"),
               "Could not admit mixed grades");
-        line.devices.deposit(type, Upgrade.SPEED, new ItemStack(speed, 13));
-        line.devices.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 2));
-        helper.assertTrue(line.devices.planTierAllocation(type, 0, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
-              && line.devices.planTierAllocation(type, 1, 6, Upgrade.ENERGY, 2).equals("mcpl.error.pool_shortage")
-              && line.devices.missing(type) == 10, "Grade allocation did not calculate exact demand");
+        source.deposit(type, Upgrade.SPEED, new ItemStack(speed, 13));
+        source.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 2));
+        helper.assertTrue(source.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && source.planNodeAllocation(type, 6, Upgrade.ENERGY, 2).equals("mcpl.error.pool_shortage")
+              && source.missing(type) == 10, "Grade allocation did not calculate exact demand");
 
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
-        var bay = restored.devices;
+        var machine = restored.graph.nodes.get(2);
+        var bay = machine.devices();
         helper.assertTrue(!restored.frozen() && bay.missing(type) == 10, "Grade allocation was lost on reload");
         bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 10));
         bay.finishMaintenance();
-        helper.assertTrue(bay.planTierAllocation(type, 1, 12, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
-              && bay.planTierAllocation(type, 1, 7, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+        helper.assertTrue(bay.planNodeAllocation(type, 13, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && bay.planNodeAllocation(type, 8, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
               && bay.allocated(type, Upgrade.SPEED) == 8 && bay.allocated(type, Upgrade.ENERGY) == 12
               && bay.withdrawable(type, Upgrade.SPEED) == 5, "Changing coverage affected the other grade or upgrade kind");
 
         var running = bay.groups().stream().filter(group -> group.spec().tier() == 1 && group.spec().energy() == 2).findFirst().orElseThrow();
-        restored.workshop.input.insert(3L * running.count(), false);
-        running.batch = Batch.start(Work.pair(restored.workshop.input, 1, restored.workshop.output, 1), running.count() * 3, 10, 1);
-        helper.assertTrue(running.batch != null && bay.planTierAllocation(type, 1, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
+        machine.input().insert(3L * running.count(), false);
+        running.batch = Batch.start(Work.pair(machine.input(), 1, machine.output(), 1), running.count() * 3, 10, 1);
+        helper.assertTrue(running.batch != null && bay.planNodeAllocation(type, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
               "Upgrade reassignment tried to change active machines");
         bay.cancelAllocation(type);
+        int retiredSpeed = 0;
+        int retiredEnergy = 0;
+        for (var group : bay.groups()) {
+            if (group.spec().tier() != 1) continue;
+            retiredSpeed += group.spec().speed() * group.count();
+            retiredEnergy += group.spec().energy() * group.count();
+        }
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         restored.battery.add(restored.battery.capacity(), false);
         helper.assertTrue(bay.forceStack(type, 1, 15, cursor::set).equals("mcpl.ok.force_removed"),
@@ -2019,9 +1900,9 @@ public final class FusionGameTests {
         var returned = cursor.get();
         helper.assertTrue(!bay.hasMaintenance() && returned.is(type.item(1)) && returned.getCount() == 15
               && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
-              && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.ENERGY) == 12
-              && restored.battery.stored() == bay.capacity() && restored.workshop.output.reserved() == 0
-              && restored.workshop.output.amount() == 0, "Grade retrieval lost equipment, upgrades, or excess-only energy handling");
+              && bay.allocated(type, Upgrade.SPEED) == 8 - retiredSpeed && bay.withdrawable(type, Upgrade.ENERGY) == retiredEnergy
+              && restored.battery.stored() == bay.capacity() && machine.output().reserved() == 0
+              && machine.output().amount() == 0, "Grade retrieval lost equipment, upgrades, or excess-only energy handling");
         helper.succeed();
     }
 
@@ -2029,40 +1910,43 @@ public final class FusionGameTests {
     public static void nativeFactoriesEnrichInParallelAndSurvivePacking(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.ENRICHMENT);
-        placePreset(helper, destination, LineDefinition.ENRICHMENT);
+        placeGraph(helper, origin, "enrichment");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
+        var node = line.graph.nodes.get(2);
+        var bay = node.devices();
         var type = Type.ENRICHER;
         var basic = type.spec(0, 0, false, false).withTier(1);
-        helper.assertTrue(line.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
-              && line.devices.installShared(MekDevices.make(basic, 1), 1, type).equals("mcpl.ok.installed")
-              && line.devices.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.error.node_machine"),
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(MekDevices.make(basic, 1), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.error.node_machine"),
               "The enrichment preset did not classify or restrict its equipment");
         var level = helper.getLevel();
         var inputs = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
         helper.assertTrue(inputs.insertItem(0, new ItemStack(Items.RAW_IRON, 12), false).isEmpty(),
               "Input port did not accept the raw iron recipe material");
         line.battery.add(1_000_000, false);
-        line.workshop.tick(level);
-        var factory = line.devices.groups.lastEntry().getValue();
-        helper.assertTrue(line.devices.groups.firstEntry().getValue().batch.participants() == 1
-              && factory.batch.participants() == 3 && factory.idle() == 0 && line.workshop.output.reserved() == 16
+        line.graph.tick(line, level);
+        var factory = bay.groups.lastEntry().getValue();
+        helper.assertTrue(bay.groups.firstEntry().getValue().batch.participants() == 1
+              && factory.batch.participants() == 3 && factory.idle() == 0 && node.output().reserved() == 16
               && line.battery.stored() == 1_000_000 - 4 * MekDevices.enrichmentCost(basic),
               "Enrichment did not start 1 ordinary and 3 factory lanes");
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
         helper.assertTrue(packed.is(McplMod.CONTROLLER_ITEM.get()), "Enrichment did not pack into the common controller item");
         McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
-        helper.assertTrue(!restored.frozen() && restored.definition() == LineDefinition.ENRICHMENT && restored.workshop.output.reserved() == 16
-              && restored.devices.groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
+        var resumed = restored.graph.nodes.get(2);
+        helper.assertTrue(!restored.frozen() && resumed.output().reserved() == 16
+              && resumed.devices().groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
         int period = MekDevices.enrichmentPeriod(basic);
-        for (int tick = 1; tick < period; tick++) restored.workshop.tick(level);
+        for (int tick = 0; tick < period; tick++) restored.graph.tick(restored, level);
         var outputs = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
         ItemStack dust = outputs.extractItem(0, 64, false);
-        helper.assertTrue(dust.getCount() == 16 && ItemStack.isSameItemSameComponents(dust, ItemMachineRuntime.prototype(false))
-              && restored.workshop.input.amount() == 0, "Parallel lanes did not produce the real Mek recipe output");
+        helper.assertTrue(dust.getCount() == 16 && ItemStack.isSameItemSameComponents(dust, node.definition().outputItem())
+              && resumed.input().amount() == 0, "Parallel lanes did not produce the real Mek recipe output");
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restored.devices.removeToCursor(factory.id(), returned::set).equals("mcpl.ok.removed")
+        helper.assertTrue(resumed.devices().forceStack(type, 1, 1, returned::set).equals("mcpl.ok.force_removed")
               && returned.get().is(type.item(1)), "Returning a factory lost its grade");
         helper.succeed();
     }
@@ -2071,27 +1955,28 @@ public final class FusionGameTests {
     public static void tierInstallersReserveExactMachinesAndConsumeOnConversion(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.ENRICHMENT);
-        placePreset(helper, destination, LineDefinition.ENRICHMENT);
+        placeGraph(helper, origin, "enrichment");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
+        var node = line.graph.nodes.get(2);
+        var devices = node.devices();
         Type type = Type.ENRICHER;
-        helper.assertTrue(line.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
-              && line.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+        helper.assertTrue(devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
               "Could not install tier conversion equipment");
-        int ordinary = line.devices.groups.firstKey();
-        helper.assertTrue(line.devices.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem())) == 1
-              && line.devices.planAllocation(ordinary, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained"),
+        helper.assertTrue(devices.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem())) == 1
+              && devices.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained"),
               "Could not split the two ordinary devices");
-        var bay = line.workshop.installers;
+        var bay = node.installers();
         helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(2))) == 1
               && bay.request(1, bay.previewToken()).equals("mcpl.error.pilot_preview") && bay.stock() == 1,
               "An installer for which there was no prerequisite grade was consumed");
         bay.withdraw(1);
-        line.workshop.input.insert(3, false);
+        node.input().insert(3, false);
         line.battery.add(1_000_000, false);
-        line.workshop.tick(helper.getLevel());
-        helper.assertTrue(line.devices.groups.get(ordinary).batch != null, "The first ordinary group did not begin its batch");
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(devices.groups().stream().anyMatch(group -> group.spec().tier() == 0 && group.batch != null), "The first ordinary group did not begin its batch");
         helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(0), 2)) == 2
               && bay.request(2, bay.previewToken()).equals("mcpl.ok.queued")
               && bay.stock() == 2 && bay.free() == 0 && bay.cancel() && bay.free() == 2,
@@ -2099,20 +1984,21 @@ public final class FusionGameTests {
         helper.assertTrue(bay.request(2, bay.previewToken()).equals("mcpl.ok.queued"), "Could not queue the two conversions");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
-        var resumed = restored.workshop.installers;
+        var reloaded = restored.graph.nodes.get(2);
+        var resumed = reloaded.installers();
         helper.assertTrue(!restored.frozen() && resumed.busy() && resumed.stock() == 2 && resumed.free() == 0,
               "Saved conversion lost its reservation");
-        for (int tick = 0; tick < 200; tick++) restored.workshop.tick(helper.getLevel());
-        helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.workshop.output.amount() == 4
-              && restored.devices.groups().stream().allMatch(group -> group.spec().tier() == 1)
-              && restored.devices.groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
-              && restored.devices.allocated(type, Upgrade.SPEED) == 1,
+        for (int tick = 0; tick < 200; tick++) restored.graph.tick(restored, helper.getLevel());
+        helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.graph.nodes.get(3).input().amount() == 4
+              && reloaded.devices().groups().stream().allMatch(group -> group.spec().tier() == 1)
+              && reloaded.devices().groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
+              && reloaded.devices().allocated(type, Upgrade.SPEED) == 1,
               "Conversion lost equipment, material, or upgrades, or charged the wrong number of installers");
-        int firstBasic = restored.devices.groups.firstKey();
+        int firstBasic = reloaded.devices().groups.firstKey();
         helper.assertTrue(resumed.deposit(new ItemStack(MekDevices.factoryInstaller(1))) == 1
               && resumed.request(1, resumed.previewToken()).equals("mcpl.ok.factory_converted")
-              && restored.devices.groups.get(firstBasic).count() == 1
-              && restored.devices.groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.spec().speed() == 0),
+              && reloaded.devices().groups.get(firstBasic).count() == 1
+              && reloaded.devices().groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.spec().speed() == 0),
               "Advanced installer did not convert the first eligible basic group");
         helper.succeed();
     }
@@ -2121,54 +2007,42 @@ public final class FusionGameTests {
     public static void largeGradeRetrievalKeepsRemainingProgress(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
-        placePreset(helper, destination, LineDefinition.FUSION);
+        placeGraph(helper, origin, "fusion_fuel");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
+        var pump = line.graph.nodes.get(2);
         var pumps = new ItemStack(Type.PUMP.item(), 64);
-        helper.assertTrue(line.devices.installShared(pumps, 64, Type.ROTARY).equals("mcpl.error.node_machine"),
+        helper.assertTrue(pump.devices().installShared(pumps, 64, Type.ROTARY).equals("mcpl.error.node_machine"),
               "An unrelated node accepted the pumps");
-        helper.assertTrue(line.devices.installShared(pumps, 64, Type.PUMP).equals("mcpl.ok.installed")
-              && line.devices.installShared(pumps.copyWithCount(6), 6, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(pump.devices().installShared(pumps, 64, Type.PUMP).equals("mcpl.ok.installed")
+              && pump.devices().installShared(pumps.copyWithCount(6), 6, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not install a grade larger than one item stack");
-        var group = line.devices.groups.firstEntry().getValue();
-        line.runtime.pumpWater.insert(4_000, false);
-        group.batch = Batch.start(Work.pair(line.runtime.pumpWater, 50, line.runtime.pumpOutput, 1), 70, 10, 1);
+        var group = pump.devices().groups.firstEntry().getValue();
+        pump.input().insert(4_000, false);
+        group.batch = Batch.start(Work.pair(pump.input(), 50, pump.output(), 1), 70, 10, 1);
         helper.assertTrue(group.batch != null, "Could not start the test batch");
         group.batch.advance(3, 10);
 
         var registries = helper.getLevel().registryAccess();
-        var snapshot = line.saveCustomOnly(registries);
-        var devices = snapshot.getCompound("mcpl_state").getCompound("devices");
-        var oldSlots = new net.neoforged.neoforge.items.ItemStackHandler(9);
-        oldSlots.setStackInSlot(0, pumps);
-        var oldReturns = new CompoundTag();
-        oldReturns.put(Type.PUMP.key(), oldSlots.serializeNBT(registries));
-        devices.put("node_returns", oldReturns);
-        var oldOrder = new CompoundTag();
-        oldOrder.putInt("group", group.id());
-        oldOrder.putInt("count", 3);
-        oldOrder.putBoolean("local", true);
-        devices.put("maintenance", oldOrder);
-        loadLegacyFixture(restored, snapshot);
-        helper.assertTrue(!restored.frozen() && !restored.devices.hasMaintenance(), "Obsolete node retrieval stayed active");
-
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var restoredBay = restored.graph.nodes.get(2).devices();
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restored.devices.forceStack(Type.PUMP, 0, 70, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(restoredBay.forceStack(Type.PUMP, 0, 70, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == cursor.get().getMaxStackSize(),
               "The cursor did not receive exactly one legal item stack");
         helper.setBlock(origin, Blocks.AIR);
-        placePreset(helper, origin, LineDefinition.FUSION);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity reloaded = helper.getBlockEntity(origin);
-        loadLegacyFixture(reloaded, restored.saveCustomOnly(registries));
-        var remaining = reloaded.devices.groups.firstEntry().getValue();
+        reloaded.loadWithComponents(restored.saveCustomOnly(registries), registries);
+        var reloadedPump = reloaded.graph.nodes.get(2);
+        var remaining = reloadedPump.devices().groups.firstEntry().getValue();
         helper.assertTrue(!reloaded.frozen() && remaining.count() == 6 && remaining.batch != null && remaining.batch.participants() == 6
-              && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloaded.runtime.pumpOutput.reserved() == 6,
+              && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloadedPump.output().reserved() == 6,
               "Retrieval discarded the surviving machines' progress or corrupted reservations");
-        helper.assertTrue(!reloaded.saveCustomOnly(registries).getCompound("mcpl_state").getCompound("devices").contains("node_returns")
-              && reloaded.devices.forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.ok.force_removed")
-              && cursor.get().getCount() == 6 && reloaded.devices.groups.isEmpty() && reloaded.runtime.pumpOutput.reserved() == 0,
-              "The old slots survived or the remaining machines did not come off on the next click");
+        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.ok.force_removed")
+              && cursor.get().getCount() == 6 && reloadedPump.devices().groups.isEmpty() && reloadedPump.output().reserved() == 0,
+              "The remaining machines did not come off on the next click");
         helper.succeed();
     }
 }
