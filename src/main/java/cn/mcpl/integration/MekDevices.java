@@ -33,7 +33,9 @@ public final class MekDevices {
         ENRICHER("enrichment_chamber", true, false, true),
         OXIDIZER("chemical_oxidizer", true, false, true),
         DISSOLUTION("chemical_dissolution_chamber", true, false, true),
-        CENTRIFUGE("isotopic_centrifuge", true, false, true);
+        CENTRIFUGE("isotopic_centrifuge", true, false, true),
+        CRUSHER("crusher", true, false, true),
+        REACTION_CHAMBER("pressurized_reaction_chamber", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -49,15 +51,23 @@ public final class MekDevices {
 
         public String key() { return path; }
         public Item item() { return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", path)); }
+        private FactoryType factoryType() {
+            return switch (this) {
+                case ENRICHER -> FactoryType.ENRICHING;
+                case CRUSHER -> FactoryType.CRUSHING;
+                default -> null;
+            };
+        }
+        public boolean supportsFactories() { return factoryType() != null; }
         public Item item(int tier) {
             if (tier == 0) return item();
-            if (this != ENRICHER) throw new IllegalArgumentException("Device has no factory tiers");
-            return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], FactoryType.ENRICHING).asItem();
+            if (!supportsFactories()) throw new IllegalArgumentException("Device has no factory tiers");
+            return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], factoryType()).asItem();
         }
 
         int tierOf(ItemStack stack) {
             if (stack.is(item())) return 0;
-            if (this == ENRICHER) {
+            if (supportsFactories()) {
                 for (int tier = 1; tier <= FactoryTier.values().length; tier++) {
                     if (stack.is(item(tier))) return tier;
                 }
@@ -78,7 +88,7 @@ public final class MekDevices {
             };
         }
         public boolean valid(Spec spec) {
-            return path.equals(spec.type()) && (spec.tier() == 0 || this == ENRICHER) && (standard || spec.speed() == 0 && spec.energy() == 0)
+            return path.equals(spec.type()) && (spec.tier() == 0 || supportsFactories()) && (standard || spec.speed() == 0 && spec.energy() == 0)
                   && (this == DISSOLUTION || spec.chemical() == 0) && (filter || !spec.filter()) && (muffling || !spec.muffling());
         }
 
@@ -96,10 +106,13 @@ public final class MekDevices {
                 case OXIDIZER -> MekanismConfig.storage.chemicalOxidizer.get();
                 case DISSOLUTION -> MekanismConfig.storage.chemicalDissolutionChamber.get();
                 case CENTRIFUGE -> MekanismConfig.storage.isotopicCentrifuge.get();
+                case CRUSHER -> MekanismConfig.storage.crusher.get();
+                case REACTION_CHAMBER -> MekanismConfig.storage.pressurizedReactionBase.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
-                base = checked(Math.max(base * 0.5, MekanismConfig.usage.enrichmentChamber.get()) * channels(spec.tier()));
+                long usage = this == CRUSHER ? MekanismConfig.usage.crusher.get() : MekanismConfig.usage.enrichmentChamber.get();
+                base = checked(Math.max(base * 0.5, usage) * channels(spec.tier()));
             }
             return checked(base * Math.pow(multiplier(), spec.energy() / 8.0));
         }
@@ -254,10 +267,14 @@ public final class MekDevices {
     }
 
     public static long enrichmentCost(Spec spec) {
-        return checked(Math.ceil(MekanismConfig.usage.enrichmentChamber.get() * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
+        return stepCost(Type.ENRICHER, spec);
     }
 
     public static long stepCost(Type type, Spec spec) {
+        return stepCost(type, spec, 0);
+    }
+
+    public static long stepCost(Type type, Spec spec, long recipeEnergy) {
         long base = switch (type) {
             case PUMP -> MekanismConfig.usage.electricPump.get();
             case ROTARY -> MekanismConfig.usage.rotaryCondensentrator.get();
@@ -265,9 +282,12 @@ public final class MekDevices {
             case OXIDIZER -> MekanismConfig.usage.chemicalOxidizer.get();
             case DISSOLUTION -> MekanismConfig.usage.chemicalDissolutionChamber.get();
             case CENTRIFUGE -> MekanismConfig.usage.isotopicCentrifuge.get();
+            case CRUSHER -> MekanismConfig.usage.crusher.get();
+            case ENRICHER -> MekanismConfig.usage.enrichmentChamber.get();
+            case REACTION_CHAMBER -> MekanismConfig.usage.pressurizedReactionBase.get();
             default -> 0;
         };
-        return checked(Math.ceil(base * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
+        return checked(Math.ceil(Math.addExact(base, recipeEnergy) * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
     }
 
     private static double multiplier() { return MekanismConfig.general.maxUpgradeMultiplier.get(); }

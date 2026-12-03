@@ -213,6 +213,7 @@ final class GraphPanel {
               : GraphEditor.machineTitle(node.machine());
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
         var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(GraphDefinition.OUT);
+        if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
         var icon = port != null ? port.material().item() : ItemStack.EMPTY;
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
         String detail = port == null ? Component.translatable("mcpl.graph.unbound").getString() : port.material().name().getString();
@@ -223,7 +224,7 @@ final class GraphPanel {
     static PortPin pin(Node node, Port port) {
         if (port == null) return null;
         var ports = node.ports().stream().filter(candidate -> candidate.input() == port.input()).toList();
-        int y = ports.size() <= 1 ? 13 : 8 + ports.indexOf(port) * 9;
+        int y = ports.size() <= 1 ? 13 : ports.size() == 2 ? 8 + ports.indexOf(port) * 9 : 6 + ports.indexOf(port) * 6;
         return new PortPin(node, port, node.x() + (port.input() ? 0 : CARD_WIDTH), node.y() + y);
     }
 

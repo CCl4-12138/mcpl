@@ -18,11 +18,31 @@ final class BatchSaves {
     }
 
     static CompoundTag save(Batch batch, Tank input, Tank second, Tank output) {
-        Batch.State state = batch.state();
-        CompoundTag data = new CompoundTag();
+        CompoundTag data = saveState(batch);
         data.putLong("input", batch.process().inputs().get(input));
         if (second != null) data.putLong("second_input", batch.process().inputs().get(second));
         data.putLong("output", batch.process().outputs().get(output));
+        return data;
+    }
+
+    static CompoundTag save(Batch batch, Map<String, Tank> tanks) {
+        var data = saveState(batch);
+        var inputs = new CompoundTag();
+        var outputs = new CompoundTag();
+        tanks.forEach((key, tank) -> {
+            Long input = batch.process().inputs().get(tank);
+            Long output = batch.process().outputs().get(tank);
+            if (input != null) inputs.putLong(key, input);
+            if (output != null) outputs.putLong(key, output);
+        });
+        data.put("inputs", inputs);
+        data.put("outputs", outputs);
+        return data;
+    }
+
+    private static CompoundTag saveState(Batch batch) {
+        Batch.State state = batch.state();
+        CompoundTag data = new CompoundTag();
         data.putInt("participants", state.participants());
         data.putInt("period", state.period());
         data.putLong("cost", state.stepCost());
@@ -43,6 +63,34 @@ final class BatchSaves {
     }
 
     static Batch load(CompoundTag data, Tank input, Tank second, Tank output, int maximum) {
+        Process process = second == null ? Work.pair(input, data.getLong("input"), output, data.getLong("output"))
+              : new Process(Map.of(input, data.getLong("input"), second, data.getLong("second_input")),
+                    Map.of(output, data.getLong("output")));
+        return load(data, process, maximum);
+    }
+
+    static Batch load(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, int maximum) {
+        var inputs = readMaterials(data.getCompound("inputs"), node, tanks, true);
+        var outputs = readMaterials(data.getCompound("outputs"), node, tanks, false);
+        if (inputs.size() != node.ports().stream().filter(GraphDefinition.Port::input).count()) {
+            throw new IllegalArgumentException("Batch is missing inputs");
+        }
+        return load(data, new Process(inputs, outputs), maximum);
+    }
+
+    private static Map<Tank, Long> readMaterials(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, boolean input) {
+        var materials = new HashMap<Tank, Long>();
+        for (String key : data.getAllKeys()) {
+            var port = node.port(key);
+            if (port == null || port.input() != input || !data.contains(key, Tag.TAG_LONG)) {
+                throw new IllegalArgumentException("Invalid batch material port " + key);
+            }
+            materials.put(tanks.get(key), data.getLong(key));
+        }
+        return materials;
+    }
+
+    private static Batch load(CompoundTag data, Process process, int maximum) {
         int participants = data.getInt("participants");
         ListTag entries = data.getList("progress", Tag.TAG_COMPOUND);
         if (participants <= 0 || participants > maximum || entries.size() > participants) {
@@ -55,9 +103,6 @@ final class BatchSaves {
                 throw new IllegalArgumentException("Duplicate progress bucket");
             }
         }
-        Process process = second == null ? Work.pair(input, data.getLong("input"), output, data.getLong("output"))
-              : new Process(Map.of(input, data.getLong("input"), second, data.getLong("second_input")),
-                    Map.of(output, data.getLong("output")));
         return Batch.restore(process,
               new Batch.State(participants, data.getInt("period"), data.getLong("cost"), buckets, data.getInt("cursor")));
     }

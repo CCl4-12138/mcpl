@@ -34,27 +34,30 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     public enum Machine {
         ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
         ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
-        OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE);
+        OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
+        CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
         public Type device() { return device; }
     }
 
-    public record Port(String id, boolean input, GraphMaterial material, boolean discard) {
+    public record Port(String id, boolean input, GraphMaterial material, boolean discard, boolean overflow) {
         static final Codec<Port> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.STRING.fieldOf("id").forGetter(Port::id),
               Codec.BOOL.fieldOf("input").forGetter(Port::input),
               GraphMaterial.CODEC.fieldOf("type").forGetter(Port::material),
-              Codec.BOOL.optionalFieldOf("discard", false).forGetter(Port::discard)
+              Codec.BOOL.optionalFieldOf("discard", false).forGetter(Port::discard),
+              Codec.BOOL.optionalFieldOf("overflow", false).forGetter(Port::overflow)
         ).apply(builder, Port::new));
 
         public Port(String id, boolean input, GraphMaterial material) { this(id, input, material, false); }
+        public Port(String id, boolean input, GraphMaterial material, boolean discard) { this(id, input, material, discard, false); }
 
         public Port {
             if (id.isEmpty() || id.length() > 24 || !id.matches("[a-z_]+")) throw new IllegalArgumentException("Invalid port ID");
             material.validate();
-            if (discard && (input || material.medium() == Medium.CHEMICAL
+            if (discard && overflow || (discard || overflow) && (input || material.medium() == Medium.CHEMICAL
                   && !ChemicalDisposal.canDiscard(new mekanism.api.chemical.ChemicalStack(material.chemical(), 1)))) {
                 throw new IllegalArgumentException("Cannot discard material at port " + id);
             }
@@ -198,7 +201,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
         if (node.external()) {
             boolean outputNode = node.kind() == Kind.OUTPUT;
-            if (node.ports().size() != 1 || node.externalPort().input() != outputNode || node.externalPort().discard()
+            if (node.ports().size() != 1 || node.externalPort().input() != outputNode || node.externalPort().discard() || node.externalPort().overflow()
                   || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty() || node.machine() != Machine.ENRICHING) {
                 throw new IllegalArgumentException("Invalid external node " + node.id());
             }
@@ -209,8 +212,20 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     private static boolean validMachinePorts(Node node) {
         Port input = node.port(IN), output = node.port(OUT);
+        if (node.machine() == Machine.REACTING) {
+            var fluid = node.port(GraphRecipes.FLUID_IN);
+            var chemical = node.port(GraphRecipes.SECOND_IN);
+            var secondary = node.port(GraphRecipes.SECONDARY);
+            int outputs = (output == null ? 0 : 1) + (secondary == null ? 0 : 1);
+            return matchesPort(input, true, Medium.ITEM) && matchesPort(fluid, true, Medium.FLUID)
+                  && matchesPort(chemical, true, Medium.CHEMICAL) && outputs > 0 && node.ports().size() == 3 + outputs
+                  && (output == null || matchesPort(output, false, Medium.ITEM))
+                  && (secondary == null || matchesPort(secondary, false, Medium.CHEMICAL))
+                  && (outputs == 2 || node.ports().stream().noneMatch(port -> port.discard() || port.overflow()))
+                  && node.ports().stream().anyMatch(port -> !port.input() && !port.discard());
+        }
         if (input == null || output == null || !input.input() || output.input()
-              || output.discard() && node.machine() != Machine.SEPARATING) return false;
+              || (output.discard() || output.overflow()) && node.machine() != Machine.SEPARATING) return false;
         var in = input.material().medium();
         var out = output.material().medium();
         if (node.machine() == Machine.SEPARATING) {
@@ -227,7 +242,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
         if (node.ports().size() != 2) return false;
         return switch (node.machine()) {
-            case ENRICHING -> in == Medium.ITEM && out == Medium.ITEM;
+            case ENRICHING, CRUSHING -> in == Medium.ITEM && out == Medium.ITEM;
             case OXIDIZING -> in == Medium.ITEM && out == Medium.CHEMICAL;
             case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
             case ACTIVATING, CENTRIFUGING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
@@ -236,12 +251,17 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         };
     }
 
+    private static boolean matchesPort(Port port, boolean input, Medium medium) {
+        return port != null && port.input() == input && port.material().medium() == medium;
+    }
+
     void validateRecipes(Level level) {
         for (Node node : nodes) {
             if (node.kind() == Kind.MACHINE) {
                 boolean valid;
-                if (node.machine() == Machine.ENRICHING) {
-                    ItemStack output = EnrichmentRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()), node.inputItem());
+                if (node.machine().device() != null && node.machine().device().supportsFactories()) {
+                    ItemStack output = ItemMachineRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()),
+                          node.machine().device(), node.inputItem());
                     valid = node.ports().size() == 2 && !output.isEmpty() && node.ports().stream().noneMatch(Port::discard)
                           && ItemStack.isSameItemSameComponents(output, node.outputItem());
                 } else valid = GraphRecipes.resolve(level, node) != null;
@@ -276,6 +296,6 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     }
 
     static long bufferCapacity(GraphMaterial material) {
-        return material.medium() == Medium.ITEM ? EnrichmentRuntime.BUFFER_CAPACITY : 1_000_000;
+        return material.medium() == Medium.ITEM ? ItemMachineRuntime.BUFFER_CAPACITY : 1_000_000;
     }
 }

@@ -455,8 +455,8 @@ final class DeviceBay {
         return installers != null && installers.busy();
     }
 
-    String convertFactoryGroups(List<FactoryInstallers.Target> plan, int from) {
-        if (!accepts(Type.ENRICHER) || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
+    String convertFactoryGroups(Type type, List<FactoryInstallers.Target> plan, int from) {
+        if (!type.supportsFactories() || !accepts(type) || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
         record Conversion(Group source, Spec destination, int count) {}
         var changes = new ArrayList<Conversion>();
         var newGroups = new HashSet<Spec>();
@@ -465,7 +465,8 @@ final class DeviceBay {
             long capacity = capacity();
             for (var entry : plan) {
                 Group source = groups.get(entry.group());
-                if (source == null || source.spec().tier() != from || entry.count() <= 0 || entry.count() > source.count()) {
+                if (source == null || !source.spec().type().equals(type.key()) || source.spec().tier() != from
+                      || entry.count() <= 0 || entry.count() > source.count()) {
                     return "mcpl.error.pilot_preview";
                 }
                 if (source.idle() < entry.count()) return "mcpl.ok.queued";
@@ -473,7 +474,7 @@ final class DeviceBay {
                 if (find(destination) == null) newGroups.add(destination);
                 if (entry.count() == source.count()) emptied++;
                 capacity = Math.addExact(capacity, Math.multiplyExact(
-                      Type.ENRICHER.capacity(destination) - Type.ENRICHER.capacity(source.spec()), entry.count()));
+                      type.capacity(destination) - type.capacity(source.spec()), entry.count()));
                 changes.add(new Conversion(source, destination, entry.count()));
             }
             if (groups.size() - emptied + newGroups.size() > MAX_GROUPS || nextId > Integer.MAX_VALUE - newGroups.size()) {

@@ -92,7 +92,7 @@ final class LineMachinePanel {
                   .click((element, mx, my) -> useMachineSlot(selected)));
             addButton(screen, addWidget, x, 59, 41, tierLabel(rank), () -> chooseTier(selected));
         }
-        if (type() == MekDevices.Type.ENRICHER) addInstaller(screen, addWidget);
+        if (type().supportsFactories()) addInstaller(screen, addWidget);
         if (graphNode != null) {
             screen.addGraphSlot(addWidget, graphNode, true, 198, 19);
             screen.addGraphSlot(addWidget, graphNode, false, 220, 19);
@@ -191,7 +191,7 @@ final class LineMachinePanel {
                   return true;
               }));
         addButton(screen, addWidget, 161, 87, 71, Component.translatable("mcpl.pilot.confirm_button"), () -> {
-            if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), this::state));
+            if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), type(), this::state));
         });
     }
 
@@ -255,7 +255,7 @@ final class LineMachinePanel {
         return List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.CHEMICAL, Upgrade.FILTER, Upgrade.MUFFLING).stream().filter(type()::supports).toList();
     }
 
-    private int tierCount() { return type() == MekDevices.Type.ENRICHER ? 5 : 1; }
+    private int tierCount() { return type().supportsFactories() ? 5 : 1; }
     private static int machineX(int rank) { return 8 + 46 * rank; }
     private static int upgradeX(int index, int count) { return 8 + (count == 4 ? 56 : 75) * index; }
     private static int upgradeWidth(int count) { return count == 4 ? 34 : 46; }
@@ -383,7 +383,7 @@ final class LineMachinePanel {
                 centered(graphics, font, Component.literal("→"), (tankX(tankInputs - 1) + 18 + tankX(tankInputs)) / 2, 55, 18);
             }
         }
-        if (type() == MekDevices.Type.ENRICHER) {
+        if (type().supportsFactories()) {
             var preview = installer();
             int from = preview.getInt("from");
             Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.pilot.insert_installer")

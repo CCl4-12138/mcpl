@@ -328,11 +328,11 @@ public final class FusionGameTests {
         var nodes = java.util.List.of(
               new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.LEFT.getSerializedName(), 8, 40),
               new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    EnrichmentRuntime.RECIPE.toString(), "", 83, 40),
+                    ItemMachineRuntime.RECIPE.toString(), "", 83, 40),
               new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.RIGHT.getSerializedName(), 162, 40),
               new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.TOP.getSerializedName(), 8, 86),
               new GraphDefinition.Node(5, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    EnrichmentRuntime.RECIPE.toString(), "", 83, 86),
+                    ItemMachineRuntime.RECIPE.toString(), "", 83, 86),
               new GraphDefinition.Node(6, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.BOTTOM.getSerializedName(), 162, 86));
         var definition = new GraphDefinition("Parallel test", nodes, java.util.List.of(
               new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
@@ -642,7 +642,7 @@ public final class FusionGameTests {
         line.importBlueprint(LineBlueprint.builtin("enrichment"));
         var machine = line.graph.nodes.get(2).machine();
         var type = Type.ENRICHER;
-        long base = EnrichmentRuntime.BUFFER_CAPACITY;
+        long base = ItemMachineRuntime.BUFFER_CAPACITY;
         helper.assertTrue(machine.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
               && machine.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed")
               && machine.input.capacity() == 5 * base && machine.output.capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
@@ -832,6 +832,108 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 220)
+    public static void ethyleneBlueprintResumesAndRoutesBothProducts(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var level = helper.getLevel();
+        prepareBiomassLine(helper, line, "ethene", 2);
+        var crusher = line.graph.nodes.get(4).machine();
+        helper.assertTrue(crusher.installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
+              && crusher.installers.request(1, crusher.installers.previewToken()).equals("mcpl.ok.factory_converted")
+              && crusher.devices.groups().iterator().next().spec().tier() == 1
+              && crusher.input.capacity() == 3L * ItemMachineRuntime.BUFFER_CAPACITY, "Could not upgrade the crusher to a three-lane factory");
+        var chamber = line.graph.nodes.get(5);
+        var group = chamber.devices().groups().iterator().next();
+        for (int tick = 0; tick < 600 && group.batch == null; tick++) biomassTick(line, level);
+        var saved = group.batch;
+        helper.assertTrue(saved != null && saved.period() == 100 && saved.stepCost() == MekDevices.stepCost(Type.REACTION_CHAMBER, group.spec())
+              && chamber.output().reserved() == 1 && chamber.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
+              "The ethylene reaction must reserve both products and use Mekanism's duration and power");
+        var registries = level.registryAccess();
+        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        var reloaded = restored.graph.nodes.get(5);
+        var batch = reloaded.devices().groups().iterator().next().batch;
+        helper.assertTrue(batch != null && batch.state().equals(saved.state()) && batch.process().inputs().size() == 3
+              && reloaded.output().reserved() == 1 && reloaded.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
+              "Reloading lost reaction inputs, progress or one of the output reservations");
+        var solidOut = restored.graph.nodes.get(7).input();
+        solidOut.insert(solidOut.capacity() - 1, false);
+        var ethylene = restored.graph.nodes.get(6).input();
+        for (int tick = 0; tick < 600 && ethylene.amount() < 200; tick++) biomassTick(restored, level);
+        var gas = restored.chemicalPort(RelativeSide.FRONT.getDirection(restored.facing())).extractChemical(0, 500, Action.EXECUTE);
+        helper.assertTrue(gas.is(MekanismChemicals.ETHENE) && gas.getAmount() == 200
+              && solidOut.space() == 0 && reloaded.output().amount() == 0,
+              "Two bamboo must produce 200 mB of ethylene with substrate overflow and a full item outlet");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void hdpeBlueprintMakesPelletsAndClearsExcessGas(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        prepareBiomassLine(helper, line, "hdpe_pellets", 1);
+        var chamber = line.graph.nodes.get(7);
+        var group = chamber.devices().groups().iterator().next();
+        for (int tick = 0; tick < 750 && group.batch == null; tick++) biomassTick(line, level);
+        var batch = group.batch;
+        helper.assertTrue(batch != null && batch.period() == 60 && batch.process().outputs().size() == 1
+              && batch.stepCost() == MekDevices.stepCost(Type.REACTION_CHAMBER, group.spec(), 1_000)
+              && batch.process().inputs().get(chamber.input()) == 1L
+              && batch.process().inputs().get(chamber.tanks().get(GraphRecipes.FLUID_IN)) == 50L
+              && batch.process().inputs().get(chamber.tanks().get(GraphRecipes.SECOND_IN)) == 10L,
+              "HDPE must consume one substrate, 50 mB liquid ethylene and 10 mB oxygen with recipe-specific power");
+
+        var oxygen = line.graph.nodes.get(3).tanks().get(GraphRecipes.SECONDARY);
+        var ethylene = line.graph.nodes.get(5).tanks().get(GraphRecipes.SECONDARY);
+        var oxygenIn = chamber.tanks().get(GraphRecipes.SECOND_IN);
+        var rotaryIn = line.graph.nodes.get(6).input();
+        oxygenIn.insert(oxygenIn.space() - 4, false);
+        rotaryIn.insert(rotaryIn.space() - 6, false);
+        oxygen.insert(100, false);
+        ethylene.insert(100, false);
+        biomassTick(line, level);
+        helper.assertTrue(line.graph.moved(8) == 4 && line.graph.moved(5) == 6 && ethylene.amount() == 0 && oxygen.amount() <= 1,
+              "Overflow must fill the receiving ports before disposing of excess gas");
+        var output = line.itemPort(RelativeSide.FRONT.getDirection(line.facing()));
+        for (int tick = 0; tick < 150 && output.getStackInSlot(0).isEmpty(); tick++) biomassTick(line, level);
+        var pellets = output.extractItem(0, 64, false);
+        helper.assertTrue(pellets.is(MekanismItems.HDPE_PELLET) && pellets.getCount() == 1, "One bamboo did not yield an HDPE pellet");
+        helper.succeed();
+    }
+
+    private static void prepareBiomassLine(GameTestHelper helper, LineBlockEntity line, String id, int bamboo) {
+        var blueprint = LineBlueprint.builtin(id);
+        line.importBlueprint(LineBlueprint.decode(blueprint.encode()));
+        for (var state : line.graph.nodes.values()) {
+            if (state.devices() == null) continue;
+            var node = state.definition();
+            var type = node.machine().device();
+            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install " + type);
+            var holder = helper.getLevel().getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).orElseThrow();
+            helper.assertTrue(GraphRecipes.choices(node.machine(), holder).stream().anyMatch(choice ->
+                  choice.ports().equals(node.ports().stream().map(port -> new GraphDefinition.Port(port.id(), port.input(), port.material())).toList())),
+                  "Could not select " + node.recipe());
+        }
+        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var items = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 2_000),
+              net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 2_000
+              && items.insertItem(0, new ItemStack(Items.BAMBOO, bamboo), false).isEmpty(), "The input faces rejected the feedstock");
+    }
+
+    private static void biomassTick(LineBlockEntity line, net.minecraft.world.level.Level level) {
+        line.battery.add(line.battery.capacity(), false);
+        line.graph.tick(line, level);
+    }
+
+    @GameTest(template = "internal_test")
     public static void editableBuiltInFissileFuelSurvivesReloadAndReachesOutlet(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
@@ -1372,7 +1474,7 @@ public final class FusionGameTests {
         for (int tick = 1; tick < period; tick++) restored.workshop.tick(level);
         var outputs = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
         ItemStack dust = outputs.extractItem(0, 64, false);
-        helper.assertTrue(dust.getCount() == 16 && ItemStack.isSameItemSameComponents(dust, EnrichmentRuntime.prototype(false))
+        helper.assertTrue(dust.getCount() == 16 && ItemStack.isSameItemSameComponents(dust, ItemMachineRuntime.prototype(false))
               && restored.workshop.input.amount() == 0, "Parallel lanes did not produce the real Mek recipe output");
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(restored.devices.removeToCursor(factory.id(), returned::set).equals("mcpl.ok.removed")

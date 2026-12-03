@@ -252,13 +252,13 @@ public final class LineMenu extends AbstractContainerMenu {
             case FACTORY_APPLY -> {
                 var installers = installerBay(target);
                 if (installers == null) yield "mcpl.error.selection";
-                resultNode = nodeKey(target, Type.ENRICHER);
+                resultNode = nodeKey(target, installers.type);
                 yield installers.request(count, settings);
             }
             case FACTORY_CANCEL -> {
                 var installers = installerBay(target);
                 if (installers == null) yield "mcpl.error.selection";
-                resultNode = nodeKey(target, Type.ENRICHER);
+                resultNode = nodeKey(target, installers.type);
                 yield installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
             case POOL_CANCEL -> {
@@ -380,7 +380,7 @@ public final class LineMenu extends AbstractContainerMenu {
             if (count == 0) return "mcpl.error.empty";
             setCarried(prototype.copyWithCount(count));
         } else {
-            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !first && node.machine() != null
+            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !first && node.definition().kind() == GraphDefinition.Kind.MACHINE
                   || !ItemStack.isSameItemSameComponents(prototype, carried)) return "mcpl.error.container";
             int count = (int) tank.insert(carried.getCount(), false);
             if (count == 0) return "mcpl.error.limit";
@@ -421,7 +421,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private String moveInstaller(Player player, boolean deposit, int target, int options) {
         var bay = installerBay(target);
         if (bay == null) return "mcpl.error.selection";
-        resultNode = nodeKey(target, Type.ENRICHER);
+        resultNode = nodeKey(target, bay.type);
         if (deposit) {
             if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
             Slot slot = options == -1 ? null : slots.get(options);

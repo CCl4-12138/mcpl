@@ -6,6 +6,7 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.TowerHeat;
 import cn.mcpl.core.WaterRouter;
 import cn.mcpl.core.Work;
+import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
@@ -71,23 +72,31 @@ final class GraphMachine {
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
     }
 
     private void queuePump(Node node, DeviceBay.Group group, Process process, LinePower power) {
-        if (group.spec().filter()) queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), 1, power);
+        if (group.spec().filter()) queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), 1, 0, power);
     }
 
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
           LinePower power) {
         var spec = group.spec();
-        int base = node.machine().device() == Type.OXIDIZER ? TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED
-              : TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
+        if (group.batch != null) {
+            queueProgress(node, group, process, group.batch.period(), 1, 0, power);
+            return;
+        }
+        if (process == null) return;
+        int base = switch (node.machine()) {
+            case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
+            case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
+            default -> operation.duration();
+        };
         int period = MekDevices.progressPeriod(spec, base);
-        if (group.batch == null && process != null && operation.perTickChemical()) {
+        if (operation.perTickChemical()) {
             var inputs = new HashMap<>(process.inputs());
             var reagent = tanks.get(GraphRecipes.SECOND_IN);
             try {
@@ -99,15 +108,15 @@ final class GraphMachine {
             process = new Process(inputs, process.outputs());
             if (reason.equals("ready")) reason = processReason(process);
         }
-        queueProgress(node, group, process, period, MekDevices.progressOperations(spec, base), power);
+        queueProgress(node, group, process, period, MekDevices.progressOperations(spec, base), operation.extraEnergy(), power);
     }
 
-    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, LinePower power) {
+    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy, LinePower power) {
         var batch = group.batch;
         if (batch == null && process == null) return;
         long cost;
         try {
-            cost = batch == null ? MekDevices.stepCost(node.machine().device(), group.spec()) : batch.stepCost();
+            cost = batch == null ? MekDevices.stepCost(node.machine().device(), group.spec(), recipeEnergy) : batch.stepCost();
         } catch (ArithmeticException error) {
             reason = "power";
             return;
@@ -262,7 +271,8 @@ final class GraphMachine {
             ListTag batches = new ListTag();
             for (var group : devices.groups()) {
                 if (group.batch == null) continue;
-                var batch = BatchSaves.save(group.batch, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT));
+                var batch = tanks.containsKey(GraphRecipes.FLUID_IN) ? BatchSaves.save(group.batch, tanks)
+                      : BatchSaves.save(group.batch, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT));
                 batch.putInt("group", group.id());
                 batches.add(batch);
             }
@@ -282,7 +292,7 @@ final class GraphMachine {
         });
     }
 
-    void load(HolderLookup.Provider registries, Map<String, Tank> tanks, CompoundTag state) {
+    void load(HolderLookup.Provider registries, Node node, Map<String, Tank> tanks, CompoundTag state) {
         if (towers != null) {
             towers.load(state.getCompound("towers"));
             towerFeed.restore(state.getInt("tower_feed"));
@@ -292,8 +302,8 @@ final class GraphMachine {
                 var entry = (CompoundTag) raw;
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
-                group.batch = BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN),
-                      tanks.get(GraphDefinition.OUT), group.count());
+                group.batch = node.machine() == Machine.REACTING ? BatchSaves.load(entry, node, tanks, group.count())
+                      : BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT), group.count());
             }
         }
     }

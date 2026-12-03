@@ -60,6 +60,8 @@ public final class McplJeiPlugin implements IModPlugin {
     @Override public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
         categories.clear();
         register(registration, Machine.ENRICHING, RecipeViewerRecipeType.ENRICHING, null);
+        register(registration, Machine.CRUSHING, RecipeViewerRecipeType.CRUSHING, null);
+        register(registration, Machine.REACTING, RecipeViewerRecipeType.REACTION, null);
         register(registration, Machine.EVAPORATING, RecipeViewerRecipeType.EVAPORATING, null);
         register(registration, Machine.SEPARATING, RecipeViewerRecipeType.SEPARATING, null);
         register(registration, Machine.ROTARY, RecipeViewerRecipeType.CONDENSENTRATING, Medium.CHEMICAL);

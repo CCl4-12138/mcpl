@@ -6,6 +6,7 @@ import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.MekDevices;
+import cn.mcpl.integration.MekDevices.Type;
 import java.util.List;
 import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
@@ -20,8 +21,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
-/** Item buffers for the fixed raw iron enrichment preset. */
-final class EnrichmentRuntime {
+/** Shared timed processing for single-item recipes and their factories. */
+final class ItemMachineRuntime {
     static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
     private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
     static final int BUFFER_CAPACITY = 4096;
@@ -31,21 +32,24 @@ final class EnrichmentRuntime {
     final DeviceBay devices;
     private final LineBlockEntity host;
     private final int node;
+    private final Type type;
     private final ResourceLocation recipeId;
     private final ItemStack inputItem;
     private final ItemStack outputItem;
     private final EnergyScheduler energy = new EnergyScheduler();
 
-    private record Job(EnrichmentRuntime machine, DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
+    private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
-    EnrichmentRuntime(LineBlockEntity host) {
-        this(host, host.devices, 0, RECIPE, prototype(true), prototype(false));
+    ItemMachineRuntime(LineBlockEntity host) {
+        this(host, host.devices, 0, Type.ENRICHER, RECIPE, prototype(true), prototype(false));
     }
 
-    EnrichmentRuntime(LineBlockEntity host, DeviceBay devices, int node, ResourceLocation recipeId, ItemStack inputItem, ItemStack outputItem) {
+    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
+          ItemStack inputItem, ItemStack outputItem) {
         this.host = host;
         this.devices = devices;
         this.node = node;
+        this.type = type;
         this.recipeId = recipeId;
         this.inputItem = inputItem;
         this.outputItem = outputItem;
@@ -53,23 +57,29 @@ final class EnrichmentRuntime {
         long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
         input = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
         output = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
-        installers = new FactoryInstallers(host, devices);
+        installers = new FactoryInstallers(host, devices, type);
     }
 
     static ItemStack prototype(boolean input) {
         return new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(DUST));
     }
 
-    static ItemStack recipeOutput(Level level, ResourceLocation id, ItemStack raw) {
+    private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Type type) {
         var actual = level.getRecipeManager().byKey(id).map(holder -> holder.value()).orElse(null);
-        if (!(actual instanceof ItemStackToItemStackRecipe recipe) || recipe.getType() != MekanismRecipeType.ENRICHING.get()) return ItemStack.EMPTY;
+        var expected = type == Type.CRUSHER ? MekanismRecipeType.CRUSHING : MekanismRecipeType.ENRICHING;
+        return actual instanceof ItemStackToItemStackRecipe recipe && recipe.getType() == expected.get() ? recipe : null;
+    }
+
+    static ItemStack recipeOutput(Level level, ResourceLocation id, Type type, ItemStack raw) {
+        var recipe = recipe(level, id, type);
+        if (recipe == null) return ItemStack.EMPTY;
         long needed = recipe.getInput().getNeededAmount(raw);
         return needed <= 0 || needed > raw.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(raw.copyWithCount((int) needed));
     }
 
     private Process recipe(Level level) {
-        var actual = level.getRecipeManager().byKey(recipeId).map(holder -> holder.value()).orElse(null);
-        if (!(actual instanceof ItemStackToItemStackRecipe recipe) || recipe.getType() != MekanismRecipeType.ENRICHING.get()) return null;
+        var recipe = recipe(level, recipeId, type);
+        if (recipe == null) return null;
         ItemStack raw = inputItem;
         long needed = recipe.getInput().getNeededAmount(raw);
         if (needed <= 0 || needed > raw.getMaxStackSize()) return null;
@@ -85,7 +95,7 @@ final class EnrichmentRuntime {
         if (recipe == null) return "recipe";
         if (input.amount() < recipe.inputs().get(input)) return "input";
         if (output.space() < recipe.outputs().get(output)) return "output";
-        return devices.groups().stream().anyMatch(group -> MekDevices.enrichmentCost(group.spec()) <= host.battery.stored())
+        return devices.groups().stream().anyMatch(group -> MekDevices.stepCost(type, group.spec()) <= host.battery.stored())
               ? "ready" : "power";
     }
 
@@ -93,7 +103,7 @@ final class EnrichmentRuntime {
         schedule(host, level, List.of(this), energy);
     }
 
-    static void schedule(LineBlockEntity host, Level level, List<EnrichmentRuntime> machines, EnergyScheduler energy) {
+    static void schedule(LineBlockEntity host, Level level, List<ItemMachineRuntime> machines, EnergyScheduler energy) {
         var power = new LinePower();
         for (var machine : machines) machine.collect(level, power);
         power.apply(host, energy);
@@ -112,14 +122,14 @@ final class EnrichmentRuntime {
 
     private Job job(DeviceBay.Group group, Process recipe) {
         if (group.batch != null) {
-            return new Job(this, group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
+            return new Job(group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
         }
         if (recipe == null) return null;
         int lanes = group.count() * group.channels();
         int period = MekDevices.enrichmentPeriod(group.spec());
         int operations = MekDevices.enrichmentOperations(group.spec());
         int maximum = (int) recipe.limit((long) lanes * operations);
-        return maximum == 0 ? null : new Job(this, group, recipe, period, MekDevices.enrichmentCost(group.spec()), maximum, period == 1);
+        return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.stepCost(type, group.spec()), maximum, period == 1);
     }
 
     private void advance(Job job, int grant, LinePower power) {

@@ -16,6 +16,7 @@ import mekanism.api.recipes.ElectrolysisRecipe;
 import mekanism.api.recipes.FluidToFluidRecipe;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import mekanism.api.recipes.ItemStackToChemicalRecipe;
+import mekanism.api.recipes.PressurizedReactionRecipe;
 import mekanism.api.recipes.RotaryRecipe;
 import mekanism.api.recipes.ingredients.ChemicalStackIngredient;
 import mekanism.api.recipes.ingredients.FluidStackIngredient;
@@ -38,18 +39,24 @@ public final class GraphRecipes {
     public static final ResourceLocation FILTERED_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/heavy_water");
     public static final String SECONDARY = "secondary";
     public static final String SECOND_IN = "second_input";
+    public static final String FLUID_IN = "fluid_input";
     private static final int MAX_CHOICES = 2_048;
 
     public record Choice(Machine machine, String id, List<Port> ports) {}
-    record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier, boolean perTickChemical) {
+    record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
+                     boolean perTickChemical, int duration, long extraEnergy) {
         Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier) {
-            this(inputs, outputs, energyMultiplier, false);
+            this(inputs, outputs, energyMultiplier, false, 0, 0);
         }
     }
 
     private GraphRecipes() {}
 
     static Operation resolve(Level level, Node node) {
+        if (node.machine() == Machine.REACTING) {
+            var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
+            return found instanceof PressurizedReactionRecipe recipe && !usesSpentWaste(recipe) ? react(node, recipe) : null;
+        }
         Port input = node.port(GraphDefinition.IN), output = node.port(GraphDefinition.OUT);
         if (input == null || output == null || !input.input() || output.input()
               || output.discard() && node.machine() != Machine.SEPARATING) return null;
@@ -137,7 +144,25 @@ public final class GraphRecipes {
         if (solid.isEmpty() || reagent.isEmpty()) return null;
         ChemicalStack result = recipe.getOutput(solid, reagent);
         return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, (long) solid.getCount(), SECOND_IN, reagent.getAmount()),
-              Map.of(GraphDefinition.OUT, result.getAmount()), 1, recipe.perTickUsage()) : null;
+              Map.of(GraphDefinition.OUT, result.getAmount()), 1, recipe.perTickUsage(), 0, 0) : null;
+    }
+
+    private static Operation react(Node node, PressurizedReactionRecipe recipe) {
+        Port solidPort = node.port(GraphDefinition.IN), fluidPort = node.port(FLUID_IN), chemicalPort = node.port(SECOND_IN);
+        if (solidPort == null || fluidPort == null || chemicalPort == null || recipe.getDuration() <= 0 || recipe.getEnergyRequired() < 0) return null;
+        var solid = item(solidPort.material(), recipe.getInputSolid());
+        var liquid = fluid(fluidPort.material(), recipe.getInputFluid());
+        var gas = chemical(chemicalPort.material(), recipe.getInputChemical());
+        if (solid.isEmpty() || liquid.isEmpty() || gas.isEmpty() || !recipe.test(solid, liquid, gas)) return null;
+        var result = recipe.getOutput(solid, liquid, gas);
+        Port itemOut = node.port(GraphDefinition.OUT), gasOut = node.port(SECONDARY);
+        if (result.item().isEmpty() ? itemOut != null : itemOut == null || !ItemStack.isSameItemSameComponents(result.item(), itemOut.material().item())) return null;
+        if (result.chemical().isEmpty() ? gasOut != null : gasOut == null || !matches(gasOut, result.chemical())) return null;
+        var outputs = new java.util.HashMap<String, Long>();
+        if (itemOut != null) outputs.put(GraphDefinition.OUT, (long) result.item().getCount());
+        if (gasOut != null) outputs.put(SECONDARY, result.chemical().getAmount());
+        return new Operation(Map.of(GraphDefinition.IN, (long) solid.getCount(), FLUID_IN, (long) liquid.getAmount(),
+              SECOND_IN, gas.getAmount()), outputs, 1, false, recipe.getDuration(), recipe.getEnergyRequired());
     }
 
     private static Operation infuse(Node node, Port input, Port output, ChemicalChemicalToChemicalRecipe recipe) {
@@ -197,6 +222,8 @@ public final class GraphRecipes {
             case ItemStackToChemicalRecipe oxidizing -> oxidizing.getOutputDefinition().stream().anyMatch(GraphRecipes::spent);
             case ChemicalDissolutionRecipe dissolving -> dissolving.getChemicalInput().testType(prototype)
                   || dissolving.getOutputDefinition().stream().anyMatch(GraphRecipes::spent);
+            case PressurizedReactionRecipe reaction -> reaction.getInputChemical().testType(prototype)
+                  || reaction.getOutputDefinition().stream().anyMatch(output -> spent(output.chemical()));
             case ChemicalChemicalToChemicalRecipe infusing -> infusing.getLeftInput().testType(prototype)
                   || infusing.getRightInput().testType(prototype) || infusing.getOutputDefinition().stream().anyMatch(GraphRecipes::spent);
             default -> false;
@@ -210,6 +237,8 @@ public final class GraphRecipes {
               port(GraphDefinition.OUT, false, new FluidStack(MekanismFluids.HEAVY_WATER.get(), 1)))));
         List<? extends RecipeHolder<?>> recipes = switch (machine) {
             case ENRICHING -> MekanismRecipeType.ENRICHING.getRecipes(level);
+            case CRUSHING -> MekanismRecipeType.CRUSHING.getRecipes(level);
+            case REACTING -> MekanismRecipeType.REACTION.getRecipes(level);
             case EVAPORATING -> MekanismRecipeType.EVAPORATING.getRecipes(level);
             case SEPARATING -> MekanismRecipeType.SEPARATING.getRecipes(level);
             case ROTARY -> MekanismRecipeType.ROTARY.getRecipes(level);
@@ -237,6 +266,8 @@ public final class GraphRecipes {
     private static void collectChoices(List<Choice> choices, Machine machine, RecipeHolder<?> holder) {
         RecipeType<?> expected = switch (machine) {
             case ENRICHING -> MekanismRecipeType.ENRICHING.get();
+            case CRUSHING -> MekanismRecipeType.CRUSHING.get();
+            case REACTING -> MekanismRecipeType.REACTION.get();
             case EVAPORATING -> MekanismRecipeType.EVAPORATING.get();
             case SEPARATING -> MekanismRecipeType.SEPARATING.get();
             case ROTARY -> MekanismRecipeType.ROTARY.get();
@@ -250,6 +281,7 @@ public final class GraphRecipes {
         if (holder.value().getType() != expected || usesSpentWaste(holder.value())) return;
         var id = holder.id().toString();
         switch (holder.value()) {
+            case PressurizedReactionRecipe recipe -> reactionChoices(choices, machine, id, recipe);
             case ItemStackToItemStackRecipe recipe -> {
                 for (var in : recipe.getInput().getRepresentations())
                     add(choices, machine, id, port(GraphDefinition.IN, true, in), port(GraphDefinition.OUT, false, recipe.getOutput(in)));
@@ -299,6 +331,25 @@ public final class GraphRecipes {
                 }
             }
             default -> {}
+        }
+    }
+
+    private static void reactionChoices(List<Choice> choices, Machine machine, String id, PressurizedReactionRecipe recipe) {
+        for (var solid : recipe.getInputSolid().getRepresentations()) {
+            for (var liquid : recipe.getInputFluid().getRepresentations()) {
+                for (var gas : recipe.getInputChemical().getRepresentations()) {
+                    if (choices.size() >= MAX_CHOICES) return;
+                    if (!recipe.test(solid, liquid, gas)) continue;
+                    var result = recipe.getOutput(solid, liquid, gas);
+                    var itemIn = port(GraphDefinition.IN, true, solid);
+                    var fluidIn = port(FLUID_IN, true, liquid);
+                    var chemicalIn = port(SECOND_IN, true, gas);
+                    if (result.item().isEmpty()) add(choices, machine, id, itemIn, fluidIn, chemicalIn, port(SECONDARY, false, result.chemical()));
+                    else if (result.chemical().isEmpty()) add(choices, machine, id, itemIn, fluidIn, chemicalIn, port(GraphDefinition.OUT, false, result.item()));
+                    else add(choices, machine, id, itemIn, fluidIn, chemicalIn,
+                          port(GraphDefinition.OUT, false, result.item()), port(SECONDARY, false, result.chemical()));
+                }
+            }
         }
     }
 

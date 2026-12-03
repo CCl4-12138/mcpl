@@ -156,7 +156,8 @@ final class GraphEditor {
         }
         if (hasFace) portButton.setMessage(Component.translatable("mcpl.graph.face"));
         else if (byproduct != null) {
-            portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep" : "mcpl.graph.discard"));
+            portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep"
+                  : byproduct.overflow() ? "mcpl.graph.discard" : "mcpl.graph.overflow"));
         }
     }
 
@@ -404,20 +405,24 @@ final class GraphEditor {
     }
 
     private static boolean isByproduct(Node node, String port) {
-        return !node.external() && node.machine() == Machine.SEPARATING
-              && (GraphDefinition.OUT.equals(port) || GraphRecipes.SECONDARY.equals(port));
+        var output = node.port(port);
+        return !node.external() && output != null && !output.input()
+              && (node.machine() == Machine.SEPARATING || node.machine() == Machine.REACTING)
+              && node.ports().stream().filter(candidate -> !candidate.input()).count() == 2;
     }
 
     private void toggleDiscard(Node node, Port byproduct) {
-        if (!byproduct.discard() && node.ports().stream().noneMatch(port -> !port.input() && port != byproduct && !port.discard())) {
+        boolean discard = byproduct.overflow();
+        boolean overflow = !byproduct.discard() && !byproduct.overflow();
+        if (discard && node.ports().stream().noneMatch(port -> !port.input() && port != byproduct && !port.discard())) {
             message("mcpl.graph.keep_one_output");
             return;
         }
         try {
-            var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), !port.discard()) : port).toList();
+            var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), discard, overflow) : port).toList();
             replace(new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine()));
             refreshNodeButtons();
-            message(byproduct.discard() ? "mcpl.graph.retain_byproduct" : "mcpl.graph.discard_byproduct");
+            message(discard ? "mcpl.graph.discard_byproduct" : overflow ? "mcpl.graph.overflow_byproduct" : "mcpl.graph.retain_byproduct");
         } catch (IllegalArgumentException error) {
             message("mcpl.error.protected_material");
         }
@@ -514,7 +519,7 @@ final class GraphEditor {
         if (pin == null) return;
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
         var label = Component.translatable(key).append(" · ").append(pin.port().material().name())
-              .append(pin.port().discard() ? " ×" : "");
+              .append(pin.port().discard() ? " ×" : pin.port().overflow() ? " ↘" : "");
         if (isByproduct(pin.node(), pin.port().id())) {
             graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.graph.byproduct_hint")), x, y);
         } else {

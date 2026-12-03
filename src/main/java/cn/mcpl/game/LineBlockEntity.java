@@ -49,7 +49,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     final TowerBay towers = new TowerBay(this);
     private LineDefinition definition;
     FusionRuntime runtime;
-    EnrichmentRuntime workshop;
+    ItemMachineRuntime workshop;
     GraphRuntime graph;
     private FusionLayout fusionLayout;
     private List<LinePort> fusionPorts = List.of();
@@ -72,7 +72,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         this.definition = definition;
         runtime = definition == LineDefinition.FUSION ? new FusionRuntime(this) : null;
         setFusionLayout(definition == LineDefinition.FUSION ? FusionLayout.builtin() : null);
-        workshop = definition == LineDefinition.ENRICHMENT ? new EnrichmentRuntime(this) : null;
+        workshop = definition == LineDefinition.ENRICHMENT ? new ItemMachineRuntime(this) : null;
         portTanks.clear();
         for (LinePort port : definition.ports()) {
             switch (port.medium()) {

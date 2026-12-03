@@ -35,10 +35,10 @@ public record LineBlueprint(Optional<GraphDefinition> items, Optional<FusionLayo
     }
 
     public static LineBlueprint builtin(String id) {
-        if (!id.equals("fusion_fuel") && !id.equals("enrichment") && !id.equals("fissile_fuel")) {
-            throw new IllegalArgumentException("Unknown builtin blueprint");
-        }
-        return readBuiltin(id);
+        return switch (id) {
+            case "fusion_fuel", "enrichment", "fissile_fuel", "ethene", "hdpe_pellets" -> readBuiltin(id);
+            default -> throw new IllegalArgumentException("Unknown builtin blueprint");
+        };
     }
 
     static FusionLayout legacyFusion() { return readBuiltin("fusion_legacy").fusion().orElseThrow(); }

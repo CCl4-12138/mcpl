@@ -56,7 +56,7 @@ public enum LineDefinition {
     }
 
     private static LinePort itemPort(String key, RelativeSide side, boolean input) {
-        return new LinePort(key, TransmissionType.ITEM, side, input, EnrichmentRuntime.BUFFER_CAPACITY,
-              null, null, () -> EnrichmentRuntime.prototype(input), null);
+        return new LinePort(key, TransmissionType.ITEM, side, input, ItemMachineRuntime.BUFFER_CAPACITY,
+              null, null, () -> ItemMachineRuntime.prototype(input), null);
     }
 }

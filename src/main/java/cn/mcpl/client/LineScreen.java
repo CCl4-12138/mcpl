@@ -355,7 +355,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
             if (machine.depositFromInventory(slotId)) return;
-            if (machine.type() == cn.mcpl.integration.MekDevices.Type.ENRICHER && slot.getItem().getItem() instanceof ItemTierInstaller) {
+            if (machine.type().supportsFactories() && slot.getItem().getItem() instanceof ItemTierInstaller) {
                 send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
                 return;
             }

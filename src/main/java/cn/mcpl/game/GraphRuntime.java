@@ -5,7 +5,6 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
-import cn.mcpl.integration.MekDevices.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,7 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 final class GraphRuntime {
-    record NodeState(Node definition, Map<String, Tank> tanks, EnrichmentRuntime machine, GraphMachine processor) {
+    record NodeState(Node definition, Map<String, Tank> tanks, ItemMachineRuntime machine, GraphMachine processor) {
         Tank input() { return tanks.get(GraphDefinition.IN); }
         Tank output() { return tanks.get(GraphDefinition.OUT); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
@@ -33,9 +32,10 @@ final class GraphRuntime {
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
-    private final List<EnrichmentRuntime> machines;
+    private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final List<List<Integer>> routes;
+    private final List<Tank> overflowOutputs;
     private final EnergyScheduler energy = new EnergyScheduler();
     private int transportCursor;
     private final long[] moved;
@@ -55,10 +55,11 @@ final class GraphRuntime {
                 nodes.put(node.id(), new NodeState(node, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
-            boolean enrichment = node.kind() == Kind.MACHINE && node.machine() == GraphDefinition.Machine.ENRICHING;
-            var machine = enrichment ? new EnrichmentRuntime(host, new DeviceBay(host, Type.ENRICHER),
-                  node.id(), ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
-            var processor = node.kind() == Kind.MACHINE && !enrichment ? new GraphMachine(host, node) : null;
+            var type = node.machine().device();
+            boolean itemMachine = node.kind() == Kind.MACHINE && type != null && type.supportsFactories();
+            var machine = itemMachine ? new ItemMachineRuntime(host, new DeviceBay(host, type),
+                  node.id(), type, ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
+            var processor = node.kind() == Kind.MACHINE && !itemMachine ? new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
                 long baseCapacity = GraphDefinition.bufferCapacity(port.material());
@@ -79,6 +80,8 @@ final class GraphRuntime {
             bySource.computeIfAbsent(nodes.get(link.from()).tanks().get(link.fromPort()), key -> new ArrayList<>()).add(i);
         }
         routes = List.copyOf(bySource.values());
+        overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
+              .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
         ports = definition.materialPorts();
         energyPorts = definition.energyPorts();
         moved = new long[definition.links().size()];
@@ -124,6 +127,9 @@ final class GraphRuntime {
         java.util.Arrays.fill(moved, 0);
         if (host.canRun()) {
             for (var route : routes) transfer(host, route);
+            for (var output : overflowOutputs) {
+                if (ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
+            }
             if (!routes.isEmpty()) transportCursor = (transportCursor + 1) % Integer.MAX_VALUE;
         }
         var power = new LinePower();
@@ -225,7 +231,7 @@ final class GraphRuntime {
                 node.tanks().forEach((key, tank) -> {
                     if (!(tank instanceof TowerOutputs)) tank.restore(inventory.getLong(key));
                 });
-                node.processor().load(registries, node.tanks(), entry.getCompound("processor"));
+                node.processor().load(registries, node.definition(), node.tanks(), entry.getCompound("processor"));
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
         });

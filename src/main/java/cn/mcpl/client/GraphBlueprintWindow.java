@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 
 final class GraphBlueprintWindow extends GuiWindow {
     private static final int WIDTH = 176;
-    private static final int HEIGHT = 88;
+    private static final int HEIGHT = 109;
 
     GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - HEIGHT) / 2, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
@@ -21,6 +21,8 @@ final class GraphBlueprintWindow extends GuiWindow {
         addAction(screen, 8, 43, "mcpl.blueprint.iron", empty, () -> loadExample.accept("enrichment"));
         addAction(screen, 90, 43, "mcpl.blueprint.fusion", empty, () -> loadExample.accept("fusion_fuel"));
         addAction(screen, 8, 64, "mcpl.blueprint.fissile", empty, () -> loadExample.accept("fissile_fuel"));
+        addAction(screen, 90, 64, "mcpl.blueprint.ethene", empty, () -> loadExample.accept("ethene"));
+        addAction(screen, 8, 85, "mcpl.blueprint.hdpe", empty, () -> loadExample.accept("hdpe_pellets"));
     }
 
     private void addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {

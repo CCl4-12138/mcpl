@@ -15,14 +15,16 @@ final class FactoryInstallers {
 
     private final LineBlockEntity host;
     private final DeviceBay devices;
+    final Type type;
     private int from;
     private int stock;
     private List<Target> planned = List.of();
     private String status = "";
 
-    FactoryInstallers(LineBlockEntity host, DeviceBay devices) {
+    FactoryInstallers(LineBlockEntity host, DeviceBay devices, Type type) {
         this.host = host;
         this.devices = devices;
+        this.type = type;
     }
 
     int from() { return from; }
@@ -71,7 +73,7 @@ final class FactoryInstallers {
     }
 
     String request(int count, int token) {
-        if (busy() || devices.hasMaintenance() || devices.allocation(Type.ENRICHER) != null) return "mcpl.error.maintenance";
+        if (busy() || devices.hasMaintenance() || devices.allocation(type) != null) return "mcpl.error.maintenance";
         if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.pilot_preview";
         var selected = new ArrayList<Target>();
         int remaining = count;
@@ -98,7 +100,7 @@ final class FactoryInstallers {
 
     void finish() {
         if (!busy()) return;
-        status = devices.convertFactoryGroups(planned, from);
+        status = devices.convertFactoryGroups(type, planned, from);
         if (status.equals("mcpl.ok.factory_converted")) {
             stock -= plannedCount();
             planned = List.of();
@@ -140,7 +142,7 @@ final class FactoryInstallers {
             targets.add(target);
         }
         planned = List.copyOf(targets);
-        if (plannedCount() > stock || busy() && (devices.hasMaintenance() || devices.allocation(Type.ENRICHER) != null)) {
+        if (plannedCount() > stock || busy() && (devices.hasMaintenance() || devices.allocation(type) != null)) {
             throw new IllegalArgumentException("Invalid saved factory conversion reservation");
         }
         status = busy() ? "mcpl.ok.queued" : "";

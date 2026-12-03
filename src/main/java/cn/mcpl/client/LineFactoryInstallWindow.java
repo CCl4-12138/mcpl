@@ -23,13 +23,15 @@ final class LineFactoryInstallWindow extends GuiWindow {
     private static final int HEIGHT = 127;
     private final LineMenu menu;
     private final int target;
+    private final MekDevices.Type type;
     private final java.util.function.Supplier<CompoundTag> state;
     private int requested;
 
-    LineFactoryInstallWindow(LineScreen screen, int target, java.util.function.Supplier<CompoundTag> state) {
+    LineFactoryInstallWindow(LineScreen screen, int target, MekDevices.Type type, java.util.function.Supplier<CompoundTag> state) {
         super(screen, (screen.getXSize() - WIDTH) / 2, 7, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         menu = screen.getMenu();
         this.target = target;
+        this.type = type;
         this.state = state;
         addChild(new GuiSlot(SlotType.NORMAL, screen, relativeX + 14, relativeY + 28)
               .stored(this::icon)
@@ -89,7 +91,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
         int count = 0;
         for (Tag tag : state.get().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) tag;
-            if (MekDevices.Type.ENRICHER.key().equals(group.getString("type")) && group.getInt("tier") == tier) count += group.getInt("count");
+            if (type.key().equals(group.getString("type")) && group.getInt("tier") == tier) count += group.getInt("count");
         }
         return count;
     }
