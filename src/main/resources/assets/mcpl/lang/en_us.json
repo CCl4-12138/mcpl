@@ -160,6 +160,7 @@
   "mcpl.target.keep": "Keep installed upgrades",
   "mcpl.field.capacity": "Capacity: %s J",
   "mcpl.error.selection": "Select a valid slot, group and quantity",
+  "mcpl.error.controller_in_use": "Another player is using this controller.",
   "mcpl.error.machine": "Machine does not match this production line or group",
   "mcpl.error.security": "Machine carries ownership or security settings",
   "mcpl.error.components": "Machine has unsupported item data",

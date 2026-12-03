@@ -6,9 +6,11 @@ import cn.mcpl.core.Work;
 import cn.mcpl.game.LineFlow.Edge;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import com.mojang.authlib.GameProfile;
 import com.mojang.serialization.JsonOps;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import mekanism.api.Action;
 import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
@@ -29,6 +31,8 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -385,6 +389,61 @@ public final class FusionGameTests {
         for (int tick = 0; tick < 220; tick++) restored.graph.tick(restored, level);
         helper.assertTrue(restored.graph.nodes.get(3).input().amount() == 4 && restored.graph.nodes.get(6).input().amount() == 12,
               "The graph did not deliver each machine's output to its own port");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void controllerAllowsOnlyOnePlayerMenuAtATime(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var otherPosition = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(otherPosition, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity other = helper.getBlockEntity(otherPosition);
+        line.importBlueprint(LineBlueprint.builtin("ethene"));
+        var level = helper.getLevel();
+        var first = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "mcpl_menu_test"),
+              ClientInformation.createDefault());
+        var second = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        first.setPos(center.x, center.y, center.z);
+        second.setPos(center.x, center.y, center.z);
+
+        var firstMenu = line.createMenu(1, first.getInventory(), first);
+        helper.assertTrue(firstMenu != null, "The first player must open the controller");
+        first.containerMenu = firstMenu;
+        helper.assertTrue(firstMenu.stillValid(first) && !firstMenu.stillValid(second)
+              && line.createMenu(1, second.getInventory(), second) == null,
+              "The active menu must permit the owner and deny the other player");
+        var otherMenu = other.createMenu(2, second.getInventory(), second);
+        helper.assertTrue(otherMenu != null, "Another controller must remain available");
+        second.containerMenu = otherMenu;
+        helper.assertTrue(otherMenu.stillValid(second), "Different controllers must allow simultaneous use");
+        otherMenu.removed(second);
+        second.containerMenu = second.inventoryMenu;
+        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 500),
+              net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 500,
+              "An open menu must not block pipe input");
+
+        firstMenu.removed(first);
+        first.containerMenu = first.inventoryMenu;
+        var secondMenu = line.createMenu(3, second.getInventory(), second);
+        helper.assertTrue(secondMenu != null, "Closing the first menu must let the next player in");
+        second.containerMenu = secondMenu;
+        firstMenu.removed(first);
+        helper.assertTrue(secondMenu.stillValid(second), "A delayed close must not release another player's menu");
+
+        second.setPos(center.x + 9, center.y, center.z);
+        helper.assertTrue(!secondMenu.stillValid(second), "Walking out of range must invalidate the menu");
+        var reopened = line.createMenu(4, first.getInventory(), first);
+        helper.assertTrue(reopened != null, "An out-of-range menu must not block opening the controller");
+        first.containerMenu = reopened;
+        second.setPos(center.x, center.y, center.z);
+        helper.assertTrue(!secondMenu.stillValid(second), "Returning to range must not reclaim a replaced menu");
+        first.disconnect();
+        helper.assertTrue(!reopened.stillValid(first) && line.createMenu(5, second.getInventory(), second) != null,
+              "Disconnection must invalidate the old menu and allow another player in");
         helper.succeed();
     }
 

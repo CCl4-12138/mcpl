@@ -186,7 +186,20 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
-    @Override public boolean stillValid(Player player) { return line == null || line.definition() == definition && line.contains(player); }
+    boolean isOpen() { return stillValid(owner); }
+
+    @Override
+    public boolean stillValid(Player player) {
+        return line == null || player == owner && player.containerMenu == this && player.isAlive()
+              && !(player instanceof ServerPlayer server && server.hasDisconnected())
+              && line.ownsMenu(this) && line.definition() == definition && line.contains(player);
+    }
+
+    @Override
+    public void removed(Player player) {
+        super.removed(player);
+        if (line != null && player == owner) line.closeMenu(this);
+    }
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {

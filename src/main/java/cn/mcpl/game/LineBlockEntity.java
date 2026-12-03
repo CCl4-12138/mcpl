@@ -38,6 +38,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import org.jetbrains.annotations.Nullable;
 
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
@@ -61,6 +62,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private boolean redstoneControl;
     private CompoundTag frozenState;
     private boolean packing;
+    private @Nullable LineMenu activeMenu;
 
     public LineBlockEntity(BlockPos pos, BlockState state) {
         super(McplMod.LINE_ENTITY.get(), pos, state);
@@ -194,7 +196,22 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         if (fusionLayout != null && !fusionLayout.name().isBlank()) return Component.literal(fusionLayout.name());
         return definition.title();
     }
-    @Override public LineMenu createMenu(int id, Inventory inventory, Player player) { return new LineMenu(id, inventory, this); }
+    @Override
+    public @Nullable LineMenu createMenu(int id, Inventory inventory, Player player) {
+        if (!contains(player)) return null;
+        if (activeMenu != null && activeMenu.isOpen()) {
+            player.displayClientMessage(Component.translatable("mcpl.error.controller_in_use"), true);
+            return null;
+        }
+        activeMenu = new LineMenu(id, inventory, this);
+        return activeMenu;
+    }
+
+    boolean ownsMenu(LineMenu menu) { return activeMenu == menu; }
+
+    void closeMenu(LineMenu menu) {
+        if (ownsMenu(menu)) activeMenu = null;
+    }
 
     Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }
     private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }

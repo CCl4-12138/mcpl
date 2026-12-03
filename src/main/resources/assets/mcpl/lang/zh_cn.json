@@ -160,6 +160,7 @@
   "mcpl.target.keep": "保留已安装升级",
   "mcpl.field.capacity": "容量：%s J",
   "mcpl.error.selection": "请选择有效的槽位、组和数量",
+  "mcpl.error.controller_in_use": "这台控制器正在被其他玩家使用。",
   "mcpl.error.machine": "机器与产线或选定组不匹配",
   "mcpl.error.security": "机器携带所有权或安全设置",
   "mcpl.error.components": "机器携带未支持的物品数据",
