@@ -3,7 +3,6 @@ package cn.mcpl.client;
 import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
-import cn.mcpl.game.LineDefinition;
 import cn.mcpl.game.LinePort;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +42,6 @@ final class LineSideWindow extends GuiWindow {
     private final Supplier<CompoundTag> view;
     private final List<LinePort> ports;
     private TransmissionType medium;
-    private final boolean graphController;
     private final @Nullable Selection selection;
     private final @Nullable Set<RelativeSide> powerFaces;
 
@@ -102,7 +100,6 @@ final class LineSideWindow extends GuiWindow {
         this.view = view;
         this.selection = selection;
         this.powerFaces = powerFaces;
-        graphController = screen.getMenu().definition() == LineDefinition.EMPTY;
         ports = List.copyOf(screen.getMenu().ports());
         interactionStrategy = InteractionStrategy.NONE;
         addFace(screen, RelativeSide.TOP, 64, 36);
@@ -255,8 +252,7 @@ final class LineSideWindow extends GuiWindow {
         Direction facing = Direction.byName(view.get().getString("facing"));
         if (facing != null) {
             centered(graphics, Component.translatable("mcpl.side.facing", direction(facing)).append("  ·  ")
-                  .append(Component.translatable(graphController
-                        ? "mcpl.side.edit_in_graph" : "mcpl.side.read_only")), 112);
+                  .append(Component.translatable("mcpl.side.edit_in_graph")), 112);
         }
     }
 

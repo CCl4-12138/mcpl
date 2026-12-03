@@ -47,26 +47,13 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FusionGameTests {
+    private static final String RAW_IRON_ENRICHMENT = "mekanism:processing/iron/dust/from_raw_ore";
     private FusionGameTests() {}
 
     private static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
         line.importBlueprint(LineBlueprint.builtin(blueprint));
-    }
-
-    private static void placePreset(GameTestHelper helper, BlockPos position, LineDefinition definition) {
-        var block = McplMod.CONTROLLER.get();
-        helper.setBlock(position, block);
-        LineBlockEntity line = helper.getBlockEntity(position);
-        loadLegacyPreset(line, definition);
-    }
-
-    private static void loadLegacyPreset(LineBlockEntity line, LineDefinition definition) {
-        var state = new CompoundTag();
-        state.putInt("version", 6);
-        state.putString("definition", definition.id());
-        line.restore(state, line.getLevel().registryAccess());
     }
 
     @GameTest(template = "internal_test")
@@ -90,6 +77,64 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void currentFormatRejectsOldLayoutsAndSavesFreshController(GameTestHelper helper) {
+        var source = new BlockPos(1, 1, 1);
+        var target = new BlockPos(3, 1, 1);
+        helper.setBlock(source, McplMod.CONTROLLER.get());
+        helper.setBlock(target, McplMod.CONTROLLER.get());
+        LineBlockEntity empty = helper.getBlockEntity(source);
+        LineBlockEntity restored = helper.getBlockEntity(target);
+
+        var registries = helper.getLevel().registryAccess();
+        var current = empty.saveCustomOnly(registries);
+        var outdated = current.copy();
+        outdated.getCompound("mcpl_state").putInt("version", 7);
+        restored.loadWithComponents(outdated, registries);
+        helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive(),
+              "An outdated controller snapshot should be inactive");
+        restored.loadWithComponents(current, registries);
+        helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(GraphDefinition.EMPTY)
+              && restored.energyPort(Direction.NORTH).canReceive() && current.equals(restored.saveCustomOnly(registries)),
+              "Fresh controller did not round-trip with all default power faces");
+
+        try {
+            LineBlueprint.decode("""
+                  {"version":1,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
+                  """);
+            helper.fail("Obsolete blueprint version was accepted");
+        } catch (IllegalArgumentException expected) {
+            // Only current graph blueprints are supported.
+        }
+        try {
+            LineBlueprint.decode("""
+                  {"version":2,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
+                  """);
+            helper.fail("Obsolete power binding was accepted");
+        } catch (IllegalArgumentException expected) {
+            // Current blueprints require explicit power faces.
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void controllerMenuOnlyMovesItemsBetweenPlayerSlots(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var menu = new LineMenu(1, inventory, line);
+        helper.assertTrue(menu.slots.size() == net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE
+              && menu.slots.stream().allMatch(slot -> slot.container == inventory), "Controller still exposes hidden inventory slots");
+        inventory.setItem(9, new ItemStack(Items.RAW_IRON, 4));
+        helper.assertTrue(menu.quickMoveStack(player, 0).getCount() == 4 && inventory.getItem(9).isEmpty()
+              && inventory.getItem(0).getCount() == 4, "Quick move did not transfer from the main inventory to the hotbar");
+        helper.assertTrue(menu.quickMoveStack(player, 27).getCount() == 4 && inventory.getItem(0).isEmpty()
+              && inventory.getItem(9).getCount() == 4, "Quick move did not transfer from the hotbar to the main inventory");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void freshControllerCraftingAndPorts(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
@@ -98,7 +143,7 @@ public final class FusionGameTests {
         var fluid = Capabilities.FluidHandler.BLOCK;
         helper.assertTrue(!line.canRun() && world.getCapability(fluid, line.getBlockPos(), Direction.EAST) == null,
               "A plain controller exposed a configured material port");
-        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.LINE_ID)).orElseThrow();
+        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.CONTROLLER_ID)).orElseThrow();
         var result = recipe.value().getResultItem(world.registryAccess());
         helper.assertTrue(ItemStack.matches(result, new ItemStack(McplMod.CONTROLLER_ITEM.get())),
               "Crafting did not produce a blank controller");
@@ -194,11 +239,11 @@ public final class FusionGameTests {
         var nodes = java.util.List.of(
               new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.LEFT.getSerializedName(), 8, 40),
               new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    ItemMachineRuntime.RECIPE.toString(), "", 83, 40),
+                    RAW_IRON_ENRICHMENT, "", 83, 40),
               new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.RIGHT.getSerializedName(), 162, 40),
               new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.TOP.getSerializedName(), 8, 86),
               new GraphDefinition.Node(5, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    ItemMachineRuntime.RECIPE.toString(), "", 83, 86),
+                    RAW_IRON_ENRICHMENT, "", 83, 86),
               new GraphDefinition.Node(6, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.BOTTOM.getSerializedName(), 162, 86));
         var definition = new GraphDefinition("Parallel test", nodes, java.util.List.of(
               new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
@@ -387,7 +432,7 @@ public final class FusionGameTests {
         var position = new BlockPos(1, 1, 1);
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
-        var enrichment = LineBlueprint.builtin("enrichment").items().orElseThrow();
+        var enrichment = LineBlueprint.builtin("enrichment").graph();
         helper.assertTrue(enrichment.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
               && link.toPort().equals(GraphDefinition.IN)), "The enrichment blueprint must use named ports");
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
@@ -451,20 +496,10 @@ public final class FusionGameTests {
               "Rebinding must invalidate stale energy handlers and expose only selected faces");
 
         var snapshot = line.saveCustomOnly(level.registryAccess());
-        restored.restore(snapshot.getCompound("mcpl_state"), level.registryAccess());
+        restored.loadWithComponents(snapshot, level.registryAccess());
         helper.assertTrue(restored.graph.definition.equals(definition) && restored.battery.stored() == line.battery.stored()
               && LineBlueprint.decode(new LineBlueprint(definition).encode()).graph().equals(definition),
               "The enabled faces and charge must survive save reload and the face selection must survive blueprint export");
-        var legacyTop = LineBlueprint.decode("""
-              {"version":2,"graph":{"name":"Old Top","nodes":[],"links":[],"energy_face":"top"}}
-              """).graph();
-        var legacyDefault = LineBlueprint.decode("""
-              {"version":2,"graph":{"name":"Old Default","nodes":[],"links":[]}}
-              """).graph();
-        helper.assertTrue(legacyTop.energyFaces().equals(java.util.Set.of(RelativeSide.TOP))
-              && legacyDefault.energyFaces().equals(java.util.Set.of(RelativeSide.BACK))
-              && LineBlueprint.builtin("fusion_fuel").graph().energyFaces().size() == Direction.values().length,
-              "Old blueprints must retain their original power bindings and the new D-T blueprint must open all faces");
         helper.succeed();
     }
 
@@ -546,7 +581,7 @@ public final class FusionGameTests {
         inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 2));
         inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 2));
         inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
-        helper.assertTrue(upper.towers().assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble upstream tower");
+        helper.assertTrue(upper.towers().assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble upstream tower");
         var hot = upper.towers().towers.firstEntry().getValue();
         hot.heat = hot.heatCapacity * 3_000;
         graph.nodes.get(1).output().insert(100_000, false);
@@ -558,7 +593,7 @@ public final class FusionGameTests {
               && lower.input().amount() == 0 && graph.moved(1) == 0,
               "Brine must stay in the producing tower while the next tower is missing");
 
-        helper.assertTrue(lower.towers().assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble downstream tower");
+        helper.assertTrue(lower.towers().assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble downstream tower");
         var cold = lower.towers().towers.firstEntry().getValue();
         cold.heat = cold.heatCapacity * 295;
         graph.tick(line, level);
@@ -586,7 +621,7 @@ public final class FusionGameTests {
         var graph = line.graph;
         var source = graph.nodes.get(1);
         for (int id = 1; id <= 2; id++) {
-            var tower = new TowerBay.Tower(id, 3, 0, 1_000, 50_000, 50_000);
+            var tower = new TowerBay.Tower(id, 3, 1_000, 50_000, 50_000);
             tower.heat = tower.heatCapacity * 295;
             tower.output.insert(50_000, false);
             source.towers().towers.put(id, tower);
@@ -651,7 +686,7 @@ public final class FusionGameTests {
               && machine.input.capacity() == 3 * base && machine.output.insert(1, false) == 0,
               "Removing ordinary machines must lower capacity and block further insertion");
         var registries = helper.getLevel().registryAccess();
-        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var loaded = restored.graph.nodes.get(2).machine();
         helper.assertTrue(loaded.input.amount() == 4 * base - 9 && loaded.output.amount() == 4 * base
               && loaded.output.capacity() == 3 * base && loaded.output.reserved() == 12 && loaded.output.space() == 0,
@@ -674,15 +709,15 @@ public final class FusionGameTests {
         var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
         var node = graphMachine(1, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40);
         line.replaceGraph(new GraphDefinition("Tower output", List.of(node), List.of()));
-        var tower = new TowerBay.Tower(1, 3, 0, 1_000, 10_000, 10_000);
+        var tower = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
         tower.heat = tower.heatCapacity * 295;
         tower.output.insert(2_000, false);
         line.graph.nodes.get(1).towers().towers.put(1, tower);
         var registries = helper.getLevel().registryAccess();
-        var snapshot = line.saveCustomOnly(registries).getCompound("mcpl_state");
-        var inventory = snapshot.getCompound("graph").getCompound("nodes").getCompound("1").getCompound("inventory");
+        var snapshot = line.saveCustomOnly(registries);
+        var inventory = snapshot.getCompound("mcpl_state").getCompound("graph").getCompound("nodes").getCompound("1").getCompound("inventory");
         helper.assertTrue(!inventory.contains("output"), "New production must be saved only in the tower instead of being duplicated");
-        restored.restore(snapshot, registries);
+        restored.loadWithComponents(snapshot, registries);
         var found = restored.graph.nodes.get(1);
         var output = found.output();
         helper.assertTrue(found.towers().towers.firstEntry().getValue().output.amount() == 2_000
@@ -725,8 +760,8 @@ public final class FusionGameTests {
         inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
         var warmBay = graph.nodes.get(3).towers();
         var coldBay = graph.nodes.get(4).towers();
-        helper.assertTrue(warmBay.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
-              && coldBay.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"),
+        helper.assertTrue(warmBay.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
+              && coldBay.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"),
               "Separate nodes did not assemble towers independently");
         var warm = warmBay.towers.firstEntry().getValue();
         var cold = coldBay.towers.firstEntry().getValue();
@@ -1109,7 +1144,7 @@ public final class FusionGameTests {
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity restored = helper.getBlockEntity(copy);
         var registries = helper.getLevel().registryAccess();
-        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         helper.assertTrue(restored.graph.nodes.get(6).output().reserved() == 1_000
               && restored.graph.nodes.get(6).definition().recipe().isEmpty(), "Reloading lost automatic binding or slurry reservations");
         runOre(helper, restored, 5);
@@ -1190,7 +1225,7 @@ public final class FusionGameTests {
               && chamber.output().reserved() == 1 && chamber.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
               "The ethylene reaction must reserve both products and use Mekanism's duration and power");
         var registries = level.registryAccess();
-        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(5);
         var batch = reloaded.devices().groups().iterator().next().batch;
         helper.assertTrue(batch != null && batch.state().equals(saved.state()) && batch.process().inputs().size() == 3
@@ -1336,7 +1371,7 @@ public final class FusionGameTests {
               "The hydrogen outlet must retain gas from electrolysis and coal gasification");
         var savedBatch = group.batch.state();
         var registries = level.registryAccess();
-        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(9);
         var batch = reloaded.devices().groups().iterator().next().batch;
         helper.assertTrue(batch != null && batch.state().equals(savedBatch)
@@ -1398,7 +1433,7 @@ public final class FusionGameTests {
         supplies.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
         for (int id : new int[]{5, 6}) {
             var bay = line.graph.nodes.get(id).towers();
-            helper.assertTrue(bay.assemble(0, 3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not build tower in " + id);
+            helper.assertTrue(bay.assemble(3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not build tower in " + id);
             var tower = bay.towers.firstEntry().getValue();
             helper.assertTrue(bay.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
                   && bay.power(tower.id, 5_000).equals("mcpl.ok.power"), "Could not configure heater");
@@ -1433,66 +1468,10 @@ public final class FusionGameTests {
             var registries = level.registryAccess();
             var packed = line.packed(registries);
             McplMod.CONTROLLER.get().setPlacedBy(level, second.getBlockPos(), second.getBlockState(), null, packed);
-            helper.assertTrue(!second.frozen() && second.graph.save(registries).equals(line.graph.save(registries))
+            helper.assertTrue(!second.frozen() && second.graph.save().equals(line.graph.save())
                   && second.battery.stored() == line.battery.stored(),
                   "Packing the live D-T graph lost working equipment, thermal state, inventory or batch progress");
         });
-    }
-
-    @GameTest(template = "internal_test")
-    public static void fixedFusionSnapshotMigratesWithHotTowersAndInFlightBatches(GameTestHelper helper) {
-        var source = new BlockPos(1, 1, 1);
-        var target = new BlockPos(3, 1, 1);
-        placePreset(helper, source, LineDefinition.FUSION);
-        helper.setBlock(target, McplMod.CONTROLLER.get());
-        LineBlockEntity old = helper.getBlockEntity(source);
-        LineBlockEntity restored = helper.getBlockEntity(target);
-        var level = helper.getLevel();
-        var layout = old.fusionLayout();
-        var bindings = new java.util.ArrayList<>(layout.bindings());
-        bindings.set(3, new FusionLayout.Binding("energy", "top"));
-        old.editFusionLayout(new FusionLayout("Migrated D-T", layout.cards(), layout.links(), bindings, true));
-        old.tank(FusionPort.WATER).insert(800, false);
-        old.tank(FusionPort.FUEL).insert(120, false);
-        old.runtime.bufferOxygen.insert(50, false);
-        old.battery.add(2_500, false);
-        var pump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1);
-        helper.assertTrue(old.devices.installDirect(pump, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not seed legacy pump");
-        var group = old.devices.groups.firstEntry().getValue();
-        old.runtime.pumpWater.insert(1_100, false);
-        group.batch = Batch.start(Work.pair(old.runtime.pumpWater, 1_000, old.runtime.pumpOutput, 10), 1, 19, 100);
-        group.batch.advance(3, 19);
-        var supplies = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
-        supplies.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 33));
-        supplies.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 1));
-        supplies.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 2));
-        helper.assertTrue(old.towers.assemble(1, 3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not seed lithium tower");
-        var tower = old.towers.towers.firstEntry().getValue();
-        tower.heat = 618 * tower.heatCapacity;
-        tower.input.insert(20, false);
-        tower.batch = Batch.start(Work.pair(tower.input, 10, tower.output, 1), 1, 5, 0);
-        tower.batch.advance(1, 5);
-        var packed = old.packed(level.registryAccess());
-        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
-        var finished = restored.graph;
-        var pumpNode = finished.nodes.get(2);
-        var newGroup = pumpNode.devices().groups.firstEntry().getValue();
-        var newTower = finished.nodes.get(6).towers().towers.firstEntry().getValue();
-        helper.assertTrue(!restored.frozen() && restored.runtime == null && finished.definition.name().equals("Migrated D-T")
-              && finished.definition.energyFaces().equals(java.util.Set.of(RelativeSide.TOP)) && restored.energyPort(Direction.UP) != null
-              && restored.energyPort(RelativeSide.BACK.getDirection(restored.facing())) == null
-              && finished.nodes.get(3).definition().port(GraphRecipes.SECONDARY).discard(),
-              "Old configuration did not become an editable graph");
-        helper.assertTrue(restored.battery.stored() == 2_500 && finished.nodes.get(1).output().amount() == 800
-              && finished.nodes.get(10).input().amount() == 120 && finished.nodes.get(3).tanks().get(GraphRecipes.SECONDARY).amount() == 50
-              && pumpNode.input().amount() == 100 && pumpNode.output().reserved() == 10
-              && newGroup.batch.state().equals(group.batch.state())
-              && newTower.heat == tower.heat && newTower.input.amount() == tower.input.amount()
-              && newTower.batch.state().equals(tower.batch.state()) && newTower.output.reserved() == 1,
-              "Migration lost stored material, energy, heat, or reserved work");
-        var legacyText = new LineBlueprint(old.fusionLayout()).encode();
-        helper.assertTrue(LineBlueprint.decode(legacyText).graph().equals(finished.definition), "Legacy blueprint configuration did not match the migrated graph");
-        helper.succeed();
     }
 
     private static TileEntityPressurizedTube placePullTube(GameTestHelper helper, BlockPos pos, Direction pullFrom) {
@@ -1512,11 +1491,11 @@ public final class FusionGameTests {
         var parts = TowerAssembly.parts(3, 1);
         inventory.setItem(0, new ItemStack(parts.get(0).item(), 40));
         inventory.setItem(1, new ItemStack(parts.get(1).item()));
-        helper.assertTrue(towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
+        helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
               && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && towers.towers.isEmpty(),
               "Missing one part must not consume any materials");
         inventory.setItem(2, new ItemStack(parts.get(2).item(), 2));
-        helper.assertTrue(towers.assemble(0, 3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
+        helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
               && inventory.getItem(0).getCount() == 7 && inventory.getItem(1).isEmpty() && inventory.getItem(2).isEmpty(),
               "Assembly did not consume exactly the backpack parts");
         var tower = towers.towers.firstEntry().getValue();
@@ -1568,7 +1547,7 @@ public final class FusionGameTests {
         line.battery.add(oldCapacity, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
-              && bay.groups.isEmpty() && !bay.hasMaintenance()
+              && bay.groups.isEmpty() && bay.allocation(Type.PUMP) == null
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
@@ -1667,43 +1646,6 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void sharedUpgradeBalancesSurviveLegacyMigration(GameTestHelper helper) {
-        var origin = new BlockPos(1, 1, 1);
-        var destination = new BlockPos(3, 1, 1);
-        placePreset(helper, origin, LineDefinition.FUSION);
-        placePreset(helper, destination, LineDefinition.FUSION);
-        LineBlockEntity original = helper.getBlockEntity(origin);
-        LineBlockEntity restored = helper.getBlockEntity(destination);
-        var registries = helper.getLevel().registryAccess();
-        var legacy = original.saveCustomOnly(registries);
-        legacy.getCompound("mcpl_state").putInt("version", 1);
-        var devices = legacy.getCompound("mcpl_state").getCompound("devices");
-        var installed = DeviceBay.writeSpec(Type.PUMP.spec(0, 0, true, false));
-        installed.putInt("id", 4);
-        installed.putInt("count", 20);
-        devices.getList("groups", net.minecraft.nbt.Tag.TAG_COMPOUND).add(installed);
-        var maintenance = new CompoundTag();
-        maintenance.putInt("group", 4);
-        maintenance.putInt("count", 2);
-        maintenance.put("target", DeviceBay.writeSpec(Type.PUMP.spec(1, 0, true, false)));
-        devices.put("maintenance", maintenance);
-        original.loadWithComponents(legacy, registries);
-        var pump = original.graph.nodes.get(2).devices();
-        helper.assertTrue(!original.frozen() && pump.allocated(Type.PUMP, Upgrade.FILTER) == 20
-              && pump.prepaid(Type.PUMP, Upgrade.SPEED) == 2
-              && pump.upgrades.available(Type.PUMP, Upgrade.FILTER) == 0,
-              "Legacy allocations and payments were not recovered");
-        pump.upgrades.change(Type.PUMP, Upgrade.FILTER, 4);
-        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
-        var restoredPump = restored.graph.nodes.get(2).devices();
-        helper.assertTrue(!restored.frozen() && restoredPump.allocated(Type.PUMP, Upgrade.FILTER) == 20
-              && restoredPump.prepaid(Type.PUMP, Upgrade.SPEED) == 2
-              && restoredPump.upgrades.available(Type.PUMP, Upgrade.FILTER) == 4,
-              "Reload duplicated or lost saved upgrades");
-        helper.succeed();
-    }
-
-    @GameTest(template = "internal_test")
     public static void sharedUpgradeAllocationWaitsAndReturnsItems(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
@@ -1779,7 +1721,7 @@ public final class FusionGameTests {
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         bay = restored.graph.nodes.get(2).devices();
-        helper.assertTrue(bay.allocation(type).wholeNode() && bay.missing(type) == 1, "The node-wide request was not restored");
+        helper.assertTrue(bay.allocation(type) != null && bay.missing(type) == 1, "The node-wide request was not restored");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem()));
         bay.finishMaintenance();
         helper.assertTrue(bay.groups().size() == 2 && bay.groups().stream().allMatch(group -> group.spec().speed() == 2)
@@ -1807,7 +1749,7 @@ public final class FusionGameTests {
             var imported = LineBlueprint.decode(exported);
             helper.assertTrue(imported.graph().equals(builtin), "Blueprint settings changed during export: " + id);
             line.importBlueprint(imported);
-            restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+            restored.loadWithComponents(line.saveCustomOnly(registries), registries);
             helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(builtin)
                   && restored.deviceCount() == 0 && restored.battery.stored() == 0, "Blueprint changed after saving: " + id);
             helper.assertTrue(builtin.nodes().stream().flatMap(node -> node.ports().stream()).noneMatch(port -> port.discard() || port.overflow()),
@@ -1898,7 +1840,7 @@ public final class FusionGameTests {
         helper.assertTrue(bay.forceStack(type, 1, 15, cursor::set).equals("mcpl.ok.force_removed"),
               "Factory retrieval did not remove all configurations in the selected grade");
         var returned = cursor.get();
-        helper.assertTrue(!bay.hasMaintenance() && returned.is(type.item(1)) && returned.getCount() == 15
+        helper.assertTrue(bay.allocation(type) == null && returned.is(type.item(1)) && returned.getCount() == 15
               && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
               && bay.allocated(type, Upgrade.SPEED) == 8 - retiredSpeed && bay.withdrawable(type, Upgrade.ENERGY) == retiredEnergy
               && restored.battery.stored() == bay.capacity() && machine.output().reserved() == 0

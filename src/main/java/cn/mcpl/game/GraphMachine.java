@@ -19,7 +19,6 @@ import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -268,13 +267,13 @@ final class GraphMachine {
         }
     }
 
-    CompoundTag save(HolderLookup.Provider registries, Map<String, Tank> tanks) {
+    CompoundTag save(Map<String, Tank> tanks) {
         var state = new CompoundTag();
         if (towers != null) {
             state.put("towers", towers.save());
             state.putInt("tower_feed", towerFeed.cursor());
         } else {
-            state.put("devices", devices.save(registries));
+            state.put("devices", devices.save());
             if (installers != null) state.put("installers", installers.save());
             ListTag batches = new ListTag();
             for (var group : devices.groups()) {
@@ -300,12 +299,12 @@ final class GraphMachine {
         });
     }
 
-    void load(HolderLookup.Provider registries, Node node, Map<String, Tank> tanks, CompoundTag state) {
+    void load(Node node, Map<String, Tank> tanks, CompoundTag state) {
         if (towers != null) {
             towers.load(state.getCompound("towers"));
             towerFeed.restore(state.getInt("tower_feed"));
         } else {
-            devices.load(registries, state.getCompound("devices"));
+            devices.load(state.getCompound("devices"));
             for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
                 var entry = (CompoundTag) raw;
                 var group = devices.groups.get(entry.getInt("group"));

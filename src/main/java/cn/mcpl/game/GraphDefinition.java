@@ -70,30 +70,27 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("id").forGetter(Node::id),
               Codec.STRING.xmap(Kind::valueOf, Kind::name).fieldOf("kind").forGetter(Node::kind),
-              Port.CODEC.listOf(0, 8).optionalFieldOf("ports", List.of()).forGetter(Node::ports),
-              Codec.STRING.optionalFieldOf("input", "").forGetter(node -> ""),
-              Codec.STRING.optionalFieldOf("output", "").forGetter(node -> ""),
+              Port.CODEC.listOf(0, 8).fieldOf("ports").forGetter(Node::ports),
               Codec.STRING.optionalFieldOf("recipe", "").forGetter(Node::recipe),
               Codec.STRING.optionalFieldOf("face", "").forGetter(Node::face),
               Codec.intRange(0, 4096).fieldOf("x").forGetter(Node::x),
               Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y),
               Codec.STRING.xmap(Machine::valueOf, Machine::name).optionalFieldOf("machine", Machine.ENRICHING).forGetter(Node::machine)
-        ).apply(builder, (id, kind, ports, legacyIn, legacyOut, recipe, face, x, y, machine) ->
-              new Node(id, kind, ports.isEmpty() ? legacyPorts(legacyIn, legacyOut) : ports, recipe, face, x, y, machine)));
+        ).apply(builder, Node::new));
 
         public Node {
             ports = List.copyOf(ports);
         }
 
         public Node(int id, Kind kind, String input, String output, String recipe, String face, int x, int y) {
-            this(id, kind, legacyPorts(input, output), recipe, face, x, y);
+            this(id, kind, itemPorts(input, output), recipe, face, x, y);
         }
 
         public Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y) {
             this(id, kind, ports, recipe, face, x, y, Machine.ENRICHING);
         }
 
-        private static List<Port> legacyPorts(String input, String output) {
+        private static List<Port> itemPorts(String input, String output) {
             var ports = new ArrayList<Port>(2);
             if (!input.isEmpty()) ports.add(new Port(IN, true, new GraphMaterial(Medium.ITEM, ResourceLocation.parse(input))));
             if (!output.isEmpty()) ports.add(new Port(OUT, false, new GraphMaterial(Medium.ITEM, ResourceLocation.parse(output))));
@@ -117,9 +114,9 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     public record Link(int from, String fromPort, int to, String toPort) {
         static final Codec<Link> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("from").forGetter(Link::from),
-              Codec.STRING.optionalFieldOf("from_port", OUT).forGetter(Link::fromPort),
+              Codec.STRING.fieldOf("from_port").forGetter(Link::fromPort),
               Codec.intRange(1, 65_535).fieldOf("to").forGetter(Link::to),
-              Codec.STRING.optionalFieldOf("to_port", IN).forGetter(Link::toPort)
+              Codec.STRING.fieldOf("to_port").forGetter(Link::toPort)
         ).apply(builder, Link::new));
 
         public Link(int from, int to) { this(from, OUT, to, IN); }
@@ -129,14 +126,12 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
           Codec.STRING.fieldOf("name").forGetter(GraphDefinition::name),
           Node.CODEC.listOf(0, MAX_NODES).fieldOf("nodes").forGetter(GraphDefinition::nodes),
           Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links),
-          RelativeSide.CODEC.listOf(1, RelativeSide.values().length).optionalFieldOf("energy_faces")
-                .forGetter(graph -> Optional.of(graph.orderedEnergyFaces())),
-          RelativeSide.CODEC.optionalFieldOf("energy_face", RelativeSide.BACK).forGetter(graph -> RelativeSide.BACK),
+          RelativeSide.CODEC.listOf(1, RelativeSide.values().length).fieldOf("energy_faces").forGetter(GraphDefinition::orderedEnergyFaces),
           Codec.intRange(0, 65_535).optionalFieldOf("auto_ore_input", 0).forGetter(GraphDefinition::autoOreInput),
           Codec.intRange(1, 65_535).listOf(0, MAX_PORTS).optionalFieldOf("inferred_ports")
                 .forGetter(graph -> Optional.of(graph.inferredPorts().stream().sorted().toList()))
-    ).apply(builder, (name, nodes, links, faces, legacy, ore, inferred) ->
-          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)), ore,
+    ).apply(builder, (name, nodes, links, faces, ore, inferred) ->
+          new GraphDefinition(name, nodes, links, Set.copyOf(faces), ore,
                 inferred.map(Set::copyOf).orElseGet(() -> defaultInferredPorts(nodes, links, ore)))));
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int autoOreInput) {
@@ -148,10 +143,6 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     }
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, ALL_ENERGY_FACES); }
-
-    public GraphDefinition(String name, List<Node> nodes, List<Link> links, String legacyEnergyFace) {
-        this(name, nodes, links, Set.of(relativeSide(legacyEnergyFace)));
-    }
 
     public GraphDefinition {
         nodes = List.copyOf(nodes);
@@ -340,7 +331,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     public List<LinePort> energyPorts() {
         return orderedEnergyFaces().stream().map(face -> new LinePort(LinePort.ENERGY.key(), LinePort.ENERGY.medium(), face, true,
-              LinePort.ENERGY.initialCapacity(), null, null, null, null)).toList();
+              LinePort.ENERGY.initialCapacity(), null, null, null)).toList();
     }
 
     public List<LinePort> materialPorts() {
@@ -350,7 +341,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             return new LinePort(Integer.toString(node.id()), material.medium().transmission, node.side(), input,
                   bufferCapacity(material), material.medium() == Medium.FLUID ? material::fluid : null,
                   material.medium() == Medium.CHEMICAL ? material::chemical : null,
-                  material.medium() == Medium.ITEM ? material::item : null, null);
+                  material.medium() == Medium.ITEM ? material::item : null);
         }).toList();
     }
 

@@ -7,25 +7,15 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Optional;
 
 /** A shareable configuration. Running equipment, stock and batches are stored in the controller snapshot. */
-public record LineBlueprint(Optional<GraphDefinition> items, Optional<FusionLayout> fusion) {
+public record LineBlueprint(GraphDefinition graph) {
     public static final int MAX_TEXT = 32_768;
+    private static final int VERSION = 2;
     private static final Codec<LineBlueprint> CODEC = RecordCodecBuilder.create(builder -> builder.group(
-          Codec.intRange(1, 2).fieldOf("version").forGetter(blueprint -> blueprint.fusion().isPresent() ? 1 : 2),
-          GraphDefinition.CODEC.optionalFieldOf("graph").forGetter(LineBlueprint::items),
-          FusionLayout.CODEC.optionalFieldOf("fusion").forGetter(LineBlueprint::fusion)
-    ).apply(builder, (version, graph, fusion) -> new LineBlueprint(graph, fusion)));
-
-    public LineBlueprint {
-        if (items.isPresent() == fusion.isPresent()) throw new IllegalArgumentException("Select one blueprint graph");
-    }
-
-    public LineBlueprint(GraphDefinition graph) { this(Optional.of(graph), Optional.empty()); }
-    public LineBlueprint(FusionLayout layout) { this(Optional.empty(), Optional.of(layout)); }
-
-    public GraphDefinition graph() { return items.orElseGet(() -> FusionMigration.definition(fusion.orElseThrow())); }
+          Codec.intRange(VERSION, VERSION).fieldOf("version").forGetter(blueprint -> VERSION),
+          GraphDefinition.CODEC.fieldOf("graph").forGetter(LineBlueprint::graph)
+    ).apply(builder, (version, graph) -> new LineBlueprint(graph)));
 
     public String encode() { return CODEC.encodeStart(JsonOps.INSTANCE, this).getOrThrow().toString(); }
 
@@ -40,8 +30,6 @@ public record LineBlueprint(Optional<GraphDefinition> items, Optional<FusionLayo
             default -> throw new IllegalArgumentException("Unknown builtin blueprint");
         };
     }
-
-    static FusionLayout legacyFusion() { return readBuiltin("fusion_legacy").fusion().orElseThrow(); }
 
     private static LineBlueprint readBuiltin(String id) {
         try (var stream = LineBlueprint.class.getResourceAsStream("/data/mcpl/blueprints/" + id + ".json")) {

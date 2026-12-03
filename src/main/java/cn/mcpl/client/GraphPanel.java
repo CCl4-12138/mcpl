@@ -21,6 +21,8 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 
 final class GraphPanel {
+    static final int WIDTH = 318;
+    static final int HEIGHT = 231;
     static final int CARD_WIDTH = 56;
     static final int CARD_HEIGHT = 25;
     private static final int LEFT = 6;

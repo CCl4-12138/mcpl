@@ -1,7 +1,6 @@
 package cn.mcpl.client;
 
 import cn.mcpl.game.GraphDefinition;
-import cn.mcpl.game.LineFlow.Node;
 import net.minecraft.world.level.material.Fluid;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.TowerAssembly;
@@ -43,7 +42,6 @@ final class LineTowerPanel {
     private final VariableCapacityFluidTank input;
     private final VariableCapacityFluidTank output;
     private final List<MekanismButton> rows = new ArrayList<>();
-    private Node node;
     private GraphDefinition.Node graphNode;
     private CompoundTag current = new CompoundTag();
     private CompoundTag nodeBuffers = new CompoundTag();
@@ -63,15 +61,8 @@ final class LineTowerPanel {
         output = VariableCapacityFluidTank.output(() -> visualCapacity(false), stack -> true, null);
     }
 
-    void select(Node selection) {
-        node = selection;
-        graphNode = null;
-        resetSelection();
-    }
-
     void select(GraphDefinition.Node selection) {
         graphNode = selection;
-        node = null;
         resetSelection();
     }
 
@@ -111,8 +102,7 @@ final class LineTowerPanel {
         next = button(screen, 209, 145, 27, Component.literal(">"), () -> scroll(1));
         addWidget.accept(previous);
         addWidget.accept(next);
-        recoveryButton = button(screen, 175, 180, 61, Component.translatable(graphNode == null ? "mcpl.buffer.title"
-              : "mcpl.tower.single_tanks"), () -> openRecovery.accept(selectedId));
+        recoveryButton = button(screen, 175, 180, 61, Component.translatable("mcpl.tower.single_tanks"), () -> openRecovery.accept(selectedId));
         addWidget.accept(recoveryButton);
         dismantleButton = button(screen, 175, 197, 61, Component.translatable("mcpl.control.dismantle"), () -> send(LineMenu.DISMANTLE, selectedId, 0, 0));
         addWidget.accept(dismantleButton);
@@ -136,13 +126,11 @@ final class LineTowerPanel {
             @Override public List<Component> getTooltipText() {
                 var name = new FluidStack(fluid(isInput), 1).getHoverName();
                 var amount = Component.translatable("mcpl.gauge.amount", tankView().getLong(key), capacity(isInput));
-                if (graphNode == null) return List.of(name, amount);
                 return List.of(Component.translatable(isInput ? "mcpl.graph.buffer_input" : "mcpl.tower.total_output", name),
                       amount, GraphPanel.bufferFlow(menu, graphNode, graphNode.port(key)));
             }
             @Override public void onClick(double x, double y, int button) {
-                if (graphNode != null) screen.openGraphTanks(graphNode, 0, key);
-                else super.onClick(x, y, button);
+                screen.openGraphTanks(graphNode, 0, key);
             }
         };
     }
@@ -152,11 +140,11 @@ final class LineTowerPanel {
         if (view == lastView) return;
         lastView = view;
         var matches = new ArrayList<CompoundTag>();
-        var source = graphNode == null ? view : view.getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
+        var source = view.getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
         nodeBuffers = source;
         for (Tag tag : source.getList("towers", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) tag;
-            if (graphNode != null || entry.getInt("stage") == node.towerStage()) matches.add(entry);
+            matches.add(entry);
         }
         entries = matches;
         var tower = new CompoundTag();
@@ -206,7 +194,7 @@ final class LineTowerPanel {
         tank.setStack(new FluidStack(fluid(isInput), displayAmount));
     }
 
-    private CompoundTag tankView() { return graphNode == null ? current : nodeBuffers; }
+    private CompoundTag tankView() { return nodeBuffers; }
     private long capacity(boolean isInput) { return tankView().getLong(isInput ? "input_capacity" : "output_capacity"); }
     private int visualCapacity(boolean isInput) { return (int) Math.min(Integer.MAX_VALUE, capacity(isInput)); }
 
@@ -271,20 +259,17 @@ final class LineTowerPanel {
     }
 
     private Fluid fluid(boolean input) {
-        return graphNode == null ? TowerAssembly.fluid(node.towerStage(), input)
-              : graphNode.port(input ? GraphDefinition.IN : GraphDefinition.OUT).material().fluid();
+        return graphNode.port(input ? GraphDefinition.IN : GraphDefinition.OUT).material().fluid();
     }
 
     private void send(int action, int target, int amount, int options) {
         if (menu.view().getLong("session") == 0) return;
-        if (graphNode == null) PacketDistributor.sendToServer(menu.request(action, target, amount, options));
-        else PacketDistributor.sendToServer(menu.request(action, LineMenu.GRAPH_TARGET + graphNode.id(),
+        PacketDistributor.sendToServer(menu.request(action, LineMenu.GRAPH_TARGET + graphNode.id(),
               action == LineMenu.ASSEMBLE ? amount : target, options));
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, graphNode == null ? Component.translatable("mcpl.graph.node." + node.key())
-              : Component.translatable("block.mekanism.thermal_evaporation_controller"), WIDTH / 2, 9, WIDTH - 18);
+        centered(graphics, font, Component.translatable("block.mekanism.thermal_evaporation_controller"), WIDTH / 2, 9, WIDTH - 18);
         centered(graphics, font, new FluidStack(fluid(true), 1).getHoverName().copy().append(" → ")
               .append(new FluidStack(fluid(false), 1).getHoverName()), 83, 39, 156);
         graphics.fill(171, 46, 172, 222, 0xff969696);
@@ -296,7 +281,7 @@ final class LineTowerPanel {
                   current.getLong("supplied"), current.getLong("power")), 87, 84, 96);
             centered(graphics, font, Component.translatable("mcpl.tower.produced", current.getLong("produced")), 87, 122, 156);
         }
-        centered(graphics, font, Component.translatable("mcpl.tower.count", entries.size(), TowerAssembly.MAX_PER_STAGE), 205, 167, 72);
+        centered(graphics, font, Component.translatable("mcpl.tower.count", entries.size(), TowerAssembly.MAX_PER_NODE), 205, 167, 72);
         String result = result();
         if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), 86, 133, 156);
     }
@@ -304,7 +289,7 @@ final class LineTowerPanel {
     private String result() {
         var view = menu.view();
         if (view.getBoolean("frozen")) return "mcpl.error.frozen";
-        String resultKey = graphNode == null ? node.key() : Integer.toString(graphNode.id());
+        String resultKey = Integer.toString(graphNode.id());
         return resultKey.equals(view.getString("result_node")) ? view.getString("result") : "";
     }
 
@@ -326,9 +311,9 @@ final class LineTowerPanel {
             adjustment(screen, 9, 23, "−", () -> assemblyHeight = Math.max(TowerAssembly.MIN_HEIGHT, assemblyHeight - LineScreen.adjustmentStep()));
             adjustment(screen, WIDTH - 29, 23, "+", () -> assemblyHeight = Math.min(TowerAssembly.MAX_HEIGHT, assemblyHeight + LineScreen.adjustmentStep()));
             adjustment(screen, 9, 42, "−", () -> count = Math.max(1, count - LineScreen.adjustmentStep()));
-            adjustment(screen, WIDTH - 29, 42, "+", () -> count = Math.min(TowerAssembly.MAX_PER_STAGE, count + LineScreen.adjustmentStep()));
+            adjustment(screen, WIDTH - 29, 42, "+", () -> count = Math.min(TowerAssembly.MAX_PER_NODE, count + LineScreen.adjustmentStep()));
             addChild(button(screen, relativeX + (WIDTH - 90) / 2, relativeY + 106, 90, Component.translatable("mcpl.control.assemble"),
-                  () -> send(LineMenu.ASSEMBLE, graphNode == null ? node.towerStage() : 0, count, assemblyHeight)));
+                  () -> send(LineMenu.ASSEMBLE, 0, count, assemblyHeight)));
         }
 
         private void adjustment(LineScreen screen, int x, int y, String label, Runnable action) {

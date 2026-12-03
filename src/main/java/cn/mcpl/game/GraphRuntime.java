@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
@@ -155,7 +154,7 @@ final class GraphRuntime {
         if (node.tanks().values().stream().anyMatch(GraphRuntime::occupied)) return true;
         var bay = node.devices();
         return node.installers() != null && node.installers().stock() > 0
-              || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty() || bay.hasMaintenance())
+              || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty())
               || node.towers() != null && !node.towers().towers.isEmpty();
     }
 
@@ -222,7 +221,7 @@ final class GraphRuntime {
         if (route.stream().anyMatch(i -> moved[i] > 0)) host.setChanged();
     }
 
-    CompoundTag save(HolderLookup.Provider registries) {
+    CompoundTag save() {
         var tag = new CompoundTag();
         tag.put("definition", GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, definition).getOrThrow());
         var state = new CompoundTag();
@@ -233,14 +232,14 @@ final class GraphRuntime {
             }
             if (node.machine() != null) {
                 entry.put("machine", node.machine().save());
-                entry.put("devices", node.machine().devices.save(registries));
+                entry.put("devices", node.machine().devices.save());
             } else if (node.processor() != null) {
                 var inventory = new CompoundTag();
                 node.tanks().forEach((key, tank) -> {
                     if (!(tank instanceof TowerOutputs)) inventory.putLong(key, tank.amount());
                 });
                 entry.put("inventory", inventory);
-                entry.put("processor", node.processor().save(registries, node.tanks()));
+                entry.put("processor", node.processor().save(node.tanks()));
             } else if (node.input() != null) entry.putLong("amount", node.input().amount());
             else entry.putLong("amount", node.output().amount());
             state.put(Integer.toString(id), entry);
@@ -267,23 +266,23 @@ final class GraphRuntime {
         });
     }
 
-    void load(HolderLookup.Provider registries, CompoundTag tag) {
+    void load(CompoundTag tag) {
         var state = tag.getCompound("nodes");
         nodes.forEach((id, node) -> {
             var entry = state.getCompound(Integer.toString(id));
             if (node.machine() != null) {
-                node.machine().devices.load(registries, entry.getCompound("devices"));
+                node.machine().devices.load(entry.getCompound("devices"));
                 node.machine().load(entry.getCompound("machine"));
             } else if (node.processor() != null) {
                 var inventory = entry.getCompound("inventory");
                 node.tanks().forEach((key, tank) -> {
                     if (!(tank instanceof TowerOutputs)) tank.restore(inventory.getLong(key));
                 });
-                node.processor().load(registries, node.definition(), node.tanks(), entry.getCompound("processor"));
+                node.processor().load(node.definition(), node.tanks(), entry.getCompound("processor"));
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
         });
-        if (towerCount() > TowerAssembly.MAX_PER_STAGE * 2) throw new IllegalArgumentException("Too many installed towers");
+        if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
         transportCursor = Math.max(0, tag.getInt("transport"));
         energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);
     }

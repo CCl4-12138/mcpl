@@ -27,7 +27,6 @@ final class TowerBay {
     static final class Tower {
         final int id;
         final int height;
-        final int stage;
         final double heatCapacity;
         final Tank input;
         final Tank output;
@@ -42,12 +41,11 @@ final class TowerBay {
         long produced;
         Batch batch;
 
-        Tower(int id, int height, int stage, double heatCapacity, long inputCapacity, long outputCapacity) {
-            if (id <= 0 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || stage < 0 || stage > 1
+        Tower(int id, int height, double heatCapacity, long inputCapacity, long outputCapacity) {
+            if (id <= 0 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT
                   || !Double.isFinite(heatCapacity) || heatCapacity <= 0) throw new IllegalArgumentException("Invalid tower");
             this.id = id;
             this.height = height;
-            this.stage = stage;
             this.heatCapacity = heatCapacity;
             input = new Tank(inputCapacity);
             output = new Tank(outputCapacity);
@@ -64,10 +62,10 @@ final class TowerBay {
         }
     }
 
-    String assemble(int stage, int height, int count, ItemPlan plan) {
-        if (stage < 0 || stage > 1 || height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
-              || count > TowerAssembly.MAX_PER_STAGE - towers.values().stream().filter(tower -> tower.stage == stage).count()
-              || host.graph != null && host.graph.towerCount() + count > TowerAssembly.MAX_PER_STAGE * 2
+    String assemble(int height, int count, ItemPlan plan) {
+        if (height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
+              || count > TowerAssembly.MAX_PER_NODE - towers.size()
+              || host.graph.towerCount() + count > TowerAssembly.MAX_PER_CONTROLLER
               || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
             return "mcpl.error.limit";
         }
@@ -79,7 +77,7 @@ final class TowerBay {
         var built = new ArrayList<Tower>(count);
         try {
             for (int i = 0; i < count; i++) {
-                Tower tower = new Tower(nextId + i, height, stage, general.evaporationHeatCapacity.get() * height,
+                Tower tower = new Tower(nextId + i, height, general.evaporationHeatCapacity.get() * height,
                       Math.multiplyExact(4L * height, general.evaporationFluidPerTank.get()), general.evaporationOutputTankCapacity.get());
                 tower.heat = tower.heatCapacity * ambient;
                 built.add(tower);
@@ -141,7 +139,6 @@ final class TowerBay {
     }
 
     String detach(int id, Consumer<ItemStack> receiver) {
-        if (host.devices.hasMaintenance()) return "mcpl.error.maintenance";
         Tower tower = towers.get(id);
         if (tower == null || tower.heater == null) return "mcpl.error.selection";
         receiver.accept(heaterStack(tower));
@@ -173,7 +170,6 @@ final class TowerBay {
             CompoundTag tag = new CompoundTag();
             tag.putInt("id", tower.id);
             tag.putInt("height", tower.height);
-            tag.putInt("stage", tower.stage);
             tag.putLong("capacity_in", tower.input.capacity());
             tag.putLong("capacity_out", tower.output.capacity());
             tag.putLong("input", tower.input.amount());
@@ -195,18 +191,17 @@ final class TowerBay {
 
     void load(CompoundTag state) {
         ListTag entries = state.getList("towers", Tag.TAG_COMPOUND);
-        if (entries.size() > TowerAssembly.MAX_PER_STAGE * 2) throw new IllegalArgumentException("Too many towers");
+        if (entries.size() > TowerAssembly.MAX_PER_NODE) throw new IllegalArgumentException("Too many towers");
         towers.clear();
-        int[] counts = new int[2];
         int highest = 0;
         for (Tag entry : entries) {
             CompoundTag tag = (CompoundTag) entry;
-            Tower tower = new Tower(tag.getInt("id"), tag.getInt("height"), tag.getInt("stage"),
+            Tower tower = new Tower(tag.getInt("id"), tag.getInt("height"),
                   tag.getDouble("heat_capacity"), tag.getLong("capacity_in"), tag.getLong("capacity_out"));
             tower.input.restore(tag.getLong("input"));
             tower.output.restore(tag.getLong("output"));
             tower.heat = tag.getDouble("heat");
-            if (!Double.isFinite(tower.heat) || ++counts[tower.stage] > TowerAssembly.MAX_PER_STAGE) throw new IllegalArgumentException("Invalid tower state");
+            if (!Double.isFinite(tower.heat)) throw new IllegalArgumentException("Invalid tower state");
             if (tag.contains("heater")) {
                 tower.heater = DeviceBay.readSpec(tag.getCompound("heater"));
                 tower.heaterHeat = tag.getDouble("heater_heat");

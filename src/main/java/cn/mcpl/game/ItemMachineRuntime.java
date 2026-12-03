@@ -1,31 +1,25 @@
 package cn.mcpl.game;
 
 import cn.mcpl.core.Batch;
-import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
-import java.util.List;
 import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.tier.FactoryTier;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
 /** Shared timed processing for single-item recipes and their factories. */
 final class ItemMachineRuntime {
-    static final ResourceLocation RECIPE = ResourceLocation.fromNamespaceAndPath("mekanism", "processing/iron/dust/from_raw_ore");
-    private static final ResourceLocation DUST = ResourceLocation.fromNamespaceAndPath("mekanism", "dust_iron");
     static final int BUFFER_CAPACITY = 4096;
     final Tank input;
     final Tank output;
@@ -37,13 +31,8 @@ final class ItemMachineRuntime {
     private final ResourceLocation recipeId;
     private final ItemStack inputItem;
     private final ItemStack outputItem;
-    private final EnergyScheduler energy = new EnergyScheduler();
 
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
-
-    ItemMachineRuntime(LineBlockEntity host) {
-        this(host, host.devices, 0, Type.ENRICHER, RECIPE, prototype(true), prototype(false));
-    }
 
     ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
           ItemStack inputItem, ItemStack outputItem) {
@@ -64,10 +53,6 @@ final class ItemMachineRuntime {
         input = sameStores && previous != null ? previous.input : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
         output = sameStores && previous != null ? previous.output : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
-    }
-
-    static ItemStack prototype(boolean input) {
-        return new ItemStack(input ? Items.RAW_IRON : BuiltInRegistries.ITEM.get(DUST));
     }
 
     private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Type type) {
@@ -113,16 +98,6 @@ final class ItemMachineRuntime {
         if (output.space() < recipe.outputs().get(output)) return "output";
         return devices.groups().stream().anyMatch(group -> MekDevices.stepCost(type, group.spec()) <= host.battery.stored())
               ? "ready" : "power";
-    }
-
-    void tick(Level level) {
-        schedule(host, level, List.of(this), energy);
-    }
-
-    static void schedule(LineBlockEntity host, Level level, List<ItemMachineRuntime> machines, EnergyScheduler energy) {
-        var power = new LinePower();
-        for (var machine : machines) machine.collect(level, power);
-        power.apply(host, energy);
     }
 
     void collect(Level level, LinePower power) {
@@ -178,8 +153,6 @@ final class ItemMachineRuntime {
         CompoundTag data = new CompoundTag();
         data.putLong("input", input.amount());
         data.putLong("output", output.amount());
-        data.putLong("power_cursor", energy.cursor());
-        data.putLong("power_waiting", energy.waiting());
         ListTag entries = new ListTag();
         for (DeviceBay.Group group : devices.groups()) {
             if (group.batch == null) continue;
@@ -195,7 +168,6 @@ final class ItemMachineRuntime {
     void load(CompoundTag data) {
         input.restore(data.getLong("input"));
         output.restore(data.getLong("output"));
-        energy.restore(data.getLong("power_cursor"), data.contains("power_waiting") ? data.getLong("power_waiting") : -1);
         for (Tag raw : data.getList("batches", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             var group = devices.groups.get(entry.getInt("group"));

@@ -2,7 +2,6 @@ package cn.mcpl.client;
 
 import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphMaterial.Medium;
-import cn.mcpl.game.LineFlow.Node;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.integration.MekDevices;
 import java.util.ArrayList;
@@ -43,8 +42,7 @@ final class LineMachinePanel {
     private final LineMenu menu;
     private final List<Consumer<CompoundTag>> tankUpdates = new ArrayList<>();
     private CompoundTag displayedTanks;
-    private Node node;
-    private cn.mcpl.game.GraphDefinition.Node graphNode;
+    private GraphDefinition.Node graphNode;
     private Tab tab = Tab.MATERIALS;
     private int tierPage;
     private int upgradePage;
@@ -55,14 +53,7 @@ final class LineMachinePanel {
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
-    void select(Node node) {
-        this.node = node;
-        graphNode = null;
-        resetPanel();
-    }
-
-    void select(cn.mcpl.game.GraphDefinition.Node node) {
-        this.node = null;
+    void select(GraphDefinition.Node node) {
         graphNode = node;
         resetPanel();
     }
@@ -73,15 +64,13 @@ final class LineMachinePanel {
         chooseUpgrade(supportedUpgrades().stream().findFirst().orElse(null));
     }
 
-    boolean showingMaterials() { return tab == Tab.MATERIALS; }
-
-    int targetNode() { return graphNode == null ? node.ordinal() : LineMenu.GRAPH_TARGET + graphNode.id(); }
+    int targetNode() { return LineMenu.GRAPH_TARGET + graphNode.id(); }
 
     private CompoundTag state() {
-        return graphNode == null ? menu.view() : menu.view().getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
+        return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(graphNode.id()));
     }
 
-    MekDevices.Type type() { return graphNode == null ? node.device() : graphNode.machine().device(); }
+    MekDevices.Type type() { return graphNode.machine().device(); }
 
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget) {
         tankUpdates.clear();
@@ -97,11 +86,9 @@ final class LineMachinePanel {
         }
         switch (tab) {
             case MATERIALS -> {
-                if (graphNode != null) {
-                    addMaterialPorts(screen, addWidget, true);
-                    addMaterialPorts(screen, addWidget, false);
-                    syncTanks();
-                }
+                addMaterialPorts(screen, addWidget, true);
+                addMaterialPorts(screen, addWidget, false);
+                syncTanks();
             }
             case EQUIPMENT -> addEquipment(screen, addWidget);
             case UPGRADES -> addUpgrades(screen, addWidget);
@@ -419,8 +406,7 @@ final class LineMachinePanel {
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, menu.enrichment() ? menu.definition().title()
-              : Component.translatable("block.mekanism." + type().key()), WIDTH / 2, 8, WIDTH - 12);
+        centered(graphics, font, Component.translatable("block.mekanism." + type().key()), WIDTH / 2, 8, WIDTH - 12);
         int tabLeft = tabX(tab);
         graphics.fill(tabLeft, 36, tabLeft + tabWidth(tab), 38, 0xff478271);
         switch (tab) {
@@ -433,21 +419,17 @@ final class LineMachinePanel {
     }
 
     private void drawMaterials(GuiGraphics graphics, Font font) {
-        if (graphNode == null && !menu.enrichment()) return;
         graphics.fill(119, 43, 120, 109, 0xff9d9d9d);
         for (boolean input : new boolean[]{true, false}) {
             centered(graphics, font, Component.translatable(input ? "mcpl.machine.material_input" : "mcpl.machine.material_output"),
                   input ? 61 : 178, 46, 106);
-            if (graphNode == null) continue;
             var ports = materialPorts(input);
             for (int i = 0; i < ports.size(); i++) {
                 centered(graphics, font, ports.get(i).material().name(), materialX(input, i, ports.size()), 105, 107 / ports.size() - 4);
             }
         }
-        if (graphNode != null) {
-            String reason = state().getString("reason");
-            if (!reason.isEmpty()) centered(graphics, font, Component.translatable("mcpl.reason." + reason), WIDTH / 2, 122, WIDTH - 16);
-        }
+        String reason = state().getString("reason");
+        if (!reason.isEmpty()) centered(graphics, font, Component.translatable("mcpl.reason." + reason), WIDTH / 2, 122, WIDTH - 16);
     }
 
     private void drawEquipment(GuiGraphics graphics, Font font) {
@@ -502,13 +484,12 @@ final class LineMachinePanel {
         var view = menu.view();
         if (view.getBoolean("frozen")) return Component.translatable("mcpl.error.frozen");
         String result = view.getString("result");
-        String key = graphNode == null ? type().key() : Integer.toString(graphNode.id());
+        String key = Integer.toString(graphNode.id());
         if (!key.equals(view.getString("result_node"))) result = "";
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
         var target = target();
         if (!target.isEmpty()) {
-            Component label = target.getBoolean("whole_node") ? Component.translatable("mcpl.machine.upgrades")
-                  : Component.translatable("mcpl.machine.legacy_target");
+            Component label = Component.translatable("mcpl.machine.upgrades");
             Component state = target.getInt("missing") > 0 ? Component.translatable("mcpl.pool.missing", target.getInt("missing"))
                   : Component.translatable(target.getString("status"));
             return label.copy().append(" · ").append(state);

@@ -4,17 +4,16 @@ import cn.mcpl.game.LineBlock;
 import cn.mcpl.game.LineBlockEntity;
 import cn.mcpl.game.LineMenu;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.flag.FeatureFlags;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -26,8 +25,6 @@ public final class McplMod {
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
     private static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MOD_ID);
 
-    public static final String LINE_ID = "fusion_line";
-    public static final String ENRICHMENT_ID = "enrichment_line";
     public static final String CONTROLLER_ID = "production_line";
     public static final net.neoforged.neoforge.registries.DeferredBlock<LineBlock> CONTROLLER = BLOCKS.register(CONTROLLER_ID,
           () -> new LineBlock(BlockBehaviour.Properties.of().strength(4, 10).noOcclusion()));
@@ -36,20 +33,9 @@ public final class McplMod {
     public static final java.util.function.Supplier<BlockEntityType<LineBlockEntity>> LINE_ENTITY = ENTITIES.register(CONTROLLER_ID,
           () -> BlockEntityType.Builder.of(LineBlockEntity::new, CONTROLLER.get()).build(null));
     public static final java.util.function.Supplier<MenuType<LineMenu>> LINE_MENU = MENUS.register(CONTROLLER_ID,
-          () -> IMenuTypeExtension.create(LineMenu::openClient));
-
-    public static boolean isController(net.minecraft.world.item.ItemStack stack) {
-        return stack.is(CONTROLLER_ITEM.get());
-    }
+          () -> new MenuType<>(LineMenu::openClient, FeatureFlags.DEFAULT_FLAGS));
 
     public McplMod(IEventBus bus) {
-        var controller = ResourceLocation.fromNamespaceAndPath(MOD_ID, CONTROLLER_ID);
-        for (String legacy : new String[]{LINE_ID, ENRICHMENT_ID}) {
-            var old = ResourceLocation.fromNamespaceAndPath(MOD_ID, legacy);
-            BLOCKS.addAlias(old, controller);
-            ITEMS.addAlias(old, controller);
-            ENTITIES.addAlias(old, controller);
-        }
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);

@@ -5,11 +5,8 @@ import cn.mcpl.core.Tank;
 import java.util.function.DoubleConsumer;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.radiation.IRadiationManager;
-import mekanism.common.attachments.containers.chemical.ComponentBackedChemicalHandler;
-import mekanism.common.capabilities.Capabilities;
 import mekanism.common.registries.MekanismChemicals;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.world.item.ItemStack;
 
 final class ChemicalDisposal {
     // MCPL applies this rate per mB when Mek does not supply a waste radioactivity value.
@@ -60,17 +57,4 @@ final class ChemicalDisposal {
         release.accept(magnitude);
     }
 
-    // The copied item is also used for drops, so a released chemical cannot remain in a packed controller.
-    static ItemStack spillContainer(ItemStack original, DoubleConsumer release) {
-        if (original.isEmpty()) return original;
-        ItemStack copy = original.copy();
-        if (!(copy.getCapability(Capabilities.CHEMICAL.item()) instanceof ComponentBackedChemicalHandler handler)) return original;
-        for (int i = 0; i < handler.getChemicalTanks(); i++) {
-            double magnitude = radiation(handler.getChemicalInTank(i));
-            if (magnitude <= 0) continue;
-            handler.setChemicalInTank(i, ChemicalStack.EMPTY);
-            if (handler.getChemicalInTank(i).isEmpty()) release.accept(magnitude * original.getCount());
-        }
-        return copy;
-    }
 }
