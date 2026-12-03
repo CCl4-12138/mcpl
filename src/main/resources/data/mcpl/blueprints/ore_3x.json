@@ -3,6 +3,7 @@
   "graph": {
     "name": "Ore Processing 3x",
     "auto_ore_input": 1,
+    "inferred_ports": [1, 2, 14],
     "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
     "nodes": [
       {"id":1,"kind":"INPUT","face":"left","x":8,"y":65,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"minecraft:iron_ore"}}]},

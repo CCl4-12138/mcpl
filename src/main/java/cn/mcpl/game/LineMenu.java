@@ -173,6 +173,9 @@ public final class LineMenu extends AbstractContainerMenu {
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 result = "mcpl.graph.applied";
+            } catch (GraphDraft.Problem problem) {
+                result = problem.key();
+                resultNode = Integer.toString(problem.node());
             } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();
                 editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));

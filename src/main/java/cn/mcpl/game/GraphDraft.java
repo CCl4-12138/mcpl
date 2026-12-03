@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import mekanism.api.RelativeSide;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.FlowingFluid;
 
 import static cn.mcpl.game.GraphDefinition.IN;
 import static cn.mcpl.game.GraphDefinition.OUT;
@@ -28,33 +30,34 @@ import static cn.mcpl.game.GraphRecipes.SECOND_IN;
 public final class GraphDraft {
     private GraphDraft() {}
 
-    public record Pin(String id, boolean input, Set<Medium> media, GraphMaterial material) {
-        public boolean canConnect(Pin other) {
-            if (input == other.input) return false;
-            if (material != null && other.material != null) return material.equals(other.material);
-            return media.stream().anyMatch(other.media::contains);
-        }
-    }
+    public record Pin(String id, boolean input, Set<Medium> media) {}
 
     public static final class Problem extends IllegalArgumentException {
         private final String key;
         private final int node;
+        private final Link wire;
 
         public Problem(String key, int node) {
+            this(key, node, null);
+        }
+
+        private Problem(String key, int node, Link wire) {
             super(key + ": " + node);
             this.key = key;
             this.node = node;
+            this.wire = wire;
         }
 
         public String key() { return key; }
         public int node() { return node; }
+        public Link wire() { return wire; }
     }
 
     private record Endpoint(int node, String port) {}
 
     public static List<Pin> pins(Node node) {
         if (!node.ports().isEmpty()) {
-            return node.ports().stream().map(port -> new Pin(port.id(), port.input(), Set.of(port.material().medium()), port.material())).toList();
+            return node.ports().stream().map(port -> new Pin(port.id(), port.input(), Set.of(port.material().medium()))).toList();
         }
         if (node.external()) {
             return node.kind() == GraphDefinition.Kind.INPUT ? List.of(pin(OUT, false, ITEM, FLUID, CHEMICAL))
@@ -78,7 +81,7 @@ public final class GraphDraft {
     }
 
     private static Pin pin(String id, boolean input, Medium... media) {
-        return new Pin(id, input, Set.of(media), null);
+        return new Pin(id, input, Set.of(media));
     }
 
     private static List<Pin> pair(Medium input, Medium output) {
@@ -94,6 +97,35 @@ public final class GraphDraft {
     }
 
     public static List<Node> resolve(Level level, List<Node> nodes, List<Link> links, int autoInput) {
+        return resolve(level, nodes, links, autoInput, Set.of());
+    }
+
+    public static GraphDefinition compile(Level level, String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces,
+          Set<Integer> inferredPorts, Set<Integer> reconsider) {
+        var inferred = new HashSet<>(inferredPorts);
+        nodes.stream().filter(node -> node.external() && node.ports().isEmpty()).map(Node::id).forEach(inferred::add);
+        int inlet = automaticInput(nodes, links, inferred);
+        return new GraphDefinition(name, resolve(level, nodes, links, inlet, reconsider), links, energyFaces, inlet, inferred);
+    }
+
+    public static int automaticInput(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
+        int inlet = 0;
+        for (var node : nodes) {
+            if (node.kind() != GraphDefinition.Kind.INPUT || !inferred.contains(node.id()) && !node.ports().isEmpty()) continue;
+            var path = GraphDefinition.automaticItemPath(nodes, links, node.id());
+            if (path.isEmpty() || !allowsItem(node, OUT) || !allowsItem(path.get(1), IN)
+                  || !allowsItem(path.get(path.size() - 2), OUT) || !allowsItem(path.getLast(), IN)) continue;
+            if (inlet != 0) throw new Problem("mcpl.graph.multiple_auto_items", node.id());
+            inlet = node.id();
+        }
+        return inlet;
+    }
+
+    private static boolean allowsItem(Node node, String key) {
+        return pins(node).stream().anyMatch(pin -> key.equals(pin.id()) && pin.media().contains(ITEM));
+    }
+
+    private static List<Node> resolve(Level level, List<Node> nodes, List<Link> links, int autoInput, Set<Integer> reconsider) {
         var path = autoInput == 0 ? List.<Node>of() : GraphDefinition.automaticItemPath(nodes, links, autoInput);
         if (autoInput != 0 && path.isEmpty()) throw new Problem("mcpl.graph.auto_item_path", autoInput);
         var itemEndpoints = path.isEmpty() ? Set.<Integer>of() : Set.of(path.getFirst().id(), path.getLast().id());
@@ -102,8 +134,6 @@ public final class GraphDraft {
                 throw new Problem("mcpl.graph.auto_item_path", node.id());
             }
         }
-        if (nodes.stream().noneMatch(node -> node.ports().isEmpty())) return List.copyOf(nodes);
-
         var byId = new HashMap<Integer, Node>();
         var requiredPorts = new HashMap<Integer, Set<String>>();
         for (var link : links) {
@@ -115,14 +145,14 @@ public final class GraphDraft {
         var layouts = new EnumMap<Machine, List<List<Port>>>(Machine.class);
         for (var node : nodes) {
             byId.put(node.id(), node);
-            if (!node.ports().isEmpty()) {
+            if (!needsLayout(node, reconsider)) {
                 domains.put(node.id(), List.of(node.ports()));
             } else if (!node.external()) {
-                var all = layouts.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine).stream()
-                      .map(GraphRecipes.Choice::ports).distinct().toList());
+                var all = node.recipe().isEmpty() ? layouts.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine).stream()
+                      .map(GraphRecipes.Choice::ports).distinct().toList()) : lockedLayouts(level, node);
                 var required = requiredPorts.getOrDefault(node.id(), Set.of());
                 var matching = all.stream().filter(ports -> required.stream().allMatch(id -> find(ports, id) != null)).toList();
-                if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", node.id());
+                if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", node.id(), relatedWire(node.id(), links));
                 domains.put(node.id(), matching);
             }
         }
@@ -133,34 +163,75 @@ public final class GraphDraft {
         for (var node : path) {
             var choices = domains.get(node.id());
             if (choices != null && choices.size() > 1) {
-                var seed = choices.stream().min(Comparator.comparing(GraphDraft::layoutKey)).orElseThrow();
+                var preferred = materialLayout(node);
+                var seed = choices.contains(preferred) ? preferred : choices.stream().min(Comparator
+                      .comparingLong(GraphDraft::flowingFluids).thenComparing(GraphDraft::layoutKey)).orElseThrow();
                 domains.put(node.id(), List.of(seed));
                 propagate(domains, byId, links, itemEndpoints);
             }
         }
+        for (var node : nodes) {
+            var choices = domains.get(node.id());
+            if (node.recipe().isEmpty() || choices == null || choices.size() <= 1) continue;
+            var preferred = materialLayout(node);
+            if (choices.contains(preferred)) {
+                domains.put(node.id(), List.of(preferred));
+                propagate(domains, byId, links, itemEndpoints);
+            }
+        }
 
-        var assigned = new ArrayList<>(nodes.stream().filter(node -> node.external() && !node.ports().isEmpty()).toList());
+        var assigned = new ArrayList<>(nodes.stream().filter(node -> node.external() && !needsLayout(node, reconsider)).toList());
         var resolved = new ArrayList<Node>(nodes.size());
         for (var node : nodes) {
-            if (!node.ports().isEmpty()) {
+            if (!needsLayout(node, reconsider)) {
                 resolved.add(node);
                 continue;
             }
             var domain = domains.get(node.id());
             if (domain == null || domain.size() != 1) {
-                throw new Problem("mcpl.graph.draft_need_material", node.id());
+                throw new Problem("mcpl.graph.draft_need_material", node.id(), relatedWire(node.id(), links));
             }
-            var ports = domain.getFirst();
+            var ports = domain.getFirst().stream().map(port -> {
+                var old = node.port(port.id());
+                return old != null && (old.discard() || old.overflow())
+                      ? new Port(port.id(), port.input(), port.material(), old.discard(), old.overflow()) : port;
+            }).toList();
             String face = node.external() ? chooseFace(node, ports.getFirst().material(), assigned) : "";
-            var configured = new Node(node.id(), node.kind(), ports, "", face, node.x(), node.y(), node.machine());
+            var configured = node.withPorts(ports, face);
             if (node.external()) assigned.add(configured);
             resolved.add(configured);
         }
         return List.copyOf(resolved);
     }
 
+    private static boolean needsLayout(Node node, Set<Integer> reconsider) {
+        return node.ports().isEmpty() || reconsider.contains(node.id());
+    }
+
+    private static List<List<Port>> lockedLayouts(Level level, Node node) {
+        if (node.machine() == Machine.PUMP) {
+            return GraphRecipes.choices(level, Machine.PUMP).stream().filter(choice -> node.recipe().equals(choice.id()))
+                  .map(GraphRecipes.Choice::ports).toList();
+        }
+        var holder = GraphRecipes.holder(level, node.machine(), ResourceLocation.parse(node.recipe()));
+        return holder == null ? List.of() : GraphRecipes.choices(node.machine(), holder).stream().map(GraphRecipes.Choice::ports).distinct().toList();
+    }
+
+    private static List<Port> materialLayout(Node node) {
+        return node.ports().stream().map(port -> new Port(port.id(), port.input(), port.material())).toList();
+    }
+
+    private static Link relatedWire(int id, List<Link> links) {
+        return links.stream().filter(link -> link.to() == id).findFirst()
+              .orElseGet(() -> links.stream().filter(link -> link.from() == id).findFirst().orElse(null));
+    }
+
     private static String layoutKey(List<Port> ports) {
         return ports.stream().map(port -> port.material().id().toString()).collect(java.util.stream.Collectors.joining("|"));
+    }
+
+    private static long flowingFluids(List<Port> ports) {
+        return ports.stream().filter(port -> port.material().fluid() instanceof FlowingFluid fluid && fluid != fluid.getSource()).count();
     }
 
     private static void propagate(Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId, List<Link> links,
@@ -171,14 +242,14 @@ public final class GraphDraft {
             for (var link : links) {
                 var source = new Endpoint(link.from(), link.fromPort());
                 var target = new Endpoint(link.to(), link.toPort());
-                changed |= narrow(domains, byId, source, target, false, itemEndpoints.contains(source.node()));
-                changed |= narrow(domains, byId, target, source, true, itemEndpoints.contains(target.node()));
+                changed |= narrow(domains, byId, target, source, true, itemEndpoints.contains(target.node()), link);
+                changed |= narrow(domains, byId, source, target, false, itemEndpoints.contains(source.node()), link);
             }
         } while (changed);
     }
 
     private static boolean narrow(Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId,
-          Endpoint endpoint, Endpoint neighbor, boolean input, boolean itemEndpoint) {
+          Endpoint endpoint, Endpoint neighbor, boolean input, boolean itemEndpoint, Link wire) {
         var other = domains.get(neighbor.node());
         if (other == null) return false;
         var materials = new HashSet<GraphMaterial>();
@@ -191,7 +262,7 @@ public final class GraphDraft {
         if (current == null) {
             var node = byId.get(endpoint.node());
             if (node == null || !node.external() || (node.kind() == GraphDefinition.Kind.OUTPUT) != input) {
-                throw new Problem("mcpl.graph.draft_conflict", endpoint.node());
+                throw new Problem("mcpl.graph.draft_conflict", endpoint.node(), wire);
             }
             matching = materials.stream().map(material -> List.of(new Port(endpoint.port(), input, material))).toList();
         } else {
@@ -200,7 +271,7 @@ public final class GraphDraft {
                 return port != null && port.input() == input && materials.contains(port.material());
             }).toList();
         }
-        if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", endpoint.node());
+        if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_conflict", wire.to(), wire);
         if (current != null && matching.size() == current.size()) return false;
         domains.put(endpoint.node(), matching);
         return true;
@@ -211,11 +282,16 @@ public final class GraphDraft {
     }
 
     private static String chooseFace(Node node, GraphMaterial material, List<Node> assigned) {
+        if (!node.face().isEmpty() && faceAvailable(node, material, assigned, node.face())) return node.face();
         for (var side : RelativeSide.values()) {
             String face = side.getSerializedName();
-            if (assigned.stream().filter(other -> face.equals(other.face()))
-                  .allMatch(other -> GraphDefinition.canShareFace(node.kind(), material, other))) return face;
+            if (faceAvailable(node, material, assigned, face)) return face;
         }
         throw new Problem("mcpl.graph.draft_no_face", node.id());
+    }
+
+    private static boolean faceAvailable(Node node, GraphMaterial material, List<Node> assigned, String face) {
+        return assigned.stream().filter(other -> face.equals(other.face()))
+              .allMatch(other -> GraphDefinition.canShareFace(node.kind(), material, other));
     }
 }

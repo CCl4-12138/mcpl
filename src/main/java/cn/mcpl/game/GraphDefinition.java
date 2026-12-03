@@ -19,7 +19,8 @@ import mekanism.api.RelativeSide;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
-public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int autoOreInput) {
+public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int autoOreInput,
+                              Set<Integer> inferredPorts) {
     private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
     public static final int MAX_PORTS = 6;
@@ -106,6 +107,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public ItemStack outputItem() { return item(OUT); }
 
         public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine); }
+        public Node withPorts(List<Port> ports, String face) { return new Node(id, kind, ports, recipe, face, x, y, machine); }
         private ItemStack item(String key) { Port port = port(key); return port == null ? ItemStack.EMPTY : port.material().item(); }
         RelativeSide side() {
             return relativeSide(face);
@@ -130,9 +132,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
           RelativeSide.CODEC.listOf(1, RelativeSide.values().length).optionalFieldOf("energy_faces")
                 .forGetter(graph -> Optional.of(graph.orderedEnergyFaces())),
           RelativeSide.CODEC.optionalFieldOf("energy_face", RelativeSide.BACK).forGetter(graph -> RelativeSide.BACK),
-          Codec.intRange(0, 65_535).optionalFieldOf("auto_ore_input", 0).forGetter(GraphDefinition::autoOreInput)
-    ).apply(builder, (name, nodes, links, faces, legacy, ore) ->
-          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)), ore)));
+          Codec.intRange(0, 65_535).optionalFieldOf("auto_ore_input", 0).forGetter(GraphDefinition::autoOreInput),
+          Codec.intRange(1, 65_535).listOf(0, MAX_PORTS).optionalFieldOf("inferred_ports")
+                .forGetter(graph -> Optional.of(graph.inferredPorts().stream().sorted().toList()))
+    ).apply(builder, (name, nodes, links, faces, legacy, ore, inferred) ->
+          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)), ore,
+                inferred.map(Set::copyOf).orElseGet(() -> defaultInferredPorts(nodes, links, ore)))));
+
+    public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int autoOreInput) {
+        this(name, nodes, links, energyFaces, autoOreInput, defaultInferredPorts(nodes, links, autoOreInput));
+    }
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces) {
         this(name, nodes, links, energyFaces, 0);
@@ -148,12 +157,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         nodes = List.copyOf(nodes);
         links = List.copyOf(links);
         energyFaces = Set.copyOf(energyFaces);
+        inferredPorts = Set.copyOf(inferredPorts);
         if (energyFaces.isEmpty()) throw new IllegalArgumentException("Select at least one power face");
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
         validate(nodes, links);
+        if (!nodes.stream().filter(Node::external).map(Node::id).collect(java.util.stream.Collectors.toSet()).containsAll(inferredPorts)) {
+            throw new IllegalArgumentException("An inferred port must belong to an external node");
+        }
         if (autoOreInput != 0) {
             var path = automaticItemPath(nodes, links, autoOreInput);
-            if (path.isEmpty() || path.getFirst().externalPort().material().medium() != Medium.ITEM
+            if (!inferredPorts.contains(autoOreInput) || path.isEmpty() || path.getFirst().externalPort().material().medium() != Medium.ITEM
                   || path.getLast().externalPort().material().medium() != Medium.ITEM) {
                 autoOreInput = 0;
             }
@@ -169,7 +182,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     }
 
     public boolean automaticItemPort(int id) {
-        return id != 0 && (id == autoOreInput || id == automaticItemOutput());
+        return inferredPorts.contains(id) && (id == autoOreInput || id == automaticItemOutput());
+    }
+
+    private static Set<Integer> defaultInferredPorts(List<Node> nodes, List<Link> links, int inlet) {
+        if (inlet == 0) return Set.of();
+        var path = automaticItemPath(nodes, links, inlet);
+        return path.isEmpty() ? Set.of() : Set.of(inlet, path.getLast().id());
     }
 
     /** Follow the primary material pins. Reagents may enter through separate pins. */

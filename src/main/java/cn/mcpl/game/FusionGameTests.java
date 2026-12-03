@@ -898,13 +898,16 @@ public final class FusionGameTests {
     @GameTest(template = "internal_test")
     public static void unboundQuintuplingBlueprintSwitchesBothItemPorts(GameTestHelper helper) {
         var preset = LineBlueprint.builtin("ore_5x").graph();
-        var draft = preset.nodes().stream().map(node -> node.external() && !preset.automaticItemPort(node.id()) ? node
-              : new GraphDefinition.Node(node.id(), node.kind(), List.of(), "", "", node.x(), node.y(), node.machine())).toList();
-        var resolved = GraphDraft.resolve(helper.getLevel(), draft, preset.links(), preset.autoOreInput());
-        var graph = new GraphDefinition("Unbound quintuple ore", resolved, preset.links(), preset.energyFaces(), preset.autoOreInput());
+        var draft = preset.nodes().stream().map(node -> node.withRecipe("").withPorts(List.of(), node.face())).toList();
+        var graph = GraphDraft.compile(helper.getLevel(), "Unbound quintuple ore", draft, preset.links(), preset.energyFaces(),
+              java.util.Set.of(), java.util.Set.of());
         helper.assertTrue(graph.automaticItemOutput() == 14 && graph.automaticItemPath().size() == 10,
               "The automatic inlet and outlet were not paired through the complete processing chain");
-        var disconnected = new GraphDefinition(graph.name(), resolved, preset.links().stream().filter(link -> link.to() != 14).toList(),
+        helper.assertTrue(graph.inferredPorts().size() == 6 && graph.nodes().stream().noneMatch(node -> !node.recipe().isEmpty()),
+              "The fivefold graph should derive all external materials and machine recipes from wiring");
+        helper.assertTrue(graph.nodes().stream().anyMatch(node -> node.external() && node.externalPort().material().fluid() == Fluids.WATER),
+              "An inferred water inlet should use ordinary source water");
+        var disconnected = new GraphDefinition(graph.name(), graph.nodes(), preset.links().stream().filter(link -> link.to() != 14).toList(),
               preset.energyFaces(), preset.autoOreInput());
         helper.assertTrue(disconnected.autoOreInput() == 0 && disconnected.nodes().equals(graph.nodes()),
               "An inactive automatic binding should preserve its typed graph and allow editing");
@@ -931,6 +934,59 @@ public final class FusionGameTests {
         var ironIngots = outlet.extractItem(0, 64, false);
         helper.assertTrue(ironIngots.is(Items.IRON_INGOT) && ironIngots.getCount() == 5, "Output did not follow the next ore");
         helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void fixedOreEditsMatchRecipesAndPreserveWireAndEquipment(GameTestHelper helper) {
+        var line = oreLine(helper, "ore_3x");
+        var original = line.graph.definition;
+        var purifier = line.graph.nodes.get(10).devices();
+        var originalLinks = original.links();
+        var goldOre = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:gold_ore"));
+        var bedrock = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:bedrock"));
+        try {
+            constrainOre(helper, original, bedrock);
+            helper.fail("Bedrock should block the first recipe");
+        } catch (GraphDraft.Problem problem) {
+            helper.assertTrue(problem.wire().equals(originalLinks.getFirst()) && problem.node() == 10,
+                  "The mismatch should identify the original inlet wire and first unavailable machine");
+        }
+        var forcedGold = constrainOre(helper, original, goldOre);
+        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.autoOreInput() == 0
+              && forcedGold.nodes().getLast().inputItem().is(Items.GOLD_INGOT), "A fixed material should recompile along the existing wires");
+        helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty(), "Could not load the current ore");
+        try {
+            line.replaceGraph(forcedGold);
+            helper.fail("Changing material with stock should be blocked");
+        } catch (GraphDraft.Problem problem) {
+            helper.assertTrue(problem.key().equals("mcpl.graph.retune_busy") && line.graph.definition == original,
+                  "Blocked reconfiguration should leave the original line intact");
+        }
+        runOre(helper, line, 3);
+        assertIngots(helper, line, Items.IRON_INGOT, 3);
+        var oxygen = line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN);
+        line.replaceGraph(forcedGold);
+        helper.assertTrue(line.graph.nodes.get(10).devices() == purifier && line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN) == oxygen,
+              "Applying the new material lost the purifier or its reagent");
+        helper.assertTrue(!oreIn(line).insertItem(0, new ItemStack(Blocks.COPPER_ORE), false).isEmpty()
+              && oreIn(line).insertItem(0, new ItemStack(Blocks.GOLD_ORE), false).isEmpty(), "The fixed inlet accepted the wrong material");
+        runOre(helper, line, 3);
+        assertIngots(helper, line, Items.GOLD_INGOT, 3);
+        var fixedOutput = GraphDraft.compile(helper.getLevel(), original.name(), forcedGold.nodes(), originalLinks, original.energyFaces(),
+              java.util.Set.of(1), java.util.Set.of(1));
+        line.replaceGraph(fixedOutput);
+        helper.assertTrue(fixedOutput.autoOreInput() == 1 && !fixedOutput.automaticItemPort(14)
+              && !oreIn(line).isItemValid(0, new ItemStack(Blocks.IRON_ORE)) && oreIn(line).isItemValid(0, new ItemStack(Blocks.GOLD_ORE)),
+              "An automatic inlet must honor a fixed output");
+        helper.succeed();
+    }
+
+    private static GraphDefinition constrainOre(GameTestHelper helper, GraphDefinition graph, GraphMaterial ore) {
+        var nodes = graph.nodes().stream().map(node -> node.id() == 1
+              ? node.withPorts(List.of(new GraphDefinition.Port(GraphDefinition.OUT, false, ore)), node.face()) : node).toList();
+        var affected = graph.automaticItemPath().stream().filter(node -> node.id() != 1).map(GraphDefinition.Node::id)
+              .collect(java.util.stream.Collectors.toSet());
+        return GraphDraft.compile(helper.getLevel(), graph.name(), nodes, graph.links(), graph.energyFaces(), java.util.Set.of(14), affected);
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 220)

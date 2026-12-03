@@ -106,20 +106,28 @@ final class GraphPanel {
     }
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
-          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, IntPredicate automaticItems) {
+          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire,
+          IntPredicate automaticItems, IntPredicate waitingForMatch) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
             Link underMouse = linkAt(nodes, links, mouseX, mouseY);
-            for (Link link : links) paint(graphics, segments(nodes, link), link.equals(underMouse) ? 0xff74421c : IDLE);
+            for (Link link : links) {
+                var route = segments(nodes, link);
+                if (link.equals(blockedWire)) paintBlocked(graphics, route);
+                else paint(graphics, route, link.equals(underMouse) ? 0xff74421c : IDLE);
+            }
             if (source != null && inside(mouseX, mouseY)) {
                 int bend = (source.x() + mouseX) / 2;
                 paint(graphics, List.of(new Segment(source.x(), source.y(), bend, source.y()),
                       new Segment(bend, source.y(), bend, mouseY), new Segment(bend, mouseY, mouseX, mouseY)), FLOWING);
             }
             for (Node node : nodes) {
+                boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
+                String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
+                      : automaticItems.test(node.id()) ? automaticLabel(node) : null;
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
-                      node.id() == selected ? FLOWING : IDLE, automaticItems.test(node.id()));
+                      firstBlocked ? 0xff9c3028 : node.id() == selected ? FLOWING : IDLE, detail);
             }
             PortPin under = portAt(nodes, mouseX, mouseY);
             for (Node node : nodes) {
@@ -155,8 +163,10 @@ final class GraphPanel {
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
-            boolean automatic = node.recipe().isEmpty() && automaticNodes.contains(node);
-            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE, automatic);
+            boolean automatic = node.recipe().isEmpty() && automaticNodes.contains(node)
+                  && (!node.external() || graph.inferredPorts().contains(node.id()));
+            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE,
+                  automatic ? automaticLabel(node) : null);
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -223,7 +233,11 @@ final class GraphPanel {
         graphics.drawString(font, flow.label(), bounds.left() + 3, bounds.top() + 2, flow.color(), false);
     }
 
-    private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, boolean automatic) {
+    private static String automaticLabel(Node node) {
+        return node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
+    }
+
+    private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {
         int x = node.x(), y = node.y();
         graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
@@ -232,9 +246,9 @@ final class GraphPanel {
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
         var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(GraphDefinition.OUT);
         if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
-        var icon = port == null || automatic ? ItemStack.EMPTY : port.material().item();
+        var icon = port == null || detailKey != null ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
-        String detail = automatic ? Component.translatable(node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe").getString()
+        String detail = detailKey != null ? Component.translatable(detailKey).getString()
               : port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
               : port.material().name().getString();
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
@@ -258,7 +272,9 @@ final class GraphPanel {
         var to = nodes.stream().filter(node -> node.id() == link.to()).findFirst().orElseThrow();
         var source = pin(from, link.fromPort());
         var target = pin(to, link.toPort());
-        int x1 = source.x(), y1 = source.y(), x2 = target.x(), y2 = target.y();
+        int x1 = from.x() + CARD_WIDTH, x2 = to.x();
+        int y1 = source == null ? from.y() + 13 : source.y();
+        int y2 = target == null ? to.y() + 13 : target.y();
         if (x2 >= x1 + 8) {
             int bend = (x1 + x2) / 2;
             return List.of(new Segment(x1, y1, bend, y1), new Segment(bend, y1, bend, y2), new Segment(bend, y2, x2, y2));
@@ -274,6 +290,18 @@ final class GraphPanel {
 
     private static void paint(GuiGraphics graphics, List<Segment> segments, int color) {
         for (var segment : segments) line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color);
+    }
+
+    private static void paintBlocked(GuiGraphics graphics, List<Segment> segments) {
+        for (var segment : segments) {
+            int dx = Integer.compare(segment.x2(), segment.x1());
+            int dy = Integer.compare(segment.y2(), segment.y1());
+            for (int start = 0; start <= segment.length(); start += 5) {
+                int end = Math.min(start + 2, segment.length());
+                line(graphics, segment.x1() + start * dx, segment.y1() + start * dy,
+                      segment.x1() + end * dx, segment.y1() + end * dy, 0xff9c3028);
+            }
+        }
     }
 
     private static void line(GuiGraphics graphics, int x1, int y1, int x2, int y2, int color) {

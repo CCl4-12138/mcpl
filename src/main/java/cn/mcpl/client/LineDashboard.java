@@ -61,8 +61,10 @@ final class LineDashboard {
         chemicalTanks.clear();
         var ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
         var definition = menu.graphDefinition();
-        automaticItems = definition.autoOreInput() == 0 ? Set.of()
-              : Set.of(Integer.toString(definition.autoOreInput()), Integer.toString(definition.automaticItemOutput()));
+        int output = definition.automaticItemOutput();
+        automaticItems = definition.autoOreInput() == 0 ? Set.of() : definition.inferredPorts().contains(output)
+              ? Set.of(Integer.toString(definition.autoOreInput()), Integer.toString(output))
+              : Set.of(Integer.toString(definition.autoOreInput()));
         inputs = ports.stream().filter(LinePort::input).toList();
         outputs = ports.stream().filter(port -> !port.input()).toList();
         for (LinePort port : ports) {

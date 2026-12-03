@@ -52,7 +52,7 @@ final class OreLine {
         if (!walk(level, 1, ore, replaced)) return null;
         try {
             return new GraphDefinition(definition.name(), definition.nodes().stream().map(node -> replaced.getOrDefault(node.id(), node)).toList(),
-                  definition.links(), definition.energyFaces(), definition.autoOreInput());
+                  definition.links(), definition.energyFaces(), definition.autoOreInput(), definition.inferredPorts());
         } catch (IllegalArgumentException invalidLayout) {
             return null;
         }
@@ -62,6 +62,7 @@ final class OreLine {
         Node node = path.get(index);
         if (node.kind() == Kind.OUTPUT) {
             if (input.medium() != Medium.ITEM) return false;
+            if (!definition.inferredPorts().contains(node.id())) return input.equals(node.externalPort().material());
             replaced.put(node.id(), material(node, GraphDefinition.IN, input));
             return true;
         }

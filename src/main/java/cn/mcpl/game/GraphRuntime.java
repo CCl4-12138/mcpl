@@ -65,12 +65,13 @@ final class GraphRuntime {
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved == null ? GraphRecipes.executionNode(host.getLevel(), node) : restoreRecipe(node, saved);
-            boolean sameStores = old != null && compatible(old.definition(), node);
+            boolean retain = old != null && sameDevice(old.definition(), node);
+            boolean sameStores = retain && sameMaterials(old.definition(), node);
             if (sameStores && old.execution().recipe().equals(execution.recipe())) {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
-            boolean retain = old != null && (sameStores || oreSwitch);
+            if (retain && !oreSwitch) requireRetuneReady(old, node, sameStores);
             var type = node.machine().device();
             boolean itemMachine = node.kind() == Kind.MACHINE && node.machine().itemProcessor();
             var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, type),
@@ -108,7 +109,7 @@ final class GraphRuntime {
         if (previous != null) {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
-                if ((retained == null || !oreSwitch && !compatible(old.definition(), retained.definition())) && hasAssets(old)) {
+                if ((retained == null || !sameDevice(old.definition(), retained.definition())) && hasAssets(old)) {
                     throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());
                 }
             }
@@ -124,16 +125,33 @@ final class GraphRuntime {
         return node.withRecipe(id);
     }
 
-    private static boolean compatible(Node a, Node b) {
-        return a.kind() == b.kind() && a.machine() == b.machine() && a.ports().size() == b.ports().size()
-              && a.ports().stream().allMatch(port -> {
-                  var other = b.port(port.id());
-                  return other != null && other.input() == port.input() && other.material().equals(port.material());
-              });
+    private static boolean sameDevice(Node a, Node b) {
+        return a.kind() == b.kind() && a.machine() == b.machine();
     }
 
+    private static boolean sameMaterials(Node a, Node b) {
+        return a.ports().size() == b.ports().size() && a.ports().stream().allMatch(port -> sameMaterial(port, b.port(port.id())));
+    }
+
+    private static boolean sameMaterial(GraphDefinition.Port a, GraphDefinition.Port b) {
+        return b != null && a.input() == b.input() && a.material().equals(b.material());
+    }
+
+    private static void requireRetuneReady(NodeState old, Node next, boolean sameStores) {
+        var devices = old.devices();
+        boolean working = devices != null && devices.groups().stream().anyMatch(group -> group.batch != null);
+        var towers = old.towers();
+        boolean towerBusy = towers != null && towers.towers.values().stream().anyMatch(tower -> tower.batch != null
+              || !sameStores && (occupied(tower.input) || occupied(tower.output)));
+        boolean changedStock = !sameStores && old.definition().ports().stream().anyMatch(port ->
+              (old.machine() != null || !sameMaterial(port, next.port(port.id()))) && occupied(old.tanks().get(port.id())));
+        if (working || towerBusy || changedStock) throw new GraphDraft.Problem("mcpl.graph.retune_busy", next.id());
+    }
+
+    private static boolean occupied(Tank tank) { return tank.amount() > 0 || tank.reserved() > 0; }
+
     private static boolean hasAssets(NodeState node) {
-        if (node.tanks().values().stream().anyMatch(tank -> tank.amount() > 0 || tank.reserved() > 0)) return true;
+        if (node.tanks().values().stream().anyMatch(GraphRuntime::occupied)) return true;
         var bay = node.devices();
         return node.installers() != null && node.installers().stock() > 0
               || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty() || bay.hasMaintenance())
