@@ -619,8 +619,7 @@ final class GraphEditor {
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         var itemPath = GraphDefinition.automaticItemPath(nodes, links, previewAutoInput);
         GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire,
-              id -> automaticItemPort(id, itemPath) || itemPath.stream().anyMatch(node -> node.id() == id && node.recipe().isEmpty()),
-              id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
+              itemPath, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         var selectedNode = find(selected);
@@ -628,7 +627,9 @@ final class GraphEditor {
         if (note.getString().isEmpty() && selectedNode != null) {
             note = automaticItemPort(selected, itemPath) ? Component.translatable("mcpl.graph.auto_item_selected")
                   : selectedNode.external() && !selectedNode.ports().isEmpty()
-                  ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
+                  ? Component.translatable(inferredPorts.contains(selected) ? "mcpl.graph.auto_material" : "mcpl.graph.fixed_material")
+                        .append(" · ").append(selectedNode.externalPort().material().name())
+                        .append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
                   : selectedNode.external() ? Component.translatable("mcpl.graph.auto_material") : machineTitle(selectedNode.machine()).copy()
                         .append(" · ").append(Component.translatable(selectedNode.recipe().isEmpty()
                               ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe"));

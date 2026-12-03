@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.IntPredicate;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
@@ -107,7 +108,7 @@ final class GraphPanel {
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
           int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire,
-          IntPredicate automaticItems, IntPredicate waitingForMatch) {
+          List<Node> itemPath, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
@@ -125,7 +126,7 @@ final class GraphPanel {
             for (Node node : nodes) {
                 boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
                 String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
-                      : automaticItems.test(node.id()) ? automaticLabel(node) : null;
+                      : automaticLabel(node, itemPath, inferredPorts);
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
                       firstBlocked ? 0xff9c3028 : node.id() == selected ? FLOWING : IDLE, detail);
             }
@@ -163,10 +164,8 @@ final class GraphPanel {
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
-            boolean automatic = node.recipe().isEmpty() && automaticNodes.contains(node)
-                  && (!node.external() || graph.inferredPorts().contains(node.id()));
             drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE,
-                  automatic ? automaticLabel(node) : null);
+                  automaticLabel(node, automaticNodes, graph.inferredPorts()));
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -233,8 +232,10 @@ final class GraphPanel {
         graphics.drawString(font, flow.label(), bounds.left() + 3, bounds.top() + 2, flow.color(), false);
     }
 
-    private static String automaticLabel(Node node) {
-        return node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
+    private static String automaticLabel(Node node, List<Node> path, Set<Integer> inferredPorts) {
+        if (!path.contains(node)) return null;
+        if (node.external()) return inferredPorts.contains(node.id()) ? "mcpl.graph.auto_items" : null;
+        return node.recipe().isEmpty() ? "mcpl.graph.auto_recipe" : null;
     }
 
     private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {

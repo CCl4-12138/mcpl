@@ -978,6 +978,15 @@ public final class FusionGameTests {
         helper.assertTrue(fixedOutput.autoOreInput() == 1 && !fixedOutput.automaticItemPort(14)
               && !oreIn(line).isItemValid(0, new ItemStack(Blocks.IRON_ORE)) && oreIn(line).isItemValid(0, new ItemStack(Blocks.GOLD_ORE)),
               "An automatic inlet must honor a fixed output");
+        var inferredOutput = GraphDraft.compile(helper.getLevel(), fixedOutput.name(), fixedOutput.nodes(), fixedOutput.links(),
+              fixedOutput.energyFaces(), java.util.Set.of(1, 14), java.util.Set.of(14));
+        var ops = net.minecraft.nbt.NbtOps.INSTANCE;
+        var synced = GraphDefinition.CODEC.parse(ops, GraphDefinition.CODEC.encodeStart(ops, inferredOutput).getOrThrow()).getOrThrow();
+        line.replaceGraph(synced);
+        helper.assertTrue(line.graph.definition.automaticItemPort(14)
+              && oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty()
+              && line.graph.nodes.get(14).definition().inputItem().is(Items.IRON_INGOT),
+              "Clearing the outlet should survive synchronization and follow the next ore");
         helper.succeed();
     }
 
