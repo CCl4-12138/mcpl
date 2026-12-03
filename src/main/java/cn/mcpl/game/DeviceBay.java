@@ -42,8 +42,12 @@ final class DeviceBay {
 
     private record Pending(int group, int count, Spec target) {}
     record Allocation(int group, int count, Upgrade upgrade, int level) {
-        boolean wholeTier() { return group < 0; }
+        private static final int ALL_TIERS = Integer.MIN_VALUE;
+
+        boolean bulk() { return group < 0; }
+        boolean wholeNode() { return group == ALL_TIERS; }
         int tier() { return ~group; }
+        boolean includesTier(int tier) { return wholeNode() || tier == tier(); }
     }
     private record Move(Group source, Spec destination, int count) {}
 
@@ -104,7 +108,7 @@ final class DeviceBay {
     Allocation allocation(Type type) { return allocations.get(type); }
 
     private int required(Type type, Allocation target) {
-        if (target.wholeTier()) return Math.max(0, tierUpgradeDelta(type, target));
+        if (target.bulk()) return Math.max(0, bulkUpgradeDelta(type, target));
         Group group = groups.get(target.group());
         if (group == null) return 0;
         return Math.max(0, (target.level() - UpgradePool.count(group.spec(), target.upgrade())) * target.count());
@@ -154,9 +158,16 @@ final class DeviceBay {
     }
 
     String planTierAllocation(Type type, int tier, int count, Upgrade upgrade, int level) {
-        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (tier < 0 || tier > 4) return "mcpl.error.selection";
-        Allocation target = new Allocation(~tier, count, upgrade, level);
+        return planBulkAllocation(type, new Allocation(~tier, count, upgrade, level));
+    }
+
+    String planNodeAllocation(Type type, int count, Upgrade upgrade, int level) {
+        return planBulkAllocation(type, new Allocation(Allocation.ALL_TIERS, count, upgrade, level));
+    }
+
+    private String planBulkAllocation(Type type, Allocation target) {
+        if (hasMaintenance() || pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!validAllocation(type, target)) return "mcpl.error.selection";
         allocations.put(type, target);
         host.setChanged();
@@ -171,8 +182,8 @@ final class DeviceBay {
 
     private boolean validAllocation(Type type, Allocation target) {
         if (!type.supports(target.upgrade()) || target.level() < 0 || target.level() > MekDevices.upgradeLimit(target.upgrade())) return false;
-        if (target.wholeTier()) {
-            int total = tierGroups(type, target.tier()).stream().mapToInt(Group::count).sum();
+        if (target.bulk()) {
+            int total = allocationGroups(type, target).stream().mapToInt(Group::count).sum();
             return total > 0 && target.count() >= 0 && target.count() <= total;
         }
         Group group = groups.get(target.group());
@@ -184,7 +195,7 @@ final class DeviceBay {
         if (target == null) return "";
         if (!validAllocation(type, target)) return "mcpl.error.selection";
         if (missing(type) > 0) return "mcpl.error.pool_shortage";
-        if (target.wholeTier()) return applyTierAllocation(type, target, false);
+        if (target.bulk()) return applyBulkAllocation(type, target, false);
         Group group = groups.get(target.group());
         if (group.idle() < target.count()) return "mcpl.ok.queued";
         return allocationCapacityStatus(type, group, target);
@@ -210,9 +221,9 @@ final class DeviceBay {
             cancelAllocation(type);
             return "mcpl.error.selection";
         }
-        if (target.wholeTier()) {
+        if (target.bulk()) {
             if (missing(type) > 0) return "mcpl.error.pool_shortage";
-            String status = applyTierAllocation(type, target, true);
+            String status = applyBulkAllocation(type, target, true);
             if (!status.isEmpty()) return status;
             cancelAllocation(type);
             return "mcpl.ok.maintained";
@@ -238,14 +249,19 @@ final class DeviceBay {
         return groups.values().stream().filter(group -> type.key().equals(group.spec().type()) && group.spec().tier() == tier).toList();
     }
 
-    private int tierUpgradeDelta(Type type, Allocation target) {
+    private List<Group> allocationGroups(Type type, Allocation target) {
+        return groups.values().stream().filter(group -> type.key().equals(group.spec().type())
+              && target.includesTier(group.spec().tier())).toList();
+    }
+
+    private int bulkUpgradeDelta(Type type, Allocation target) {
         int active = 0;
-        for (Group group : tierGroups(type, target.tier())) active += UpgradePool.count(group.spec(), target.upgrade()) * group.count();
+        for (Group group : allocationGroups(type, target)) active += UpgradePool.count(group.spec(), target.upgrade()) * group.count();
         return target.level() * target.count() - active;
     }
 
-    private String applyTierAllocation(Type type, Allocation target, boolean apply) {
-        var ordered = new ArrayList<>(tierGroups(type, target.tier()));
+    private String applyBulkAllocation(Type type, Allocation target, boolean apply) {
+        var ordered = new ArrayList<>(allocationGroups(type, target));
         Upgrade upgrade = target.upgrade();
         int level = target.level();
         // Keep already matching machines in place before redistributing upgrades.
@@ -282,7 +298,7 @@ final class DeviceBay {
             for (var entry : departing.entrySet()) if (entry.getKey().idle() < entry.getValue()) return "mcpl.ok.queued";
             if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
             if (apply) {
-                upgrades.change(type, upgrade, -tierUpgradeDelta(type, target));
+                upgrades.change(type, upgrade, -bulkUpgradeDelta(type, target));
                 departing.forEach(this::decrease);
                 for (Move move : moves) add(move.destination(), move.count(), find(move.destination()));
                 host.battery.setCapacity(capacity);
@@ -307,7 +323,7 @@ final class DeviceBay {
         Type type = MekDevices.type(group.spec().type());
         int tier = group.spec().tier();
         Allocation target = allocation(type);
-        return target != null && target.wholeTier() && target.tier() == tier && allocationStatus(type).equals("mcpl.ok.queued");
+        return target != null && target.bulk() && target.includesTier(tier) && allocationStatus(type).equals("mcpl.ok.queued");
     }
     String maintenanceStatus() { return maintenanceStatus; }
 

@@ -25,6 +25,7 @@ import mekanism.api.RelativeSide;
 import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.text.GuiTextField;
+import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -584,8 +585,16 @@ final class GraphEditor {
 
     private void openBlueprints() {
         if (screen.getWindows().isEmpty()) {
-            screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::paste, this::builtin));
+            boolean canClear = !nodes.isEmpty() || !menu.graphDefinition().nodes().isEmpty();
+            screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::paste, this::builtin, canClear, this::confirmClear));
         }
+    }
+
+    private void confirmClear() {
+        GuiConfirmationDialog.show(screen, Component.translatable("mcpl.blueprint.clear_confirm"), () -> {
+            menu.requestGraph(GraphDefinition.EMPTY, revision);
+            submit();
+        }, GuiConfirmationDialog.DialogType.DANGER);
     }
 
     private void paste() {
@@ -621,7 +630,7 @@ final class GraphEditor {
             if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
                 load();
                 status = Component.translatable(result);
-            } else if ("mcpl.graph.retune_busy".equals(result)) {
+            } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result)) {
                 submitted = false;
                 showProblem(new GraphDraft.Problem(result, Integer.parseInt(view.getString("result_node"))));
             } else if ("mcpl.graph.rejected".equals(result) || "mcpl.graph.stale".equals(result)) {

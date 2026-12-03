@@ -16,9 +16,7 @@ final class GraphPickerWindow<T> extends GuiWindow {
     private static final int WIDTH = 242;
     private static final int ROWS = 7;
 
-    record Option<T>(T value, Component title, String key) {
-        String search() { return (title.getString() + " " + key).toLowerCase(Locale.ROOT); }
-    }
+    record Option<T>(T value, Component title, String key) {}
 
     private final LineScreen screen;
     private final String title;
@@ -52,16 +50,22 @@ final class GraphPickerWindow<T> extends GuiWindow {
         previous = button(9, 164, 26, Component.literal("<"), () -> { page--; refresh(); });
         next = button(WIDTH - 35, 164, 26, Component.literal(">"), () -> { page++; refresh(); });
         filter.setResponder(query -> {
-            String[] tokens = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
-            filtered = choices.stream().filter(option -> {
-                String search = option.search();
-                for (String token : tokens) if (!search.contains(token)) return false;
-                return true;
-            }).toList();
+            String normalized = query.toLowerCase(Locale.ROOT).strip();
+            String[] tokens = normalized.split("\\s+");
+            filtered = normalized.isEmpty() ? choices : choices.stream().filter(option -> matches(option, tokens)).toList();
             page = 0;
             refresh();
         });
         refresh();
+    }
+
+    private static boolean matches(Option<?> option, String[] tokens) {
+        String title = option.title().getString().toLowerCase(Locale.ROOT);
+        String key = option.key().toLowerCase(Locale.ROOT);
+        for (String token : tokens) {
+            if (!title.contains(token) && !key.contains(token) && !JechSearch.contains(title, token)) return false;
+        }
+        return true;
     }
 
     private MekanismButton button(int x, int y, int width, Component text, Runnable click) {

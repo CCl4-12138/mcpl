@@ -110,6 +110,7 @@ final class GraphRuntime {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
                 if ((retained == null || !sameDevice(old.definition(), retained.definition())) && hasAssets(old)) {
+                    if (definition.nodes().isEmpty()) throw new GraphDraft.Problem("mcpl.graph.clear_busy", old.definition().id());
                     throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());
                 }
             }

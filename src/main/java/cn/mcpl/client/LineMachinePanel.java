@@ -37,6 +37,7 @@ final class LineMachinePanel {
     static final int HEIGHT = 238;
     private static final int TIERS_PER_PAGE = 5;
     private static final int UPGRADES_PER_PAGE = 4;
+    private static final int ALL_TIERS = -1;
     private enum Tab { MATERIALS, EQUIPMENT, UPGRADES }
 
     private final LineMenu menu;
@@ -129,10 +130,6 @@ final class LineMachinePanel {
 
     private void addUpgrades(LineScreen screen, Consumer<GuiElement> addWidget) {
         var upgrades = supportedUpgrades();
-        if (tierCount() > 1) {
-            addButton(screen, addWidget, 12, 44, 13, Component.literal("‹"), () -> chooseTier(Math.floorMod(tier - 1, tierCount())));
-            addButton(screen, addWidget, 99, 44, 13, Component.literal("›"), () -> chooseTier((tier + 1) % tierCount()));
-        }
         addPageControls(screen, addWidget, upgradePage, upgrades.size(), UPGRADES_PER_PAGE, page -> {
             upgradePage = page;
             chooseUpgrade(upgrades.get(page * UPGRADES_PER_PAGE));
@@ -282,9 +279,7 @@ final class LineMachinePanel {
     }
 
     private void chooseTier(int rank) {
-        if (tier == rank) return;
         tier = rank;
-        chooseUpgrade(selectedUpgrade);
     }
 
     private void chooseUpgrade(Upgrade upgrade) {
@@ -339,7 +334,7 @@ final class LineMachinePanel {
         int maxLevel = 0;
         for (Tag tag : state().getList("groups", Tag.TAG_COMPOUND)) {
             var group = (CompoundTag) tag;
-            if (!type().key().equals(group.getString("type")) || group.getInt("tier") != rank) continue;
+            if (!type().key().equals(group.getString("type")) || rank != ALL_TIERS && group.getInt("tier") != rank) continue;
             int devices = group.getInt("count");
             count += devices;
             idle += group.getInt("idle");
@@ -359,7 +354,7 @@ final class LineMachinePanel {
     private CompoundTag target() { return pool().getCompound("target"); }
 
     private boolean selectedTarget(CompoundTag target) {
-        return !target.isEmpty() && target.getInt("group") == ~tier && selectedUpgrade != null
+        return target.getBoolean("whole_node") && selectedUpgrade != null
               && target.getInt("upgrade") == selectedUpgrade.ordinal();
     }
 
@@ -377,21 +372,21 @@ final class LineMachinePanel {
     }
 
     private void changeCount(int direction) {
-        var stack = stackInfo(tier);
+        var stack = stackInfo(ALL_TIERS);
         requestedCount = Math.clamp(count(stack) + direction * LineScreen.adjustmentStep(), 0, stack.count());
     }
 
     private void changeLevel(int direction) {
         if (selectedUpgrade != null) {
-            requestedLevel = Math.clamp(level(stackInfo(tier)) + direction * LineScreen.adjustmentStep(),
+            requestedLevel = Math.clamp(level(stackInfo(ALL_TIERS)) + direction * LineScreen.adjustmentStep(),
                   0, MekDevices.upgradeLimit(selectedUpgrade));
         }
     }
 
     private void apply() {
-        var stack = stackInfo(tier);
+        var stack = stackInfo(ALL_TIERS);
         if (selectedUpgrade == null || stack.count() == 0) return;
-        send(LineMenu.STACK_ALLOCATE, targetNode(), count(stack), tier << 8 | selectedUpgrade.ordinal() << 4 | level(stack));
+        send(LineMenu.STACK_ALLOCATE, targetNode(), count(stack), selectedUpgrade.ordinal() << 4 | level(stack));
     }
 
     private List<Component> machineTooltip(int rank) {
@@ -406,7 +401,7 @@ final class LineMachinePanel {
         var counts = balance(upgrade);
         return List.of(Component.translatable(upgrade.getTranslationKey()),
               Component.translatable("mcpl.pool.balance", counts.getInt("held"), counts.getInt("free"), counts.getInt("active"), counts.getInt("reserved")),
-              Component.translatable("mcpl.pool.slot_help"), Component.translatable("mcpl.pool.tier_target_help"));
+              Component.translatable("mcpl.pool.slot_help"), Component.translatable("mcpl.pool.node_target_help"));
     }
 
     private void send(int action, int target, int count, int options) {
@@ -476,10 +471,10 @@ final class LineMachinePanel {
     }
 
     private void drawUpgrades(GuiGraphics graphics, Font font) {
-        var stack = stackInfo(tier);
+        var stack = stackInfo(ALL_TIERS);
         var upgrades = supportedUpgrades();
         drawPage(graphics, font, upgradePage, upgrades.size(), UPGRADES_PER_PAGE);
-        centered(graphics, font, tierLabel(tier), 62, 46, 69);
+        centered(graphics, font, Component.translatable("mcpl.machine.node_upgrade_count", stack.count()), 90, 46, 150);
         if (stack.upgraded() > 0) {
             centered(graphics, font, Component.translatable("mcpl.pool.stack_levels", stack.upgraded(), stack.minLevel(), stack.maxLevel()), 120, 106, 202);
         }
@@ -512,7 +507,7 @@ final class LineMachinePanel {
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
         var target = target();
         if (!target.isEmpty()) {
-            Component label = target.getInt("group") < 0 ? tierLabel(~target.getInt("group"))
+            Component label = target.getBoolean("whole_node") ? Component.translatable("mcpl.machine.upgrades")
                   : Component.translatable("mcpl.machine.legacy_target");
             Component state = target.getInt("missing") > 0 ? Component.translatable("mcpl.pool.missing", target.getInt("missing"))
                   : Component.translatable(target.getString("status"));

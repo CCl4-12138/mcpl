@@ -1732,6 +1732,64 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void nodeUpgradesCountMachinesAcrossFactoryGrades(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        var type = Type.ENRICHER;
+        var bay = line.graph.nodes.get(2).devices();
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(type.item(2), 2), 2, type).equals("mcpl.ok.installed"),
+              "Could not install mixed grades");
+        bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem(), 5));
+        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 2).equals("mcpl.error.pool_shortage") && bay.missing(type) == 1,
+              "A factory must count as one device for upgrade allocation");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        bay = restored.graph.nodes.get(2).devices();
+        helper.assertTrue(bay.allocation(type).wholeNode() && bay.missing(type) == 1, "The node-wide request was not restored");
+        bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem()));
+        bay.finishMaintenance();
+        helper.assertTrue(bay.groups().size() == 2 && bay.groups().stream().allMatch(group -> group.spec().speed() == 2)
+              && bay.groups().stream().mapToInt(group -> group.count() * group.channels()).sum() == 11
+              && bay.allocated(type, Upgrade.SPEED) == 6, "Upgrades did not preserve both factory grades");
+        helper.assertTrue(bay.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.SPEED) == 5,
+              "Reducing node-wide coverage did not refund the unassigned upgrades");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void clearLineRejectsStockAndAllowsAnotherBlueprint(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        var original = line.graph;
+        var revision = line.graphRevision();
+        var input = line.graph.nodes.get(1).output();
+        input.insert(1, false);
+        try {
+            line.replaceGraph(GraphDefinition.EMPTY);
+            helper.fail("Clearing a stocked line should be rejected");
+        } catch (GraphDraft.Problem busy) {
+            helper.assertTrue(busy.key().equals("mcpl.graph.clear_busy") && busy.node() == 1 && line.graph == original
+                  && line.graphRevision() == revision && input.amount() == 1, "The refusal must preserve the entire current line");
+        }
+        input.extract(1, false);
+        line.replaceGraph(GraphDefinition.EMPTY);
+        helper.assertTrue(line.graph.definition.nodes().isEmpty() && line.graph.definition.links().isEmpty(),
+              "The cleared controller still has a graph");
+        line.importBlueprint(LineBlueprint.builtin("ore_5x"));
+        helper.assertTrue(line.graph.definition.automaticItemPort(14), "The empty controller could not load a new blueprint");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void gradeStackAllocatesAndRetrievesAcrossConfigurations(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);

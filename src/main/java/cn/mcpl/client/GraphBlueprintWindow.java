@@ -10,9 +10,9 @@ import net.minecraft.network.chat.Component;
 
 final class GraphBlueprintWindow extends GuiWindow {
     private static final int WIDTH = 176;
-    private static final int HEIGHT = 130;
+    private static final int HEIGHT = 151;
 
-    GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample) {
+    GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample, boolean canClear, Runnable clear) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - HEIGHT) / 2, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         interactionStrategy = InteractionStrategy.NONE;
         boolean empty = screen.getMenu().graphDefinition().nodes().isEmpty();
@@ -26,6 +26,7 @@ final class GraphBlueprintWindow extends GuiWindow {
         addAction(screen, 90, 85, "mcpl.blueprint.ore_3x", empty, () -> loadExample.accept("ore_3x"));
         addAction(screen, 8, 106, "mcpl.blueprint.ore_4x", empty, () -> loadExample.accept("ore_4x"));
         addAction(screen, 90, 106, "mcpl.blueprint.ore_5x", empty, () -> loadExample.accept("ore_5x"));
+        addAction(screen, 49, 127, "mcpl.blueprint.clear", canClear, clear);
     }
 
     private void addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {
@@ -36,7 +37,9 @@ final class GraphBlueprintWindow extends GuiWindow {
                   return true;
               }, null);
         button.active = enabled;
-        if (!enabled) button.setTooltip(Tooltip.create(Component.translatable("mcpl.blueprint.import_requires_empty")));
+        if (!enabled && !label.equals("mcpl.blueprint.clear")) {
+            button.setTooltip(Tooltip.create(Component.translatable("mcpl.blueprint.import_requires_empty")));
+        }
         addChild(button);
     }
 

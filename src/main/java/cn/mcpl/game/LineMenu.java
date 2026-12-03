@@ -243,11 +243,10 @@ public final class LineMenu extends AbstractContainerMenu {
             }
             case STACK_ALLOCATE -> {
                 Type type = nodeType(target);
-                int tier = settings >> 8;
                 int kind = settings >> 4 & 15;
-                if (type == null || tier < 0 || tier > 4 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
+                if (type == null || settings < 0 || settings > 255 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
                 resultNode = nodeKey(target, type);
-                yield nodeBay(target).planTierAllocation(type, tier, count, Upgrade.values()[kind], settings & 15);
+                yield nodeBay(target).planNodeAllocation(type, count, Upgrade.values()[kind], settings & 15);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case WORKSHOP_INPUT, WORKSHOP_OUTPUT -> moveWorkshopItem(player, packet.action() == WORKSHOP_INPUT, settings);
@@ -632,6 +631,7 @@ public final class LineMenu extends AbstractContainerMenu {
             if (target != null) {
                 CompoundTag request = new CompoundTag();
                 request.putInt("group", target.group());
+                request.putBoolean("whole_node", target.wholeNode());
                 request.putInt("count", target.count());
                 request.putInt("upgrade", target.upgrade().ordinal());
                 request.putInt("level", target.level());
