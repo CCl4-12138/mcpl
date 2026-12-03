@@ -5,6 +5,7 @@ import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
+import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.List;
@@ -46,6 +47,11 @@ final class ItemMachineRuntime {
 
     ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
           ItemStack inputItem, ItemStack outputItem) {
+        this(host, devices, node, type, recipeId, inputItem, outputItem, null, false);
+    }
+
+    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
+          ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous, boolean sameStores) {
         this.host = host;
         this.devices = devices;
         this.node = node;
@@ -55,9 +61,9 @@ final class ItemMachineRuntime {
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
         long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
-        input = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
-        output = node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
-        installers = new FactoryInstallers(host, devices, type);
+        input = sameStores && previous != null ? previous.input : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
+        output = sameStores && previous != null ? previous.output : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
+        installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
     }
 
     static ItemStack prototype(boolean input) {
@@ -65,8 +71,18 @@ final class ItemMachineRuntime {
     }
 
     private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Type type) {
-        var actual = level.getRecipeManager().byKey(id).map(holder -> holder.value()).orElse(null);
-        var expected = type == Type.CRUSHER ? MekanismRecipeType.CRUSHING : MekanismRecipeType.ENRICHING;
+        var machine = switch (type) {
+            case CRUSHER -> Machine.CRUSHING;
+            case SMELTER -> Machine.SMELTING;
+            default -> Machine.ENRICHING;
+        };
+        var holder = GraphRecipes.holder(level, machine, id);
+        var actual = holder == null ? null : holder.value();
+        var expected = switch (machine) {
+            case CRUSHING -> MekanismRecipeType.CRUSHING;
+            case SMELTING -> MekanismRecipeType.SMELTING;
+            default -> MekanismRecipeType.ENRICHING;
+        };
         return actual instanceof ItemStackToItemStackRecipe recipe && recipe.getType() == expected.get() ? recipe : null;
     }
 

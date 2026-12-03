@@ -35,7 +35,12 @@ public final class MekDevices {
         DISSOLUTION("chemical_dissolution_chamber", true, false, true),
         CENTRIFUGE("isotopic_centrifuge", true, false, true),
         CRUSHER("crusher", true, false, true),
-        REACTION_CHAMBER("pressurized_reaction_chamber", true, false, true);
+        REACTION_CHAMBER("pressurized_reaction_chamber", true, false, true),
+        PURIFIER("purification_chamber", true, false, true),
+        INJECTOR("chemical_injection_chamber", true, false, true),
+        WASHER("chemical_washer", true, false, true),
+        CRYSTALLIZER("chemical_crystallizer", true, false, true),
+        SMELTER("energized_smelter", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -55,6 +60,9 @@ public final class MekDevices {
             return switch (this) {
                 case ENRICHER -> FactoryType.ENRICHING;
                 case CRUSHER -> FactoryType.CRUSHING;
+                case PURIFIER -> FactoryType.PURIFYING;
+                case INJECTOR -> FactoryType.INJECTING;
+                case SMELTER -> FactoryType.SMELTING;
                 default -> null;
             };
         }
@@ -81,7 +89,7 @@ public final class MekDevices {
         public boolean supports(Upgrade upgrade) {
             return switch (upgrade) {
                 case SPEED, ENERGY -> standard;
-                case CHEMICAL -> this == DISSOLUTION;
+                case CHEMICAL -> this == DISSOLUTION || this == PURIFIER || this == INJECTOR;
                 case FILTER -> filter;
                 case MUFFLING -> muffling;
                 default -> false;
@@ -89,7 +97,7 @@ public final class MekDevices {
         }
         public boolean valid(Spec spec) {
             return path.equals(spec.type()) && (spec.tier() == 0 || supportsFactories()) && (standard || spec.speed() == 0 && spec.energy() == 0)
-                  && (this == DISSOLUTION || spec.chemical() == 0) && (filter || !spec.filter()) && (muffling || !spec.muffling());
+                  && (supports(Upgrade.CHEMICAL) || spec.chemical() == 0) && (filter || !spec.filter()) && (muffling || !spec.muffling());
         }
 
         public Spec spec(int speed, int energy, boolean filtering, boolean quiet) {
@@ -108,11 +116,15 @@ public final class MekDevices {
                 case CENTRIFUGE -> MekanismConfig.storage.isotopicCentrifuge.get();
                 case CRUSHER -> MekanismConfig.storage.crusher.get();
                 case REACTION_CHAMBER -> MekanismConfig.storage.pressurizedReactionBase.get();
+                case PURIFIER -> MekanismConfig.storage.purificationChamber.get();
+                case INJECTOR -> MekanismConfig.storage.chemicalInjectionChamber.get();
+                case WASHER -> MekanismConfig.storage.chemicalWasher.get();
+                case CRYSTALLIZER -> MekanismConfig.storage.chemicalCrystallizer.get();
+                case SMELTER -> MekanismConfig.storage.energizedSmelter.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
-                long usage = this == CRUSHER ? MekanismConfig.usage.crusher.get() : MekanismConfig.usage.enrichmentChamber.get();
-                base = checked(Math.max(base * 0.5, usage) * channels(spec.tier()));
+                base = checked(Math.max(base * 0.5, baseUsage(this)) * channels(spec.tier()));
             }
             return checked(base * Math.pow(multiplier(), spec.energy() / 8.0));
         }
@@ -275,7 +287,12 @@ public final class MekDevices {
     }
 
     public static long stepCost(Type type, Spec spec, long recipeEnergy) {
-        long base = switch (type) {
+        return checked(Math.ceil(Math.addExact(baseUsage(type), recipeEnergy)
+              * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
+    }
+
+    private static long baseUsage(Type type) {
+        return switch (type) {
             case PUMP -> MekanismConfig.usage.electricPump.get();
             case ROTARY -> MekanismConfig.usage.rotaryCondensentrator.get();
             case INFUSER -> MekanismConfig.usage.chemicalInfuser.get();
@@ -285,9 +302,13 @@ public final class MekDevices {
             case CRUSHER -> MekanismConfig.usage.crusher.get();
             case ENRICHER -> MekanismConfig.usage.enrichmentChamber.get();
             case REACTION_CHAMBER -> MekanismConfig.usage.pressurizedReactionBase.get();
+            case PURIFIER -> MekanismConfig.usage.purificationChamber.get();
+            case INJECTOR -> MekanismConfig.usage.chemicalInjectionChamber.get();
+            case WASHER -> MekanismConfig.usage.chemicalWasher.get();
+            case CRYSTALLIZER -> MekanismConfig.usage.chemicalCrystallizer.get();
+            case SMELTER -> MekanismConfig.usage.energizedSmelter.get();
             default -> 0;
         };
-        return checked(Math.ceil(Math.addExact(base, recipeEnergy) * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
     }
 
     private static double multiplier() { return MekanismConfig.general.maxUpgradeMultiplier.get(); }

@@ -52,6 +52,7 @@ final class GraphEditor {
     private boolean dragging;
     private Component status = Component.empty();
     private boolean submitted;
+    private int autoOreInput;
 
     GraphEditor(LineScreen screen) {
         this.screen = screen;
@@ -66,6 +67,7 @@ final class GraphEditor {
         links.clear();
         links.addAll(graph.links());
         name = graph.name();
+        autoOreInput = graph.autoOreInput();
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
         revision = menu.view().getLong("graph_revision");
@@ -150,7 +152,9 @@ final class GraphEditor {
         removeButton.visible = removeButton.active = node != null;
         boolean hasFace = node != null && node.external() && !node.ports().isEmpty();
         var byproduct = selectedByproduct(node);
-        portButton.visible = portButton.active = hasFace || byproduct != null;
+        boolean recipeMode = node != null && !node.external() && !node.ports().isEmpty();
+        portButton.visible = hasFace || byproduct != null || recipeMode;
+        portButton.active = hasFace || byproduct != null || recipeMode && !node.recipe().isEmpty();
         if (node != null) {
             configureButton.setMessage(Component.translatable(node.external() ? "mcpl.graph.action_material" : "mcpl.graph.action_recipe"));
         }
@@ -159,6 +163,7 @@ final class GraphEditor {
             portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep"
                   : byproduct.overflow() ? "mcpl.graph.discard" : "mcpl.graph.overflow"));
         }
+        else if (recipeMode) portButton.setMessage(Component.translatable("mcpl.graph.auto_recipe"));
     }
 
     Node selectedNode() { return find(selected); }
@@ -360,6 +365,11 @@ final class GraphEditor {
         } else {
             var byproduct = selectedByproduct(node);
             if (byproduct != null) toggleDiscard(node, byproduct);
+            else if (!node.ports().isEmpty() && !node.recipe().isEmpty()) {
+                replace(node.withRecipe(""));
+                refreshNodeButtons();
+                message("mcpl.graph.auto_recipe_enabled");
+            }
         }
     }
 
@@ -430,7 +440,10 @@ final class GraphEditor {
 
     private GraphDefinition draft() {
         if (nodes.stream().anyMatch(node -> node.ports().isEmpty())) throw new IllegalArgumentException("Unbound node");
-        return new GraphDefinition(name.trim(), nodes, links, energyFaces);
+        var inlet = find(autoOreInput);
+        int ore = inlet != null && inlet.kind() == Kind.INPUT && inlet.externalPort().material().medium() == GraphMaterial.Medium.ITEM
+              ? autoOreInput : 0;
+        return new GraphDefinition(name.trim(), nodes, links, energyFaces, ore);
     }
 
     private void apply() {
@@ -506,7 +519,9 @@ final class GraphEditor {
         if (note.getString().isEmpty() && selectedNode != null) {
             note = selectedNode.external() && !selectedNode.ports().isEmpty()
                   ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
-                  : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine());
+                  : selectedNode.external() ? Component.translatable("mcpl.graph.unbound") : machineTitle(selectedNode.machine()).copy()
+                        .append(selectedNode.ports().isEmpty() ? Component.empty() : Component.literal(" · ").append(Component.translatable(
+                              selectedNode.recipe().isEmpty() ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe")));
         }
         if (note.getString().isEmpty()) {
             note = Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length);

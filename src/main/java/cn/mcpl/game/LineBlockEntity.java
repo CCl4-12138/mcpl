@@ -113,7 +113,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     void replaceGraph(GraphDefinition next) {
         if (definition != LineDefinition.EMPTY || frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
-        next.validateRecipes(level);
         graph = new GraphRuntime(this, next, graph);
         graphRevision++;
         setChanged();
@@ -139,7 +138,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     FactoryInstallers installersFor(DeviceBay bay) {
         if (workshop != null && bay == devices) return workshop.installers;
-        if (graph != null) for (var node : graph.nodes.values()) if (node.machine() != null && node.devices() == bay) return node.machine().installers;
+        if (graph != null) for (var node : graph.nodes.values()) if (node.devices() == bay) return node.installers();
         return null;
     }
 
@@ -355,7 +354,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             var data = state.getCompound("graph");
             var definition = GraphDefinition.CODEC.parse(NbtOps.INSTANCE, data.get("definition"))
                   .getOrThrow(IllegalArgumentException::new);
-            graph = new GraphRuntime(this, definition);
+            graph = new GraphRuntime(this, definition, data);
             graph.load(registries, data);
             graphRevision = Math.max(1, state.getLong("graph_revision"));
         }
@@ -461,7 +460,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 return stack.copyWithCount((int) Math.min(storage.get(slot).amount(), stack.getMaxStackSize()));
             }
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-                if (!accepts(activePort(slot), stack)) return stack;
+                var port = activePort(slot);
+                if (!accepts(port, stack)) {
+                    int id = autoOrePort(port);
+                    return id == 0 ? stack : stack.copyWithCount(stack.getCount() - insertOre(id, stack, simulate));
+                }
                 int inserted = (int) storage.get(slot).insert(stack.getCount(), simulate);
                 if (!simulate && inserted != 0) setChanged();
                 return stack.copyWithCount(stack.getCount() - inserted);
@@ -476,9 +479,43 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             }
             @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
             @Override public boolean isItemValid(int slot, ItemStack stack) {
-                return accepts(activePort(slot), stack);
+                var port = activePort(slot);
+                int ore = autoOrePort(port);
+                return accepts(port, stack) || ore != 0 && chooseOre(ore, stack) != null;
             }
         };
+    }
+
+    boolean isAutoOreInput(int id) { return graph != null && graph.definition.autoOreInput() == id && id != 0; }
+
+    private int autoOrePort(LinePort port) {
+        if (port == null || !port.input() || graph == null) return 0;
+        int id = graph.definition.autoOreInput();
+        return id != 0 && port.key().equals(Integer.toString(id)) ? id : 0;
+    }
+
+    private GraphDefinition chooseOre(int id, ItemStack stack) {
+        if (!isAutoOreInput(id) || level == null || level.isClientSide || !graph.oreLine.idle(graph)) return null;
+        return graph.oreLine.variant(level, stack);
+    }
+
+    int insertOre(int id, ItemStack stack, boolean simulate) {
+        var target = chooseOre(id, stack);
+        if (target == null) return 0;
+        int inserted = Math.min(stack.getCount(), ItemMachineRuntime.BUFFER_CAPACITY);
+        if (simulate || inserted == 0) return inserted;
+        GraphRuntime next;
+        try {
+            next = new GraphRuntime(this, target, graph, true);
+        } catch (IllegalArgumentException unavailableRecipe) {
+            return 0;
+        }
+        inserted = (int) next.nodes.get(id).output().insert(inserted, false);
+        graph = next;
+        graphRevision++;
+        setChanged();
+        level.invalidateCapabilities(worldPosition);
+        return inserted;
     }
 
     private boolean bound(LinePort port, Direction side) {

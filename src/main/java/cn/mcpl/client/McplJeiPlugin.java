@@ -71,6 +71,11 @@ public final class McplJeiPlugin implements IModPlugin {
         register(registration, Machine.OXIDIZING, RecipeViewerRecipeType.OXIDIZING, null);
         register(registration, Machine.DISSOLVING, RecipeViewerRecipeType.DISSOLUTION, null);
         register(registration, Machine.CENTRIFUGING, RecipeViewerRecipeType.CENTRIFUGING, null);
+        register(registration, Machine.PURIFYING, RecipeViewerRecipeType.PURIFYING, null);
+        register(registration, Machine.INJECTING, RecipeViewerRecipeType.INJECTING, null);
+        register(registration, Machine.WASHING, RecipeViewerRecipeType.WASHING, null);
+        register(registration, Machine.CRYSTALLIZING, RecipeViewerRecipeType.CRYSTALLIZING, null);
+        register(registration, Machine.SMELTING, RecipeViewerRecipeType.SMELTING, null);
     }
 
     private <R extends Recipe<?>> void register(IRecipeTransferRegistration registration, Machine machine,

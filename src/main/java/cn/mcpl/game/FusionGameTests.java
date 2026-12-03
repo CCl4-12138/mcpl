@@ -13,6 +13,7 @@ import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.lib.transmitter.ConnectionType;
+import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismItems;
@@ -832,6 +833,117 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test", timeoutTicks = 220)
+    public static void oreTriplingSelectsOreAndHonorsRecipeLocks(GameTestHelper helper) {
+        var line = oreLine(helper, "ore_3x");
+        var initial = line.graph;
+        var purifier = initial.nodes.get(10);
+        var bay = purifier.devices();
+        helper.assertTrue(purifier.definition().recipe().isEmpty() && !purifier.execution().recipe().isEmpty(),
+              "The blueprint should use an automatic recipe");
+        var installers = purifier.installers();
+        helper.assertTrue(installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
+              && installers.request(1, installers.previewToken()).equals("mcpl.ok.factory_converted")
+              && bay.groups().iterator().next().channels() == 3, "The purifier should accept an in-node factory installer");
+        var gold = new ItemStack(Blocks.GOLD_ORE);
+        helper.assertTrue(oreIn(line).insertItem(0, gold, true).isEmpty() && line.graph == initial, "A simulated insertion changed the graph");
+        helper.assertTrue(oreIn(line).insertItem(0, gold, false).isEmpty() && line.graph.nodes.get(10).devices() == bay
+              && line.graph.nodes.get(10).installers() == installers, "Ore switching lost factory equipment");
+        runOre(helper, line, 3);
+        var copper = new ItemStack(Blocks.COPPER_ORE);
+        helper.assertTrue(!oreIn(line).insertItem(0, copper, false).isEmpty(), "An output still holding gold must block a material switch");
+        assertIngots(helper, line, Items.GOLD_INGOT, 3);
+
+        var graph = line.graph.definition;
+        var selected = line.graph.nodes.get(10).execution().recipe();
+        line.replaceGraph(new GraphDefinition(graph.name(), graph.nodes().stream().map(node -> node.id() == 10 ? node.withRecipe(selected) : node).toList(),
+              graph.links(), graph.energyFaces(), graph.autoOreInput()));
+        helper.assertTrue(!oreIn(line).insertItem(0, copper, false).isEmpty(), "An incompatible locked recipe must reject a material switch");
+        line.replaceGraph(graph);
+        helper.assertTrue(oreIn(line).insertItem(0, copper, false).isEmpty(), "Unlocking the recipe did not permit a new ore");
+        runOre(helper, line, 3);
+        assertIngots(helper, line, Items.COPPER_INGOT, 3);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void oreQuadruplingResolvesRawOreYield(GameTestHelper helper) {
+        var line = oreLine(helper, "ore_4x");
+        helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.DEEPSLATE_IRON_ORE), false).isEmpty(), "Could not accept a tagged deep ore");
+        runOre(helper, line, 4);
+        assertIngots(helper, line, Items.IRON_INGOT, 4);
+        helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Items.RAW_COPPER, 3), false).isEmpty(), "Could not select the raw copper recipe");
+        runOre(helper, line, 8);
+        assertIngots(helper, line, Items.COPPER_INGOT, 8);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void oreQuintuplingRetunesSlurryAndSurvivesReload(GameTestHelper helper) {
+        var line = oreLine(helper, "ore_5x");
+        helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.GOLD_ORE), false).isEmpty(), "Could not bind gold ore and its slurry");
+        var dissolver = line.graph.nodes.get(6);
+        var group = dissolver.devices().groups().iterator().next();
+        for (int tick = 0; tick < 50 && group.batch == null; tick++) biomassTick(line, helper.getLevel());
+        helper.assertTrue(group.batch != null && dissolver.output().reserved() == 1_000, "The gold slurry batch failed to start");
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var registries = helper.getLevel().registryAccess();
+        restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+        helper.assertTrue(restored.graph.nodes.get(6).output().reserved() == 1_000
+              && restored.graph.nodes.get(6).definition().recipe().isEmpty(), "Reloading lost automatic binding or slurry reservations");
+        runOre(helper, restored, 5);
+        assertIngots(helper, restored, Items.GOLD_INGOT, 5);
+        var washer = restored.graph.nodes.get(7);
+        long water = washer.tanks().get(GraphRecipes.SECOND_IN).amount();
+        helper.assertTrue(water > 0 && oreIn(restored).insertItem(0, new ItemStack(Items.RAW_COPPER, 3), false).isEmpty()
+              && restored.graph.nodes.get(7).tanks().get(GraphRecipes.SECOND_IN).amount() == water, "Changing slurry lost the washer water");
+        runOre(helper, restored, 10);
+        assertIngots(helper, restored, Items.COPPER_INGOT, 10);
+        helper.succeed();
+    }
+
+    private static LineBlockEntity oreLine(GameTestHelper helper, String blueprint) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        line.importBlueprint(LineBlueprint.decode(LineBlueprint.builtin(blueprint).encode()));
+        for (var state : line.graph.nodes.values()) {
+            if (state.devices() == null) continue;
+            var type = state.definition().machine().device();
+            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install " + type);
+        }
+        for (var port : line.graph.ports) {
+            if (port.medium() == TransmissionType.CHEMICAL) {
+                var chemical = new mekanism.api.chemical.ChemicalStack(port.chemical(), 20_000);
+                var handler = line.chemicalPort(port.face().getDirection(line.facing()));
+                helper.assertTrue(handler.insertChemical(0, chemical, Action.EXECUTE).isEmpty(), "Could not fill " + port.key());
+            } else if (port.medium() == TransmissionType.FLUID) {
+                var handler = line.waterPort(port.face().getDirection(line.facing()));
+                helper.assertTrue(handler.fill(new FluidStack(Fluids.WATER, 30_000),
+                      net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 30_000, "Could not fill wash water");
+            }
+        }
+        return line;
+    }
+
+    private static net.neoforged.neoforge.items.IItemHandler oreIn(LineBlockEntity line) {
+        return line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+    }
+
+    private static void runOre(GameTestHelper helper, LineBlockEntity line, int expected) {
+        var output = line.graph.nodes.get(14).input();
+        for (int tick = 0; tick < 6_000 && output.amount() < expected; tick++) biomassTick(line, helper.getLevel());
+        helper.assertTrue(output.amount() == expected, "Expected " + expected + " ingots, got " + output.amount());
+    }
+
+    private static void assertIngots(GameTestHelper helper, LineBlockEntity line, net.minecraft.world.item.Item item, int count) {
+        var out = line.itemPort(RelativeSide.FRONT.getDirection(line.facing())).extractItem(0, 64, false);
+        helper.assertTrue(out.is(item) && out.getCount() == count, "Unexpected ore line output " + out);
+    }
+
+    @GameTest(template = "internal_test")
     public static void ethyleneBlueprintResumesAndRoutesBothProducts(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);

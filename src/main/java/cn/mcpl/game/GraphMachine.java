@@ -16,6 +16,8 @@ import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
+import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
+import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -27,6 +29,7 @@ final class GraphMachine {
     private final LineBlockEntity host;
     final DeviceBay devices;
     final TowerBay towers;
+    final FactoryInstallers installers;
     private final WaterRouter towerFeed = new WaterRouter();
     private String reason = "machine";
 
@@ -35,6 +38,7 @@ final class GraphMachine {
         Type device = node.machine().device();
         devices = device == null ? null : new DeviceBay(host, device);
         towers = device == null ? new TowerBay(host) : null;
+        installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
     }
 
     boolean acceptsInput() {
@@ -59,20 +63,21 @@ final class GraphMachine {
             return;
         }
         devices.finishMaintenance();
+        if (installers != null) installers.finish();
         if (!host.canRun()) return;
         Process process = operation == null ? null : process(node, operation, tanks);
         if (reason.equals("ready") && process != null) reason = processReason(process);
         double sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING ? SolarConditions.measure(level, host.getBlockPos()).rate() : 0;
         if (node.machine() == GraphDefinition.Machine.ACTIVATING && sunlight == 0 && reason.equals("ready")) reason = "sun";
         for (var group : devices.groups()) {
-            if (devices.waitingForMaintenance(group)) continue;
+            if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
             switch (node.machine()) {
                 case PUMP -> queuePump(node, group, process, power);
                 case ACTIVATING -> runActivation(group, process, sunlight, power);
-                case SEPARATING, ROTARY, INFUSING, CENTRIFUGING -> {
+                case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
@@ -93,6 +98,8 @@ final class GraphMachine {
         int base = switch (node.machine()) {
             case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
             case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
+            case PURIFYING, INJECTING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
+            case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
             default -> operation.duration();
         };
         int period = MekDevices.progressPeriod(spec, base);
@@ -122,7 +129,7 @@ final class GraphMachine {
             return;
         }
         int ticks = batch == null ? period : batch.period();
-        int maximum = batch == null ? (int) process.limit(Math.min(power.limit(Integer.MAX_VALUE), (long) group.count() * operations))
+        int maximum = batch == null ? (int) process.limit(Math.min(power.limit(Integer.MAX_VALUE), (long) group.count() * group.channels() * operations))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery.stored()) reason = "power";
         if (batch == null && ticks == 1) {
@@ -268,6 +275,7 @@ final class GraphMachine {
             state.putInt("tower_feed", towerFeed.cursor());
         } else {
             state.put("devices", devices.save(registries));
+            if (installers != null) state.put("installers", installers.save());
             ListTag batches = new ListTag();
             for (var group : devices.groups()) {
                 if (group.batch == null) continue;
@@ -302,9 +310,11 @@ final class GraphMachine {
                 var entry = (CompoundTag) raw;
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
-                group.batch = node.machine() == Machine.REACTING ? BatchSaves.load(entry, node, tanks, group.count())
-                      : BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT), group.count());
+                int lanes = group.count() * group.channels();
+                group.batch = node.machine() == Machine.REACTING ? BatchSaves.load(entry, node, tanks, lanes)
+                      : BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT), lanes);
             }
+            if (installers != null) installers.load(state.getCompound("installers"));
         }
     }
 }

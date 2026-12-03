@@ -36,7 +36,7 @@ public record LineBlueprint(Optional<GraphDefinition> items, Optional<FusionLayo
 
     public static LineBlueprint builtin(String id) {
         return switch (id) {
-            case "fusion_fuel", "enrichment", "fissile_fuel", "ethene", "hdpe_pellets" -> readBuiltin(id);
+            case "fusion_fuel", "enrichment", "fissile_fuel", "ethene", "hdpe_pellets", "ore_3x", "ore_4x", "ore_5x" -> readBuiltin(id);
             default -> throw new IllegalArgumentException("Unknown builtin blueprint");
         };
     }

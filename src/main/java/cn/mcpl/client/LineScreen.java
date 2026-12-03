@@ -180,6 +180,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096);
+            if (node.id() == menu.graphDefinition().autoOreInput()) {
+                return List.of(Component.translatable("mcpl.graph.ore_input"), item.getHoverName(), amount, LineDashboard.faceLabel(node.face()));
+            }
             return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))
                   : List.of(item.getHoverName(), amount, GraphPanel.bufferFlow(menu, node, node.port(input ? GraphDefinition.IN : GraphDefinition.OUT)));
         })

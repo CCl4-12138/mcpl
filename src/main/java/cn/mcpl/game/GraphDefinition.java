@@ -18,9 +18,8 @@ import java.util.Set;
 import mekanism.api.RelativeSide;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
 
-public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces) {
+public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int autoOreInput) {
     private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
     public static final int MAX_PORTS = 6;
@@ -35,11 +34,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
         ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
         OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
-        CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER);
+        CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
+        INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
         public Type device() { return device; }
+        boolean itemProcessor() { return this == ENRICHING || this == CRUSHING || this == SMELTING; }
     }
 
     public record Port(String id, boolean input, GraphMaterial material, boolean discard, boolean overflow) {
@@ -103,6 +104,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public Port externalPort() { return ports.getFirst(); }
         public ItemStack inputItem() { return item(IN); }
         public ItemStack outputItem() { return item(OUT); }
+
+        public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine); }
         private ItemStack item(String key) { Port port = port(key); return port == null ? ItemStack.EMPTY : port.material().item(); }
         RelativeSide side() {
             return relativeSide(face);
@@ -126,9 +129,14 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
           Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links),
           RelativeSide.CODEC.listOf(1, RelativeSide.values().length).optionalFieldOf("energy_faces")
                 .forGetter(graph -> Optional.of(graph.orderedEnergyFaces())),
-          RelativeSide.CODEC.optionalFieldOf("energy_face", RelativeSide.BACK).forGetter(graph -> RelativeSide.BACK)
-    ).apply(builder, (name, nodes, links, faces, legacy) ->
-          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)))));
+          RelativeSide.CODEC.optionalFieldOf("energy_face", RelativeSide.BACK).forGetter(graph -> RelativeSide.BACK),
+          Codec.intRange(0, 65_535).optionalFieldOf("auto_ore_input", 0).forGetter(GraphDefinition::autoOreInput)
+    ).apply(builder, (name, nodes, links, faces, legacy, ore) ->
+          new GraphDefinition(name, nodes, links, faces.map(Set::copyOf).orElseGet(() -> Set.of(legacy)), ore)));
+
+    public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces) {
+        this(name, nodes, links, energyFaces, 0);
+    }
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, ALL_ENERGY_FACES); }
 
@@ -143,6 +151,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         if (energyFaces.isEmpty()) throw new IllegalArgumentException("Select at least one power face");
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
         validate(nodes, links);
+        if (autoOreInput != 0 && nodes.stream().noneMatch(node -> node.id() == autoOreInput && node.kind() == Kind.INPUT
+              && node.externalPort().material().medium() == Medium.ITEM)) throw new IllegalArgumentException("Invalid automatic ore input");
     }
 
     private static void validate(List<Node> nodes, List<Link> links) {
@@ -205,7 +215,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                   || !node.externalPort().id().equals(outputNode ? IN : OUT) || !node.recipe().isEmpty() || node.machine() != Machine.ENRICHING) {
                 throw new IllegalArgumentException("Invalid external node " + node.id());
             }
-        } else if (!validMachinePorts(node) || ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty()) {
+        } else if (!validMachinePorts(node) || !node.recipe().isEmpty() && ResourceLocation.tryParse(node.recipe()) == null || !node.face().isEmpty()) {
             throw new IllegalArgumentException("Invalid machine node " + node.id());
         }
     }
@@ -240,9 +250,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             return node.ports().size() == 3 && in == first && out == Medium.CHEMICAL
                   && second != null && second.input() && second.material().medium() == Medium.CHEMICAL;
         }
+        if (node.machine() == Machine.PURIFYING || node.machine() == Machine.INJECTING || node.machine() == Machine.WASHING) {
+            var reagent = node.port(GraphRecipes.SECOND_IN);
+            boolean washing = node.machine() == Machine.WASHING;
+            return node.ports().size() == 3 && in == (washing ? Medium.CHEMICAL : Medium.ITEM)
+                  && out == (washing ? Medium.CHEMICAL : Medium.ITEM) && matchesPort(reagent, true, washing ? Medium.FLUID : Medium.CHEMICAL);
+        }
         if (node.ports().size() != 2) return false;
         return switch (node.machine()) {
-            case ENRICHING, CRUSHING -> in == Medium.ITEM && out == Medium.ITEM;
+            case ENRICHING, CRUSHING, SMELTING -> in == Medium.ITEM && out == Medium.ITEM;
+            case CRYSTALLIZING -> in == Medium.CHEMICAL && out == Medium.ITEM;
             case OXIDIZING -> in == Medium.ITEM && out == Medium.CHEMICAL;
             case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
             case ACTIVATING, CENTRIFUGING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
@@ -253,21 +270,6 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     private static boolean matchesPort(Port port, boolean input, Medium medium) {
         return port != null && port.input() == input && port.material().medium() == medium;
-    }
-
-    void validateRecipes(Level level) {
-        for (Node node : nodes) {
-            if (node.kind() == Kind.MACHINE) {
-                boolean valid;
-                if (node.machine().device() != null && node.machine().device().supportsFactories()) {
-                    ItemStack output = ItemMachineRuntime.recipeOutput(level, ResourceLocation.parse(node.recipe()),
-                          node.machine().device(), node.inputItem());
-                    valid = node.ports().size() == 2 && !output.isEmpty() && node.ports().stream().noneMatch(Port::discard)
-                          && ItemStack.isSameItemSameComponents(output, node.outputItem());
-                } else valid = GraphRecipes.resolve(level, node) != null;
-                if (!valid) throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
-            }
-        }
     }
 
     private static RelativeSide relativeSide(String face) {

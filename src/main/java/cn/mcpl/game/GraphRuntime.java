@@ -17,11 +17,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 final class GraphRuntime {
-    record NodeState(Node definition, Map<String, Tank> tanks, ItemMachineRuntime machine, GraphMachine processor) {
+    record NodeState(Node definition, Node execution, Map<String, Tank> tanks, ItemMachineRuntime machine, GraphMachine processor) {
         Tank input() { return tanks.get(GraphDefinition.IN); }
         Tank output() { return tanks.get(GraphDefinition.OUT); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
         TowerBay towers() { return processor == null ? null : processor.towers; }
+        FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
         boolean acceptsInput() {
             if (machine != null) return !machine.devices.groups().isEmpty();
             return processor == null || processor.acceptsInput();
@@ -32,6 +33,7 @@ final class GraphRuntime {
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
+    final OreLine oreLine;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final List<List<Integer>> routes;
@@ -43,34 +45,49 @@ final class GraphRuntime {
     private boolean hadWork;
     private boolean hadOutput;
 
-    GraphRuntime(LineBlockEntity host, GraphDefinition definition) {
-        this(host, definition, null);
+    GraphRuntime(LineBlockEntity host, GraphDefinition definition, CompoundTag saved) {
+        this(host, definition, null, false, saved);
     }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous) {
+        this(host, definition, previous, false);
+    }
+
+    GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean oreSwitch) {
+        this(host, definition, previous, oreSwitch, null);
+    }
+
+    private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean oreSwitch, CompoundTag saved) {
         this.definition = definition;
+        oreLine = definition.autoOreInput() == 0 ? null : new OreLine(definition);
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
-            if (old != null && compatible(old.definition(), node)) {
-                nodes.put(node.id(), new NodeState(node, old.tanks(), old.machine(), old.processor()));
+            var execution = saved == null ? GraphRecipes.executionNode(host.getLevel(), node) : restoreRecipe(node, saved);
+            boolean sameStores = old != null && compatible(old.definition(), node);
+            if (sameStores && old.execution().recipe().equals(execution.recipe())) {
+                nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
+            boolean retain = old != null && (sameStores || oreSwitch);
             var type = node.machine().device();
-            boolean itemMachine = node.kind() == Kind.MACHINE && type != null && type.supportsFactories();
-            var machine = itemMachine ? new ItemMachineRuntime(host, new DeviceBay(host, type),
-                  node.id(), type, ResourceLocation.parse(node.recipe()), node.inputItem(), node.outputItem()) : null;
-            var processor = node.kind() == Kind.MACHINE && !itemMachine ? new GraphMachine(host, node) : null;
+            boolean itemMachine = node.kind() == Kind.MACHINE && node.machine().itemProcessor();
+            var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, type),
+                  node.id(), type, ResourceLocation.parse(execution.recipe()), node.inputItem(), node.outputItem(),
+                  retain ? old.machine() : null, sameStores) : null;
+            var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
                 long baseCapacity = GraphDefinition.bufferCapacity(port.material());
                 Tank tank;
+                var oldPort = retain ? old.definition().port(port.id()) : null;
                 if (machine != null) tank = port.input() ? machine.input : machine.output;
+                else if (oldPort != null && oldPort.material().equals(port.material())) tank = old.tanks().get(port.id());
                 else if (processor == null) tank = port.material().newTank(baseCapacity);
                 else if (processor.towers != null && !port.input()) tank = new TowerOutputs(processor.towers);
                 else tank = port.material().newTank(() -> processor.bufferCapacity(baseCapacity), Integer.MAX_VALUE);
                 tanks.put(port.id(), tank);
             }
-            nodes.put(node.id(), new NodeState(node, tanks, machine, processor));
+            nodes.put(node.id(), new NodeState(node, execution, tanks, machine, processor));
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
@@ -89,7 +106,7 @@ final class GraphRuntime {
         if (previous != null) {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
-                if ((retained == null || !compatible(old.definition(), retained.definition())) && hasAssets(old)) {
+                if ((retained == null || !oreSwitch && !compatible(old.definition(), retained.definition())) && hasAssets(old)) {
                     throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());
                 }
             }
@@ -98,8 +115,15 @@ final class GraphRuntime {
         }
     }
 
+    private static Node restoreRecipe(Node node, CompoundTag saved) {
+        if (node.kind() != Kind.MACHINE || !node.recipe().isEmpty()) return node;
+        String id = saved.getCompound("nodes").getCompound(Integer.toString(node.id())).getString("resolved_recipe");
+        if (id.isEmpty() || ResourceLocation.tryParse(id) == null) throw new IllegalArgumentException("Invalid saved automatic recipe");
+        return node.withRecipe(id);
+    }
+
     private static boolean compatible(Node a, Node b) {
-        return a.kind() == b.kind() && a.machine() == b.machine() && a.recipe().equals(b.recipe()) && a.ports().size() == b.ports().size()
+        return a.kind() == b.kind() && a.machine() == b.machine() && a.ports().size() == b.ports().size()
               && a.ports().stream().allMatch(port -> {
                   var other = b.port(port.id());
                   return other != null && other.input() == port.input() && other.material().equals(port.material());
@@ -109,7 +133,7 @@ final class GraphRuntime {
     private static boolean hasAssets(NodeState node) {
         if (node.tanks().values().stream().anyMatch(tank -> tank.amount() > 0 || tank.reserved() > 0)) return true;
         var bay = node.devices();
-        return node.machine() != null && node.machine().installers.stock() > 0
+        return node.installers() != null && node.installers().stock() > 0
               || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty() || bay.hasMaintenance())
               || node.towers() != null && !node.towers().towers.isEmpty();
     }
@@ -134,7 +158,7 @@ final class GraphRuntime {
         }
         var power = new LinePower();
         for (var machine : machines) machine.collect(level, power);
-        for (var node : processors) node.processor().collect(node.definition(), node.tanks(), level, power);
+        for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
         power.apply(host, energy);
         for (var node : processors) node.processor().finish(level);
         hadWork = hadOutput = false;
@@ -183,6 +207,9 @@ final class GraphRuntime {
         var state = new CompoundTag();
         nodes.forEach((id, node) -> {
             var entry = new CompoundTag();
+            if (node.definition().kind() == Kind.MACHINE && node.definition().recipe().isEmpty()) {
+                entry.putString("resolved_recipe", node.execution().recipe());
+            }
             if (node.machine() != null) {
                 entry.put("machine", node.machine().save());
                 entry.put("devices", node.machine().devices.save(registries));

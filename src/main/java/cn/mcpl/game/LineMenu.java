@@ -363,7 +363,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private @Nullable FactoryInstallers installerBay(int target) {
         if (target < GRAPH_TARGET) return line.workshop == null ? null : line.workshop.installers;
         var node = graphNode(target);
-        return node == null || node.machine() == null ? null : node.machine().installers;
+        return node == null ? null : node.installers();
     }
 
     private String moveGraphItem(int id, boolean first) {
@@ -380,6 +380,12 @@ public final class LineMenu extends AbstractContainerMenu {
             if (count == 0) return "mcpl.error.empty";
             setCarried(prototype.copyWithCount(count));
         } else {
+            if (!first && line.isAutoOreInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
+                int count = line.insertOre(id, carried, false);
+                if (count == 0) return "mcpl.error.ore_change";
+                setCarried(carried.copyWithCount(carried.getCount() - count));
+                return "";
+            }
             if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !first && node.definition().kind() == GraphDefinition.Kind.MACHINE
                   || !ItemStack.isSameItemSameComponents(prototype, carried)) return "mcpl.error.container";
             int count = (int) tank.insert(carried.getCount(), false);
@@ -566,9 +572,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 putUpgradePools(state, node.devices());
             }
             if (node.machine() != null) {
-                putFactoryPreview(state, node.machine().installers);
                 state.putString("reason", node.machine().reason(line.getLevel()));
             }
+            if (node.installers() != null) putFactoryPreview(state, node.installers());
             if (node.processor() != null) state.putString("reason", node.processor().reason());
             if (node.towers() != null) state.put("towers", towerView(node.towers()));
             states.put(Integer.toString(id), state);
