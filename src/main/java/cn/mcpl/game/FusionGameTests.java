@@ -883,6 +883,35 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void evaporationWiresResolveFromEitherExternalMaterial(GameTestHelper helper) {
+        var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
+        var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
+        var lithium = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:lithium"));
+        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, GraphDefinition.Machine.ENRICHING);
+        var tower = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING);
+        var outlet = draftNode(3, GraphDefinition.Kind.OUTPUT, GraphDefinition.Machine.ENRICHING);
+        var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        var level = helper.getLevel();
+        try {
+            GraphDraft.resolve(level, List.of(inlet, tower, outlet), wires);
+            helper.fail("An entirely blank evaporation path should await a material");
+        } catch (GraphDraft.Problem waiting) {
+            helper.assertTrue(waiting.awaitingMaterial() && wires.contains(waiting.wire()),
+                  "Ambiguous recipes should keep the draft link and report a pending material");
+        }
+        var brineLine = GraphDraft.resolve(level, List.of(inlet, tower, external(3, false, brine, "right", 160, 40)), wires);
+        helper.assertTrue(brineLine.getFirst().externalPort().material().equals(water) && brineLine.get(1).recipe().isEmpty(),
+              "Specifying brine output should infer ordinary water without locking a recipe");
+        var lithiumLine = GraphDraft.resolve(level, List.of(inlet, tower, external(3, false, lithium, "right", 160, 40)), wires);
+        helper.assertTrue(lithiumLine.getFirst().externalPort().material().equals(brine) && lithiumLine.get(1).recipe().isEmpty(),
+              "Specifying lithium output should infer ordinary brine, ignoring equivalent flowing brine");
+        var byInput = GraphDraft.resolve(level, List.of(external(1, true, brine, "left", 10, 40), tower, outlet), wires);
+        helper.assertTrue(byInput.getLast().externalPort().material().equals(lithium),
+              "Specifying brine input should infer lithium output");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void detachedBrineOutletDoesNotBlockSeparatorPreview(GameTestHelper helper) {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));

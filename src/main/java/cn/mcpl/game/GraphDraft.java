@@ -52,6 +52,7 @@ public final class GraphDraft {
         public String key() { return key; }
         public int node() { return node; }
         public Link wire() { return wire; }
+        public boolean awaitingMaterial() { return key.equals("mcpl.graph.draft_need_material"); }
     }
 
     private record Endpoint(int node, String port) {}
@@ -207,6 +208,7 @@ public final class GraphDraft {
         }
 
         propagate(domains, byId, links, itemEndpoints);
+        preferSourceInputs(nodes, domains, byId, links, itemEndpoints, reconsider);
         // A running graph needs one material layout for its tanks and capabilities.
         // The automatic path uses this layout only until actual items arrive.
         for (var node : path) {
@@ -284,6 +286,29 @@ public final class GraphDraft {
 
     private static long flowingFluids(List<Port> ports) {
         return ports.stream().filter(port -> port.material().fluid() instanceof FlowingFluid fluid && fluid != fluid.getSource()).count();
+    }
+
+    private static void preferSourceInputs(List<Node> nodes, Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId,
+          List<Link> links, Set<Integer> itemEndpoints, Set<Integer> reconsider) {
+        for (var node : nodes) {
+            if (node.kind() != GraphDefinition.Kind.INPUT || !needsLayout(node, reconsider)) continue;
+            var choices = domains.get(node.id());
+            if (choices == null || choices.size() < 2) continue;
+            var fluids = choices.stream().map(ports -> ports.getFirst().material().fluid()).collect(java.util.stream.Collectors.toSet());
+            var preferred = choices.stream().filter(ports -> {
+                var candidate = ports.getFirst().material().fluid();
+                return !(candidate instanceof FlowingFluid fluid) || candidate == fluid.getSource() || !fluids.contains(fluid.getSource());
+            }).toList();
+            if (preferred.size() == choices.size()) continue;
+            var trial = new HashMap<>(domains);
+            trial.put(node.id(), preferred);
+            try {
+                propagate(trial, byId, links, itemEndpoints);
+                domains.putAll(trial);
+            } catch (Problem conflict) {
+                // Keep the other representations if choosing the source would break another connection.
+            }
+        }
     }
 
     private static void propagate(Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId, List<Link> links,

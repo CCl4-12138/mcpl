@@ -60,6 +60,7 @@ final class GraphEditor {
     private final Set<Integer> reconsider = new HashSet<>();
     private int previewAutoInput;
     private Link blockedWire;
+    private boolean awaitingMaterial;
 
     GraphEditor(LineScreen screen) {
         this.screen = screen;
@@ -533,8 +534,7 @@ final class GraphEditor {
             nodes.clear();
             nodes.addAll(preview.nodes());
             previewAutoInput = preview.autoInput();
-            blockedWire = problem.wire();
-            status = problemLabel(problem);
+            displayProblem(problem);
         } catch (IllegalArgumentException error) {
             status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
         }
@@ -565,7 +565,12 @@ final class GraphEditor {
 
     private void showProblem(GraphDraft.Problem problem) {
         select(find(problem.node()), null);
+        displayProblem(problem);
+    }
+
+    private void displayProblem(GraphDraft.Problem problem) {
         blockedWire = problem.wire();
+        awaitingMaterial = problem.awaitingMaterial();
         status = problemLabel(problem);
     }
 
@@ -573,7 +578,8 @@ final class GraphEditor {
         var failed = find(problem.node());
         var title = failed == null ? Component.literal("#" + problem.node()) : failed.external()
               ? Component.translatable("mcpl.graph.kind." + failed.kind().name()) : machineTitle(failed.machine());
-        return Component.translatable(problem.key(), title);
+        return Component.translatable(problem.awaitingMaterial() && problem.wire() != null
+              ? "mcpl.graph.wired_need_material" : problem.key(), title);
     }
 
     private void openBlueprints() {
@@ -628,7 +634,7 @@ final class GraphEditor {
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         var itemPath = GraphDefinition.automaticItemPath(nodes, links, previewAutoInput);
         GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire,
-              itemPath, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
+              awaitingMaterial, itemPath, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         var selectedNode = find(selected);
@@ -653,7 +659,7 @@ final class GraphEditor {
         var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
         if (pin == null) {
             if (blockedWire != null && blockedWire.equals(GraphPanel.linkAt(nodes, links, x - screen.getGuiLeft(), y - screen.getGuiTop()))) {
-                graphics.renderTooltip(screen.font(), Component.translatable("mcpl.graph.blocked_wire"), x, y);
+                graphics.renderTooltip(screen.font(), Component.translatable(awaitingMaterial ? "mcpl.graph.pending_wire" : "mcpl.graph.blocked_wire"), x, y);
             }
             return;
         }

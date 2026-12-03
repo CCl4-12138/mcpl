@@ -15,6 +15,8 @@
   "mcpl.graph.outlet_inferred": "已取消固定物料，出口跟随上游，点击「应用」生效",
   "mcpl.graph.binding_removed": "已清空物料设定，点击「应用」生效",
   "mcpl.graph.blocked_wire": "物料或配方不匹配，连线暂时阻断",
+  "mcpl.graph.pending_wire": "已连线，等待指定物料或配方",
+  "mcpl.graph.wired_need_material": "%s 待确定物料，请指定入口、出口或配方",
   "mcpl.graph.waiting_match": "待匹配",
   "mcpl.graph.multiple_auto_items": "一台控制器可运行一条自动换料主链，请指定%s的物料",
   "mcpl.graph.retune_busy": "%s 还有库存或正在加工，清空后再应用",

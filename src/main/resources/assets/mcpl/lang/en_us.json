@@ -15,6 +15,8 @@
   "mcpl.graph.outlet_inferred": "The outlet follows its source. Select Apply to save.",
   "mcpl.graph.binding_removed": "Material cleared. Select Apply to save.",
   "mcpl.graph.blocked_wire": "Blocked by a material or recipe mismatch.",
+  "mcpl.graph.pending_wire": "Linked. Select a material or recipe.",
+  "mcpl.graph.wired_need_material": "%s needs an input, output or recipe selection.",
   "mcpl.graph.waiting_match": "Waiting for match",
   "mcpl.graph.multiple_auto_items": "Only one automatic item path can run per controller. Set the inlet at %s.",
   "mcpl.graph.retune_busy": "%s still has stock or active work. Clear it before applying.",

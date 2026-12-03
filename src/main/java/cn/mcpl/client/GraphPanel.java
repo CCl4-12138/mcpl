@@ -108,14 +108,15 @@ final class GraphPanel {
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
           int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire,
-          List<Node> itemPath, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
+          boolean awaitingMaterial, List<Node> itemPath, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
             Link underMouse = linkAt(nodes, links, mouseX, mouseY);
+            int problemColor = awaitingMaterial ? 0xff955c16 : 0xff9c3028;
             for (Link link : links) {
                 var route = segments(nodes, link);
-                if (link.equals(blockedWire)) paintBlocked(graphics, route);
+                if (link.equals(blockedWire)) paintDashed(graphics, route, problemColor);
                 else paint(graphics, route, link.equals(underMouse) ? 0xff74421c : IDLE);
             }
             if (source != null && inside(mouseX, mouseY)) {
@@ -128,7 +129,7 @@ final class GraphPanel {
                 String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
                       : automaticLabel(node, itemPath, inferredPorts);
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
-                      firstBlocked ? 0xff9c3028 : node.id() == selected ? FLOWING : IDLE, detail);
+                      firstBlocked ? problemColor : node.id() == selected ? FLOWING : IDLE, detail);
             }
             PortPin under = portAt(nodes, mouseX, mouseY);
             for (Node node : nodes) {
@@ -293,14 +294,14 @@ final class GraphPanel {
         for (var segment : segments) line(graphics, segment.x1(), segment.y1(), segment.x2(), segment.y2(), color);
     }
 
-    private static void paintBlocked(GuiGraphics graphics, List<Segment> segments) {
+    private static void paintDashed(GuiGraphics graphics, List<Segment> segments, int color) {
         for (var segment : segments) {
             int dx = Integer.compare(segment.x2(), segment.x1());
             int dy = Integer.compare(segment.y2(), segment.y1());
             for (int start = 0; start <= segment.length(); start += 5) {
                 int end = Math.min(start + 2, segment.length());
                 line(graphics, segment.x1() + start * dx, segment.y1() + start * dy,
-                      segment.x1() + end * dx, segment.y1() + end * dy, 0xff9c3028);
+                      segment.x1() + end * dx, segment.y1() + end * dy, color);
             }
         }
     }
