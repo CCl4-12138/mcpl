@@ -2,10 +2,8 @@ package cn.mcpl.game;
 
 import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Tank;
-import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +35,8 @@ final class GraphRuntime {
     final Object itemPortLayout;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
-    private final List<List<Integer>> routes;
+    private final GraphTransport internalTransport;
+    private final GraphTransport outletTransport;
     private final List<Tank> overflowOutputs;
     private final EnergyScheduler energy = new EnergyScheduler();
     private int transportCursor;
@@ -101,12 +100,8 @@ final class GraphRuntime {
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
-        var bySource = new LinkedHashMap<Tank, List<Integer>>();
-        for (int i = 0; i < definition.links().size(); i++) {
-            var link = definition.links().get(i);
-            bySource.computeIfAbsent(nodes.get(link.from()).tanks().get(link.fromPort()), key -> new ArrayList<>()).add(i);
-        }
-        routes = List.copyOf(bySource.values());
+        internalTransport = new GraphTransport(definition, nodes, false);
+        outletTransport = new GraphTransport(definition, nodes, true);
         overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
               .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
         for (var node : definition.nodes()) if (node.kind() == Kind.OUTPUT) outlets.put(node.id(), new OutletFlow());
@@ -179,11 +174,14 @@ final class GraphRuntime {
         for (var machine : machines) machine.devices.finishMaintenance();
         java.util.Arrays.fill(moved, 0);
         if (host.canRun()) {
-            for (var route : routes) transfer(host, route);
+            boolean transferred = internalTransport.transfer(host, transportCursor, moved, true);
+            transferred |= outletTransport.transfer(host, transportCursor, moved, false);
+            if (internalTransport.hasSharedSources()) transferred |= internalTransport.transfer(host, transportCursor, moved, false);
+            if (transferred) host.setChanged();
             for (var output : overflowOutputs) {
                 if (ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
             }
-            if (!routes.isEmpty()) transportCursor = (transportCursor + 1) % Integer.MAX_VALUE;
+            if (moved.length > 0) transportCursor = (transportCursor + 1) % Integer.MAX_VALUE;
         }
         var power = new LinePower();
         for (var machine : machines) machine.collect(level, power);
@@ -203,36 +201,6 @@ final class GraphRuntime {
                 if (nodes.get(definition.links().get(i).to()).definition().kind() == Kind.OUTPUT) hadOutput = true;
             }
         }
-    }
-
-    private void transfer(LineBlockEntity host, List<Integer> route) {
-        var first = definition.links().get(route.getFirst());
-        Tank source = nodes.get(first.from()).tanks().get(first.fromPort());
-        long budget = source.amount();
-        if (budget == 0) return;
-        var available = new ArrayList<Integer>(route.size());
-        for (int i = 0; i < route.size(); i++) {
-            int index = route.get((transportCursor % route.size() + i) % route.size());
-            var link = definition.links().get(index);
-            var node = nodes.get(link.to());
-            if (node.acceptsInput() && node.tanks().get(link.toPort()).space() > 0) {
-                available.add(index);
-            }
-        }
-        while (budget > 0 && !available.isEmpty()) {
-            long share = Math.max(1, budget / available.size());
-            var destinations = available.iterator();
-            while (destinations.hasNext() && budget > 0) {
-                int index = destinations.next();
-                var link = definition.links().get(index);
-                Tank target = nodes.get(link.to()).tanks().get(link.toPort());
-                long amount = Work.move(source, target, Math.min(share, budget));
-                moved[index] += amount;
-                budget -= amount;
-                if (target.space() == 0) destinations.remove();
-            }
-        }
-        if (route.stream().anyMatch(i -> moved[i] > 0)) host.setChanged();
     }
 
     CompoundTag definitionTag() {

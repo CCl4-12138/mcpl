@@ -57,6 +57,79 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void transportFeedsInternalMachinesBeforeExportingSurplus(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var preset = LineBlueprint.builtin("enrichment").graph();
+        var nodes = new java.util.ArrayList<>(preset.nodes());
+        nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, "minecraft:raw_iron", "", "", "front", 235, 130));
+        var links = List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        line.replaceGraph(new GraphDefinition("Internal priority", nodes, links));
+        var graph = line.graph;
+        var source = graph.nodes.get(1).output();
+        var consumer = graph.nodes.get(2);
+        var outlet = graph.nodes.get(4).input();
+        var type = Type.ENRICHER;
+        helper.assertTrue(consumer.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the internal consumer");
+        consumer.input().insert(1, false);
+        source.insert(8, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 6 && graph.moved(1) == 2 && source.amount() == 0 && outlet.amount() == 6,
+              "An outlet listed first must only receive stock left after the installed consumer has enough for its next batch");
+
+        outlet.insert(outlet.space(), false);
+        source.insert(4, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(source.amount() == 0 && consumer.input().amount() == 7,
+              "A full outlet should leave the internal buffer available for surplus");
+        consumer.input().insert(consumer.input().space(), false);
+        source.insert(4, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(source.amount() == 4 && graph.moved(0) == 0 && graph.moved(1) == 0,
+              "Backpressure from both destinations should keep all stock in the source");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void transportSharesNarrowInputAmongActiveSources(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var preset = LineBlueprint.builtin("enrichment").graph();
+        var nodes = new java.util.ArrayList<>(preset.nodes());
+        nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", "front", 12, 110));
+        nodes.add(new GraphDefinition.Node(5, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", "top", 12, 140));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(5, 2),
+              new GraphDefinition.Link(4, 2), new GraphDefinition.Link(2, 3));
+        line.replaceGraph(new GraphDefinition("Competing feeds", nodes, links));
+        var graph = line.graph;
+        var target = graph.nodes.get(2);
+        var type = Type.ENRICHER;
+        helper.assertTrue(target.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the competing-input fixture");
+        for (int id : new int[]{1, 4, 5}) graph.nodes.get(id).output().insert(20, false);
+        target.input().insert(target.input().capacity(), false);
+        long[] totals = new long[3];
+        for (int tick = 0; tick < 9; tick++) {
+            target.input().extract(1, false);
+            graph.tick(line, helper.getLevel());
+            for (int link = 0; link < totals.length; link++) totals[link] += graph.moved(link);
+        }
+        helper.assertTrue(java.util.Arrays.equals(totals, new long[]{3, 3, 3}), "Each active source should win three turns");
+        graph.nodes.get(5).output().extract(Long.MAX_VALUE, false);
+        java.util.Arrays.fill(totals, 0);
+        for (int tick = 0; tick < 6; tick++) {
+            target.input().extract(1, false);
+            graph.tick(line, helper.getLevel());
+            for (int link = 0; link < totals.length; link++) totals[link] += graph.moved(link);
+        }
+        helper.assertTrue(java.util.Arrays.equals(totals, new long[]{3, 0, 3}), "An empty source must not bias the remaining sources");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void recipeReplacementKeepsInFlightBatchAndAppliesOnlyToNewWork(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "enrichment");
