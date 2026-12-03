@@ -1920,6 +1920,36 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void allBuiltinBlueprintsRoundTripThroughImportAndControllerSave(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var registries = helper.getLevel().registryAccess();
+        var ids = List.of("enrichment", "fusion_fuel", "fissile_fuel", "ethene", "hdpe_pellets", "ore_3x", "ore_4x", "ore_5x");
+        for (String id : ids) {
+            var builtin = LineBlueprint.builtin(id).graph();
+            var exported = new LineBlueprint(builtin).encode();
+            var imported = LineBlueprint.decode(exported);
+            helper.assertTrue(imported.graph().equals(builtin), "Blueprint settings changed during export: " + id);
+            line.importBlueprint(imported);
+            restored.restore(line.saveCustomOnly(registries).getCompound("mcpl_state"), registries);
+            helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(builtin)
+                  && restored.deviceCount() == 0 && restored.battery.stored() == 0, "Blueprint changed after saving: " + id);
+            helper.assertTrue(builtin.nodes().stream().flatMap(node -> node.ports().stream()).noneMatch(port -> port.discard() || port.overflow()),
+                  "The built-in blueprint must keep byproducts: " + id);
+            if (id.startsWith("ore_")) {
+                helper.assertTrue(builtin.automaticItemPort(builtin.autoOreInput()) && builtin.automaticItemPort(builtin.automaticItemOutput()),
+                      "The ore input and output must still support automatic switching: " + id);
+            }
+            line.replaceGraph(GraphDefinition.EMPTY);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void clearLineRejectsStockAndAllowsAnotherBlueprint(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
