@@ -1206,23 +1206,42 @@ public final class FusionGameTests {
         var ethylene = restored.graph.nodes.get(6).input();
         for (int tick = 0; tick < 600 && ethylene.amount() < 200; tick++) biomassTick(restored, level);
         var gas = restored.chemicalPort(RelativeSide.FRONT.getDirection(restored.facing())).extractChemical(0, 500, Action.EXECUTE);
+        var oxygen = restored.chemicalPort(RelativeSide.TOP.getDirection(restored.facing())).extractChemical(0, 500, Action.EXECUTE);
         helper.assertTrue(gas.is(MekanismChemicals.ETHENE) && gas.getAmount() == 200
-              && solidOut.space() == 0 && reloaded.output().amount() == 0,
-              "Two bamboo must produce 200 mB of ethylene with substrate overflow and a full item outlet");
+              && oxygen.is(MekanismChemicals.OXYGEN) && oxygen.getAmount() >= 100
+              && solidOut.space() == 0 && reloaded.output().amount() == 1,
+              "The ethylene line must export oxygen and retain a substrate when its outlet fills");
+        var substratePort = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
+        var substrate = substratePort.extractItem(0, 1, false);
+        biomassTick(restored, level);
+        helper.assertTrue(substrate.is(MekanismItems.SUBSTRATE) && solidOut.space() == 0 && reloaded.output().amount() == 0,
+              "The retained substrate must move to the item outlet when space opens");
         helper.succeed();
     }
 
     @GameTest(template = "internal_test")
-    public static void hdpeBlueprintMakesPelletsAndClearsExcessGas(GameTestHelper helper) {
+    public static void hdpeBlueprintMakesPelletsWhileExportingBothGases(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var level = helper.getLevel();
-        prepareBiomassLine(helper, line, "hdpe_pellets", 1);
+        prepareBiomassLine(helper, line, "hdpe_pellets", 2);
         var chamber = line.graph.nodes.get(7);
         var group = chamber.devices().groups().iterator().next();
-        for (int tick = 0; tick < 750 && group.batch == null; tick++) biomassTick(line, level);
-        var batch = group.batch;
+        var oxygenPort = line.chemicalPort(RelativeSide.TOP.getDirection(line.facing()));
+        var ethylenePort = line.chemicalPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        var output = line.itemPort(RelativeSide.FRONT.getDirection(line.facing()));
+        long oxygen = 0;
+        long ethylene = 0;
+        Batch batch = null;
+        for (int tick = 0; tick < 1_000 && output.getStackInSlot(0).getCount() < 2; tick++) {
+            biomassTick(line, level);
+            if (batch == null) batch = group.batch;
+            var extractedOxygen = oxygenPort.extractChemical(0, Long.MAX_VALUE, Action.EXECUTE);
+            var extractedEthylene = ethylenePort.extractChemical(0, Long.MAX_VALUE, Action.EXECUTE);
+            if (extractedOxygen.is(MekanismChemicals.OXYGEN)) oxygen += extractedOxygen.getAmount();
+            if (extractedEthylene.is(MekanismChemicals.ETHENE)) ethylene += extractedEthylene.getAmount();
+        }
         helper.assertTrue(batch != null && batch.period() == 60 && batch.process().outputs().size() == 1
               && batch.stepCost() == MekDevices.stepCost(Type.REACTION_CHAMBER, group.spec(), 1_000)
               && batch.process().inputs().get(chamber.input()) == 1L
@@ -1230,21 +1249,9 @@ public final class FusionGameTests {
               && batch.process().inputs().get(chamber.tanks().get(GraphRecipes.SECOND_IN)) == 10L,
               "HDPE must consume one substrate, 50 mB liquid ethylene and 10 mB oxygen with recipe-specific power");
 
-        var oxygen = line.graph.nodes.get(3).tanks().get(GraphRecipes.SECONDARY);
-        var ethylene = line.graph.nodes.get(5).tanks().get(GraphRecipes.SECONDARY);
-        var oxygenIn = chamber.tanks().get(GraphRecipes.SECOND_IN);
-        var rotaryIn = line.graph.nodes.get(6).input();
-        oxygenIn.insert(oxygenIn.space() - 4, false);
-        rotaryIn.insert(rotaryIn.space() - 6, false);
-        oxygen.insert(100, false);
-        ethylene.insert(100, false);
-        biomassTick(line, level);
-        helper.assertTrue(line.graph.moved(8) == 4 && line.graph.moved(5) == 6 && ethylene.amount() == 0 && oxygen.amount() <= 1,
-              "Overflow must fill the receiving ports before disposing of excess gas");
-        var output = line.itemPort(RelativeSide.FRONT.getDirection(line.facing()));
-        for (int tick = 0; tick < 150 && output.getStackInSlot(0).isEmpty(); tick++) biomassTick(line, level);
         var pellets = output.extractItem(0, 64, false);
-        helper.assertTrue(pellets.is(MekanismItems.HDPE_PELLET) && pellets.getCount() == 1, "One bamboo did not yield an HDPE pellet");
+        helper.assertTrue(pellets.is(MekanismItems.HDPE_PELLET) && pellets.getCount() == 2 && ethylene == 100 && oxygen > 0,
+              "Two bamboo must produce two HDPE pellets while both gas outlets are being drained");
         helper.succeed();
     }
 
