@@ -6,10 +6,12 @@ import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import mekanism.api.RelativeSide;
 import net.minecraft.world.level.Level;
@@ -38,7 +40,7 @@ public final class GraphDraft {
         private final String key;
         private final int node;
 
-        private Problem(String key, int node) {
+        public Problem(String key, int node) {
             super(key + ": " + node);
             this.key = key;
             this.node = node;
@@ -88,6 +90,18 @@ public final class GraphDraft {
     }
 
     public static List<Node> resolve(Level level, List<Node> nodes, List<Link> links) {
+        return resolve(level, nodes, links, 0);
+    }
+
+    public static List<Node> resolve(Level level, List<Node> nodes, List<Link> links, int autoInput) {
+        var path = autoInput == 0 ? List.<Node>of() : GraphDefinition.automaticItemPath(nodes, links, autoInput);
+        if (autoInput != 0 && path.isEmpty()) throw new Problem("mcpl.graph.auto_item_path", autoInput);
+        var itemEndpoints = path.isEmpty() ? Set.<Integer>of() : Set.of(path.getFirst().id(), path.getLast().id());
+        for (var node : path) {
+            if (node.external() && !node.ports().isEmpty() && node.externalPort().material().medium() != ITEM) {
+                throw new Problem("mcpl.graph.auto_item_path", node.id());
+            }
+        }
         if (nodes.stream().noneMatch(node -> node.ports().isEmpty())) return List.copyOf(nodes);
 
         var byId = new HashMap<Integer, Node>();
@@ -113,16 +127,17 @@ public final class GraphDraft {
             }
         }
 
-        boolean changed;
-        do {
-            changed = false;
-            for (var link : links) {
-                var source = new Endpoint(link.from(), link.fromPort());
-                var target = new Endpoint(link.to(), link.toPort());
-                changed |= narrow(domains, byId, source, target, false);
-                changed |= narrow(domains, byId, target, source, true);
+        propagate(domains, byId, links, itemEndpoints);
+        // A running graph needs one material layout for its tanks and capabilities.
+        // The automatic path uses this layout only until actual items arrive.
+        for (var node : path) {
+            var choices = domains.get(node.id());
+            if (choices != null && choices.size() > 1) {
+                var seed = choices.stream().min(Comparator.comparing(GraphDraft::layoutKey)).orElseThrow();
+                domains.put(node.id(), List.of(seed));
+                propagate(domains, byId, links, itemEndpoints);
             }
-        } while (changed);
+        }
 
         var assigned = new ArrayList<>(nodes.stream().filter(node -> node.external() && !node.ports().isEmpty()).toList());
         var resolved = new ArrayList<Node>(nodes.size());
@@ -144,14 +159,32 @@ public final class GraphDraft {
         return List.copyOf(resolved);
     }
 
-    private static boolean narrow(HashMap<Integer, List<List<Port>>> domains, HashMap<Integer, Node> byId,
-          Endpoint endpoint, Endpoint neighbor, boolean input) {
+    private static String layoutKey(List<Port> ports) {
+        return ports.stream().map(port -> port.material().id().toString()).collect(java.util.stream.Collectors.joining("|"));
+    }
+
+    private static void propagate(Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId, List<Link> links,
+          Set<Integer> itemEndpoints) {
+        boolean changed;
+        do {
+            changed = false;
+            for (var link : links) {
+                var source = new Endpoint(link.from(), link.fromPort());
+                var target = new Endpoint(link.to(), link.toPort());
+                changed |= narrow(domains, byId, source, target, false, itemEndpoints.contains(source.node()));
+                changed |= narrow(domains, byId, target, source, true, itemEndpoints.contains(target.node()));
+            }
+        } while (changed);
+    }
+
+    private static boolean narrow(Map<Integer, List<List<Port>>> domains, Map<Integer, Node> byId,
+          Endpoint endpoint, Endpoint neighbor, boolean input, boolean itemEndpoint) {
         var other = domains.get(neighbor.node());
         if (other == null) return false;
         var materials = new HashSet<GraphMaterial>();
         for (var ports : other) {
             var port = find(ports, neighbor.port());
-            if (port != null && port.input() != input) materials.add(port.material());
+            if (port != null && port.input() != input && (!itemEndpoint || port.material().medium() == ITEM)) materials.add(port.material());
         }
         var current = domains.get(endpoint.node());
         List<List<Port>> matching;

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalTank;
@@ -45,6 +46,7 @@ final class LineDashboard {
     private final LineMenu menu;
     private List<LinePort> inputs = List.of();
     private List<LinePort> outputs = List.of();
+    private Set<String> automaticItems = Set.of();
     private final HashMap<LinePort, VariableCapacityFluidTank> fluidTanks = new HashMap<>();
     private final HashMap<LinePort, IChemicalTank> chemicalTanks = new HashMap<>();
     private CompoundTag displayed;
@@ -58,6 +60,9 @@ final class LineDashboard {
         fluidTanks.clear();
         chemicalTanks.clear();
         var ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
+        var definition = menu.graphDefinition();
+        automaticItems = definition.autoOreInput() == 0 ? Set.of()
+              : Set.of(Integer.toString(definition.autoOreInput()), Integer.toString(definition.automaticItemOutput()));
         inputs = ports.stream().filter(LinePort::input).toList();
         outputs = ports.stream().filter(port -> !port.input()).toList();
         for (LinePort port : ports) {
@@ -227,6 +232,9 @@ final class LineDashboard {
 
     private Component name(LinePort port) {
         if (!graph()) return Component.translatable("mcpl.gauge." + port.key());
+        if (automaticItems.contains(port.key()) && menu.view().getBoolean("auto_items_idle")) {
+            return Component.translatable("mcpl.graph.auto_item_short");
+        }
         return switch (port.medium()) {
             case ITEM -> port.item().getHoverName();
             case FLUID -> new FluidStack(port.fluid(), 1).getHoverName();

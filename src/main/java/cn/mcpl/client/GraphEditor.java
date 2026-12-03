@@ -54,6 +54,8 @@ final class GraphEditor {
     private Component status = Component.empty();
     private boolean submitted;
     private int autoOreInput;
+    private int requestedAutoOutput;
+    private boolean unlockWhenConnected;
 
     GraphEditor(LineScreen screen) {
         this.screen = screen;
@@ -69,6 +71,8 @@ final class GraphEditor {
         links.addAll(graph.links());
         name = graph.name();
         autoOreInput = graph.autoOreInput();
+        requestedAutoOutput = 0;
+        unlockWhenConnected = false;
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
         revision = menu.view().getLong("graph_revision");
@@ -241,7 +245,11 @@ final class GraphEditor {
     }
 
     private void connect(GraphPanel.PortPin target) {
-        if (source.node().id() == target.node().id() || !source.port().canConnect(target.port())) {
+        var from = source.node();
+        var to = target.node();
+        if (from.id() == to.id() || !source.port().canConnect(target.port())
+              || from.id() == autoOreInput && !target.port().media().contains(GraphMaterial.Medium.ITEM)
+              || to.id() == requestedAutoOutput && !source.port().media().contains(GraphMaterial.Medium.ITEM)) {
             message("mcpl.graph.incompatible");
             return;
         }
@@ -250,6 +258,7 @@ final class GraphEditor {
             if (links.size() >= GraphDefinition.MAX_LINKS) { message("mcpl.error.limit"); return; }
             if (canReach(link.to(), link.from(), new java.util.HashSet<>())) { message("mcpl.graph.cycle"); return; }
             links.add(link);
+            if (unlockWhenConnected) unlockAutomaticRecipes();
         }
         source = null;
         startingWire = false;
@@ -261,6 +270,10 @@ final class GraphEditor {
     }
 
     private void remove() {
+        if (selected == autoOreInput || selected == requestedAutoOutput) {
+            autoOreInput = requestedAutoOutput = 0;
+            unlockWhenConnected = false;
+        }
         nodes.removeIf(node -> node.id() == selected);
         links.removeIf(link -> link.from() == selected || link.to() == selected);
         if (source != null && source.node().id() == selected) cancelWire();
@@ -272,7 +285,13 @@ final class GraphEditor {
         if (node == null) return;
         if (node.external()) {
             var choices = materialChoices();
-            showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> bindMaterial(node.id(), material));
+            if (node.ports().isEmpty() || node.externalPort().material().medium() == GraphMaterial.Medium.ITEM) {
+                choices.addFirst(new GraphPickerWindow.Option<>(null, Component.translatable("mcpl.graph.auto_item_option"), "auto"));
+            }
+            showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> {
+                if (material == null) selectAutoItemPort(node);
+                else bindMaterial(node.id(), material);
+            });
             return;
         }
         var level = Minecraft.getInstance().level;
@@ -319,10 +338,44 @@ final class GraphEditor {
         if (node == null || !node.external()) return;
         String face = !node.face().isEmpty() && freeFace(node.face(), node, material) ? node.face() : nextFace(node, material);
         if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
+        if (automaticItemPort(node.id(), automaticPath())) {
+            autoOreInput = requestedAutoOutput = 0;
+            unlockWhenConnected = false;
+        }
         boolean output = node.kind() == Kind.OUTPUT;
         var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
         bind(new Node(id, node.kind(), List.of(port), "", face, node.x(), node.y(), node.machine()));
         if (status.getString().isEmpty()) message("mcpl.graph.material_bound");
+    }
+
+    private void selectAutoItemPort(Node node) {
+        autoOreInput = node.kind() == Kind.INPUT ? node.id() : 0;
+        requestedAutoOutput = node.kind() == Kind.OUTPUT ? node.id() : 0;
+        unlockAutomaticRecipes();
+        select(node, null);
+        message("mcpl.graph.auto_item_selected");
+    }
+
+    private void unlockAutomaticRecipes() {
+        var path = automaticPath();
+        unlockWhenConnected = path.isEmpty();
+        for (var stage : path) {
+            if (!stage.external() && !stage.recipe().isEmpty()) replace(stage.withRecipe(""));
+        }
+    }
+
+    private List<Node> automaticPath() {
+        if (autoOreInput != 0) return GraphDefinition.automaticItemPath(nodes, links, autoOreInput);
+        if (requestedAutoOutput == 0) return List.of();
+        return nodes.stream().filter(node -> node.kind() == Kind.INPUT)
+              .map(node -> GraphDefinition.automaticItemPath(nodes, links, node.id()))
+              .filter(path -> !path.isEmpty() && path.getLast().id() == requestedAutoOutput)
+              .findFirst().orElse(List.of());
+    }
+
+    private boolean automaticItemPort(int id, List<Node> path) {
+        return id != 0 && (id == autoOreInput || id == requestedAutoOutput
+              || !path.isEmpty() && (id == path.getFirst().id() || id == path.getLast().id()));
     }
 
     void bindRecipe(int id, Choice recipe) {
@@ -439,10 +492,12 @@ final class GraphEditor {
     }
 
     private GraphDefinition draft() {
-        var resolved = GraphDraft.resolve(Minecraft.getInstance().level, nodes, links);
-        var inlet = resolved.stream().filter(node -> node.id() == autoOreInput).findFirst().orElse(null);
-        int ore = inlet != null && inlet.kind() == Kind.INPUT && inlet.externalPort().material().medium() == GraphMaterial.Medium.ITEM
-              ? autoOreInput : 0;
+        var path = automaticPath();
+        if (path.isEmpty() && (autoOreInput != 0 || requestedAutoOutput != 0)) {
+            throw new GraphDraft.Problem("mcpl.graph.auto_item_path", autoOreInput != 0 ? autoOreInput : requestedAutoOutput);
+        }
+        int ore = path.isEmpty() ? 0 : path.getFirst().id();
+        var resolved = GraphDraft.resolve(Minecraft.getInstance().level, nodes, links, ore);
         return new GraphDefinition(name.trim(), resolved, links, energyFaces, ore);
     }
 
@@ -522,13 +577,16 @@ final class GraphEditor {
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
-        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active);
+        var itemPath = automaticPath();
+        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active,
+              id -> automaticItemPort(id, itemPath) || itemPath.stream().anyMatch(node -> node.id() == id && node.recipe().isEmpty()));
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         var selectedNode = find(selected);
         Component note = status;
         if (note.getString().isEmpty() && selectedNode != null) {
-            note = selectedNode.external() && !selectedNode.ports().isEmpty()
+            note = automaticItemPort(selected, itemPath) ? Component.translatable("mcpl.graph.auto_item_selected")
+                  : selectedNode.external() && !selectedNode.ports().isEmpty()
                   ? selectedNode.externalPort().material().name().copy().append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
                   : selectedNode.external() ? Component.translatable("mcpl.graph.auto_material") : machineTitle(selectedNode.machine()).copy()
                         .append(" · ").append(Component.translatable(selectedNode.recipe().isEmpty()
@@ -550,7 +608,8 @@ final class GraphEditor {
             case GraphRecipes.SECONDARY -> "mcpl.graph.secondary_output";
             default -> key;
         };
-        var label = Component.translatable(role).append(" · ").append(port == null
+        var label = Component.translatable(role).append(" · ").append(automaticItemPort(pin.node().id(), automaticPath())
+              ? Component.translatable("mcpl.graph.auto_items") : port == null
               ? Component.translatable("mcpl.graph.auto_material") : port.material().name());
         if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");
         if (port == null) {

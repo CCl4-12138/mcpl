@@ -173,15 +173,20 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, boolean input, int x, int y) {
         final var item = input ? node.inputItem() : node.outputItem();
         if (item.isEmpty()) return;
+        boolean automatic = node.external() && menu.graphDefinition().automaticItemPort(node.id());
         addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, input);
+                if (automatic && count == 0) return;
                 gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096);
-            if (node.id() == menu.graphDefinition().autoOreInput()) {
-                return List.of(Component.translatable("mcpl.graph.ore_input"), item.getHoverName(), amount, LineDashboard.faceLabel(node.face()));
+            if (automatic) {
+                var title = Component.translatable(node.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
+                var face = LineDashboard.faceLabel(node.face());
+                return menu.view().getBoolean("auto_items_idle") ? List.of(title, amount, face)
+                      : List.of(title, item.getHoverName(), amount, face);
             }
             return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))
                   : List.of(item.getHoverName(), amount, GraphPanel.bufferFlow(menu, node, node.port(input ? GraphDefinition.IN : GraphDefinition.OUT)));

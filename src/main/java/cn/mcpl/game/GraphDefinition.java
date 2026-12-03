@@ -151,8 +151,46 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         if (energyFaces.isEmpty()) throw new IllegalArgumentException("Select at least one power face");
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
         validate(nodes, links);
-        if (autoOreInput != 0 && nodes.stream().noneMatch(node -> node.id() == autoOreInput && node.kind() == Kind.INPUT
-              && node.externalPort().material().medium() == Medium.ITEM)) throw new IllegalArgumentException("Invalid automatic ore input");
+        if (autoOreInput != 0) {
+            var path = automaticItemPath(nodes, links, autoOreInput);
+            if (path.isEmpty() || path.getFirst().externalPort().material().medium() != Medium.ITEM
+                  || path.getLast().externalPort().material().medium() != Medium.ITEM) {
+                autoOreInput = 0;
+            }
+        }
+    }
+
+    public int automaticItemOutput() {
+        return autoOreInput == 0 ? 0 : automaticItemPath().getLast().id();
+    }
+
+    public List<Node> automaticItemPath() {
+        return autoOreInput == 0 ? List.of() : automaticItemPath(nodes, links, autoOreInput);
+    }
+
+    public boolean automaticItemPort(int id) {
+        return id != 0 && (id == autoOreInput || id == automaticItemOutput());
+    }
+
+    /** Follow the primary material pins. Reagents may enter through separate pins. */
+    public static List<Node> automaticItemPath(List<Node> nodes, List<Link> links, int inlet) {
+        var byId = new HashMap<Integer, Node>();
+        nodes.forEach(node -> byId.put(node.id(), node));
+        Node current = byId.get(inlet);
+        if (current == null || current.kind() != Kind.INPUT) return List.of();
+        var path = new ArrayList<Node>();
+        var seen = new HashSet<Integer>();
+        while (current != null && seen.add(current.id())) {
+            path.add(current);
+            if (current.kind() == Kind.OUTPUT) return path.size() >= 3 ? List.copyOf(path) : List.of();
+            int id = current.id();
+            var outgoing = links.stream().filter(link -> link.from() == id && OUT.equals(link.fromPort())).toList();
+            if (outgoing.size() != 1 || !IN.equals(outgoing.getFirst().toPort())) return List.of();
+            var edge = outgoing.getFirst();
+            if (links.stream().filter(link -> link.to() == edge.to() && IN.equals(link.toPort())).count() != 1) return List.of();
+            current = byId.get(edge.to());
+        }
+        return List.of();
     }
 
     private static void validate(List<Node> nodes, List<Link> links) {

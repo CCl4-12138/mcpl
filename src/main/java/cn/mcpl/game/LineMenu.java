@@ -560,6 +560,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.put("graph", GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, graph.definition).getOrThrow());
+        view.putBoolean("auto_items_idle", graph.oreLine != null && graph.oreLine.idle(graph));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();

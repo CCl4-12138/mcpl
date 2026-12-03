@@ -4,7 +4,6 @@ import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
 import cn.mcpl.game.GraphMaterial.Medium;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -23,7 +22,7 @@ final class OreLine {
 
     OreLine(GraphDefinition definition) {
         this.definition = definition;
-        path = path(definition);
+        path = definition.automaticItemPath();
     }
 
     boolean idle(GraphRuntime runtime) {
@@ -40,18 +39,10 @@ final class OreLine {
     }
 
     GraphDefinition variant(Level level, ItemStack stack) {
-        if (path.isEmpty() || stack.isEmpty() || !stack.getComponentsPatch().isEmpty() || !isOre(stack)) return null;
+        if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) return null;
         if (variants.size() >= 32) variants.clear();
         return variants.computeIfAbsent(stack.getItem(), item -> Optional.ofNullable(build(level,
               new GraphMaterial(Medium.ITEM, BuiltInRegistries.ITEM.getKey(item))))).orElse(null);
-    }
-
-    private static boolean isOre(ItemStack stack) {
-        return stack.getTags().anyMatch(tag -> {
-            var id = tag.location();
-            return id.getNamespace().equals("c") && (id.getPath().startsWith("ores/") || id.getPath().startsWith("raw_materials/")
-                  || id.getPath().startsWith("storage_blocks/raw_"));
-        });
     }
 
     private GraphDefinition build(Level level, GraphMaterial ore) {
@@ -90,19 +81,4 @@ final class OreLine {
         return new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine());
     }
 
-    private static List<Node> path(GraphDefinition definition) {
-        var nodes = new HashMap<Integer, Node>();
-        definition.nodes().forEach(node -> nodes.put(node.id(), node));
-        var path = new ArrayList<Node>();
-        Node current = nodes.get(definition.autoOreInput());
-        while (current != null) {
-            path.add(current);
-            if (current.kind() == Kind.OUTPUT) return path.size() >= 3 ? List.copyOf(path) : List.of();
-            int id = current.id();
-            var outgoing = definition.links().stream().filter(link -> link.from() == id && GraphDefinition.OUT.equals(link.fromPort())).toList();
-            if (outgoing.size() != 1 || !GraphDefinition.IN.equals(outgoing.getFirst().toPort())) return List.of();
-            current = nodes.get(outgoing.getFirst().to());
-        }
-        return List.of();
-    }
 }

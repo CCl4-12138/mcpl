@@ -34,6 +34,7 @@ final class GraphRuntime {
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
     final OreLine oreLine;
+    final Object itemPortLayout;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final List<List<Integer>> routes;
@@ -60,6 +61,7 @@ final class GraphRuntime {
     private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean oreSwitch, CompoundTag saved) {
         this.definition = definition;
         oreLine = definition.autoOreInput() == 0 ? null : new OreLine(definition);
+        itemPortLayout = oreSwitch ? previous.itemPortLayout : new Object();
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved == null ? GraphRecipes.executionNode(host.getLevel(), node) : restoreRecipe(node, saved);

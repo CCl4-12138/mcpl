@@ -205,8 +205,15 @@ final class LineSideWindow extends GuiWindow {
         for (var port : bindings) {
             var graphNode = screen.getMenu().graphDefinition().nodes().stream().filter(node ->
                   node.external() && port.key().equals(Integer.toString(node.id()))).findFirst().orElse(null);
-            tooltip.add(graphNode == null ? Component.translatable("mcpl.side.role." + port.key())
-                  : Component.translatable("mcpl.side.binding", graphNode.id(), nodeLabel(graphNode)));
+            if (graphNode == null) {
+                tooltip.add(Component.translatable("mcpl.side.role." + port.key()));
+            } else {
+                Component label = screen.getMenu().graphDefinition().automaticItemPort(graphNode.id())
+                      ? Component.translatable(graphNode.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet"
+                            : "mcpl.graph.auto_item_outlet")
+                      : nodeLabel(graphNode);
+                tooltip.add(Component.translatable("mcpl.side.binding", graphNode.id(), label));
+            }
         }
     }
 

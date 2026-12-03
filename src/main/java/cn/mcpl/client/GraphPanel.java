@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
 import net.minecraft.client.gui.Font;
@@ -105,7 +106,7 @@ final class GraphPanel {
     }
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
-          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort) {
+          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, IntPredicate automaticItems) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
@@ -118,7 +119,7 @@ final class GraphPanel {
             }
             for (Node node : nodes) {
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
-                      node.id() == selected ? FLOWING : IDLE);
+                      node.id() == selected ? FLOWING : IDLE, automaticItems.test(node.id()));
             }
             PortPin under = portAt(nodes, mouseX, mouseY);
             for (Node node : nodes) {
@@ -149,10 +150,13 @@ final class GraphPanel {
             paint(graphics, segments, color);
             flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
+        boolean waitingForItems = menu.view().getBoolean("auto_items_idle");
+        var automaticNodes = waitingForItems ? graph.automaticItemPath() : List.<Node>of();
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
-            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE);
+            boolean automatic = node.recipe().isEmpty() && automaticNodes.contains(node);
+            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4, IDLE, automatic);
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -219,7 +223,7 @@ final class GraphPanel {
         graphics.drawString(font, flow.label(), bounds.left() + 3, bounds.top() + 2, flow.color(), false);
     }
 
-    private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border) {
+    private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, boolean automatic) {
         int x = node.x(), y = node.y();
         graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
@@ -228,9 +232,10 @@ final class GraphPanel {
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
         var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(GraphDefinition.OUT);
         if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
-        var icon = port != null ? port.material().item() : ItemStack.EMPTY;
+        var icon = port == null || automatic ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
-        String detail = port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
+        String detail = automatic ? Component.translatable(node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe").getString()
+              : port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
               : port.material().name().getString();
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
               x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);

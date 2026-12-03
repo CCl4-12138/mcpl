@@ -895,6 +895,44 @@ public final class FusionGameTests {
         return new GraphDefinition.Node(id, kind, List.of(), "", "", id * 70, 40, machine);
     }
 
+    @GameTest(template = "internal_test")
+    public static void unboundQuintuplingBlueprintSwitchesBothItemPorts(GameTestHelper helper) {
+        var preset = LineBlueprint.builtin("ore_5x").graph();
+        var draft = preset.nodes().stream().map(node -> node.external() && !preset.automaticItemPort(node.id()) ? node
+              : new GraphDefinition.Node(node.id(), node.kind(), List.of(), "", "", node.x(), node.y(), node.machine())).toList();
+        var resolved = GraphDraft.resolve(helper.getLevel(), draft, preset.links(), preset.autoOreInput());
+        var graph = new GraphDefinition("Unbound quintuple ore", resolved, preset.links(), preset.energyFaces(), preset.autoOreInput());
+        helper.assertTrue(graph.automaticItemOutput() == 14 && graph.automaticItemPath().size() == 10,
+              "The automatic inlet and outlet were not paired through the complete processing chain");
+        var disconnected = new GraphDefinition(graph.name(), resolved, preset.links().stream().filter(link -> link.to() != 14).toList(),
+              preset.energyFaces(), preset.autoOreInput());
+        helper.assertTrue(disconnected.autoOreInput() == 0 && disconnected.nodes().equals(graph.nodes()),
+              "An inactive automatic binding should preserve its typed graph and allow editing");
+        var line = oreLine(helper, new LineBlueprint(graph));
+        var inletFace = graph.nodes().stream().filter(node -> node.id() == 1).findFirst().orElseThrow().side().getDirection(line.facing());
+        var outletFace = graph.nodes().stream().filter(node -> node.id() == 14).findFirst().orElseThrow().side().getDirection(line.facing());
+        var inlet = line.itemPort(inletFace);
+        var outlet = line.itemPort(outletFace);
+        var equipment = line.graph.nodes.get(6).devices();
+        var gold = new ItemStack(Blocks.GOLD_ORE);
+        var iron = new ItemStack(Blocks.DEEPSLATE_IRON_ORE);
+        helper.assertTrue(!inlet.isItemValid(0, new ItemStack(Blocks.BEDROCK)) && inlet.insertItem(0, gold, false).isEmpty(),
+              "The wildcard inlet should accept compatible items only");
+        runOre(helper, line, 5);
+        helper.assertTrue(!inlet.insertItem(0, iron, false).isEmpty(), "An outstanding product must hold the current material");
+        var goldIngots = outlet.extractItem(0, 64, false);
+        helper.assertTrue(goldIngots.is(Items.GOLD_INGOT) && goldIngots.getCount() == 5, "Output did not follow the first ore");
+        var before = line.graph;
+        helper.assertTrue(inlet.insertItem(0, iron, true).isEmpty() && line.graph == before,
+              "Simulating a new ore must preserve the active layout");
+        helper.assertTrue(inlet.insertItem(0, iron, false).isEmpty() && line.graph.nodes.get(6).devices() == equipment,
+              "The same item capability should switch materials and preserve equipment");
+        runOre(helper, line, 5);
+        var ironIngots = outlet.extractItem(0, 64, false);
+        helper.assertTrue(ironIngots.is(Items.IRON_INGOT) && ironIngots.getCount() == 5, "Output did not follow the next ore");
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test", timeoutTicks = 220)
     public static void oreTriplingSelectsOreAndHonorsRecipeLocks(GameTestHelper helper) {
         var line = oreLine(helper, "ore_3x");
@@ -967,10 +1005,14 @@ public final class FusionGameTests {
     }
 
     private static LineBlockEntity oreLine(GameTestHelper helper, String blueprint) {
+        return oreLine(helper, LineBlueprint.builtin(blueprint));
+    }
+
+    private static LineBlockEntity oreLine(GameTestHelper helper, LineBlueprint blueprint) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
-        line.importBlueprint(LineBlueprint.decode(LineBlueprint.builtin(blueprint).encode()));
+        line.importBlueprint(LineBlueprint.decode(blueprint.encode()));
         for (var state : line.graph.nodes.values()) {
             if (state.devices() == null) continue;
             var type = state.definition().machine().device();

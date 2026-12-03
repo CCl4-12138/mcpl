@@ -439,14 +439,17 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public IItemHandler itemPort(Direction side) {
         var items = ports().stream().filter(port -> port.medium() == TransmissionType.ITEM && port.isOn(facing(), side)).toList();
         if (items.isEmpty()) return null;
-        var storage = items.stream().map(this::tank).toList();
+        var itemLayout = graph == null ? null : graph.itemPortLayout;
         return new IItemHandler() {
             @Override public int getSlots() { return items.size(); }
 
             private LinePort activePort(int slot) {
                 if (slot < 0 || slot >= getSlots()) return null;
                 var port = items.get(slot);
-                return bound(port, side) ? port : null;
+                if (bound(port, side)) return port;
+                if (graph == null || itemLayout != graph.itemPortLayout || !available() || !port.isOn(facing(), side)) return null;
+                // An automatic material change keeps the node IDs and face bindings.
+                return graph.ports.stream().filter(current -> port.key().equals(current.key())).findFirst().orElse(null);
             }
 
             private boolean accepts(LinePort port, ItemStack stack) {
@@ -457,7 +460,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 var port = activePort(slot);
                 if (port == null) return ItemStack.EMPTY;
                 ItemStack stack = port.item();
-                return stack.copyWithCount((int) Math.min(storage.get(slot).amount(), stack.getMaxStackSize()));
+                return stack.copyWithCount((int) Math.min(tank(port).amount(), stack.getMaxStackSize()));
             }
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
                 var port = activePort(slot);
@@ -465,7 +468,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                     int id = autoOrePort(port);
                     return id == 0 ? stack : stack.copyWithCount(stack.getCount() - insertOre(id, stack, simulate));
                 }
-                int inserted = (int) storage.get(slot).insert(stack.getCount(), simulate);
+                int inserted = (int) tank(port).insert(stack.getCount(), simulate);
                 if (!simulate && inserted != 0) setChanged();
                 return stack.copyWithCount(stack.getCount() - inserted);
             }
@@ -473,7 +476,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 var port = activePort(slot);
                 if (port == null || port.input()) return ItemStack.EMPTY;
                 ItemStack result = port.item();
-                int taken = (int) storage.get(slot).extract(Math.min(amount, result.getMaxStackSize()), simulate);
+                int taken = (int) tank(port).extract(Math.min(amount, result.getMaxStackSize()), simulate);
                 if (!simulate && taken != 0) setChanged();
                 return result.copyWithCount(taken);
             }
