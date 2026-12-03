@@ -357,6 +357,7 @@ final class GraphEditor {
 
     private void clearMaterial(Node node) {
         inferredPorts.add(node.id());
+        replace(node.withPorts(List.of(), node.face()));
         if (node.kind() == Kind.INPUT) {
             var primary = new ArrayDeque<Integer>();
             var seen = new HashSet<Integer>();
@@ -374,7 +375,11 @@ final class GraphEditor {
         reconsiderComponent(node.id());
         select(node, null);
         refreshPreview();
-        if (status.getString().isEmpty()) message("mcpl.graph.binding_removed");
+        if (node.kind() == Kind.OUTPUT && links.stream().noneMatch(link -> link.to() == node.id())) {
+            message("mcpl.graph.outlet_cleared");
+        } else if (status.getString().isEmpty()) {
+            message(node.kind() == Kind.OUTPUT ? "mcpl.graph.outlet_inferred" : "mcpl.graph.binding_removed");
+        }
     }
 
     private void reconsiderComponent(int start) {
@@ -524,6 +529,10 @@ final class GraphEditor {
             previewAutoInput = planned.autoOreInput();
             reconsider.clear();
         } catch (GraphDraft.Problem problem) {
+            var preview = GraphDraft.preview(Minecraft.getInstance().level, nodes, links, inferredPorts, reconsider);
+            nodes.clear();
+            nodes.addAll(preview.nodes());
+            previewAutoInput = preview.autoInput();
             blockedWire = problem.wire();
             status = problemLabel(problem);
         } catch (IllegalArgumentException error) {

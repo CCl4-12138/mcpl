@@ -5,6 +5,7 @@ import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
 import cn.mcpl.game.GraphMaterial.Medium;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -54,6 +55,8 @@ public final class GraphDraft {
     }
 
     private record Endpoint(int node, String port) {}
+
+    public record Preview(List<Node> nodes, int autoInput) {}
 
     public static List<Pin> pins(Node node) {
         if (!node.ports().isEmpty()) {
@@ -108,6 +111,47 @@ public final class GraphDraft {
         return new GraphDefinition(name, resolve(level, nodes, links, inlet, reconsider), links, energyFaces, inlet, inferred);
     }
 
+    /** Resolve independent parts of a draft while another part still needs configuration. */
+    public static Preview preview(Level level, List<Node> nodes, List<Link> links, Set<Integer> inferred, Set<Integer> reconsider) {
+        var neighbors = new HashMap<Integer, List<Integer>>();
+        for (var link : links) {
+            neighbors.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link.to());
+            neighbors.computeIfAbsent(link.to(), ignored -> new ArrayList<>()).add(link.from());
+        }
+        var resolved = new HashMap<Integer, Node>();
+        for (var node : nodes) {
+            boolean disconnected = !neighbors.containsKey(node.id()) && inferred.contains(node.id()) && reconsider.contains(node.id());
+            resolved.put(node.id(), disconnected ? node.withPorts(List.of(), node.face()) : node);
+        }
+        var visited = new HashSet<Integer>();
+        int autoInput = 0;
+        for (var node : nodes) {
+            if (!visited.add(node.id())) continue;
+            var component = new HashSet<Integer>();
+            var pending = new ArrayDeque<Integer>();
+            pending.add(node.id());
+            while (!pending.isEmpty()) {
+                int id = pending.removeFirst();
+                component.add(id);
+                for (int neighbor : neighbors.getOrDefault(id, List.of())) {
+                    if (visited.add(neighbor)) pending.add(neighbor);
+                }
+            }
+            var part = nodes.stream().filter(candidate -> component.contains(candidate.id())).map(candidate -> resolved.get(candidate.id())).toList();
+            var wires = links.stream().filter(link -> component.contains(link.from())).toList();
+            var occupied = nodes.stream().filter(candidate -> candidate.external() && !component.contains(candidate.id()))
+                  .map(candidate -> resolved.get(candidate.id())).filter(port -> !port.ports().isEmpty()).toList();
+            try {
+                int inlet = automaticInput(part, wires, inferred);
+                resolve(level, part, wires, inlet, reconsider, occupied).forEach(candidate -> resolved.put(candidate.id(), candidate));
+                if (autoInput == 0) autoInput = inlet;
+            } catch (IllegalArgumentException unresolved) {
+                // The editor shows the full draft's diagnostic and keeps this part editable.
+            }
+        }
+        return new Preview(nodes.stream().map(node -> resolved.get(node.id())).toList(), autoInput);
+    }
+
     public static int automaticInput(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
         int inlet = 0;
         for (var node : nodes) {
@@ -126,6 +170,11 @@ public final class GraphDraft {
     }
 
     private static List<Node> resolve(Level level, List<Node> nodes, List<Link> links, int autoInput, Set<Integer> reconsider) {
+        return resolve(level, nodes, links, autoInput, reconsider, List.of());
+    }
+
+    private static List<Node> resolve(Level level, List<Node> nodes, List<Link> links, int autoInput, Set<Integer> reconsider,
+          List<Node> occupiedPorts) {
         var path = autoInput == 0 ? List.<Node>of() : GraphDefinition.automaticItemPath(nodes, links, autoInput);
         if (autoInput != 0 && path.isEmpty()) throw new Problem("mcpl.graph.auto_item_path", autoInput);
         var itemEndpoints = path.isEmpty() ? Set.<Integer>of() : Set.of(path.getFirst().id(), path.getLast().id());
@@ -180,7 +229,8 @@ public final class GraphDraft {
             }
         }
 
-        var assigned = new ArrayList<>(nodes.stream().filter(node -> node.external() && !needsLayout(node, reconsider)).toList());
+        var assigned = new ArrayList<>(occupiedPorts);
+        nodes.stream().filter(node -> node.external() && !needsLayout(node, reconsider)).forEach(assigned::add);
         var resolved = new ArrayList<Node>(nodes.size());
         for (var node : nodes) {
             if (!needsLayout(node, reconsider)) {
@@ -189,7 +239,9 @@ public final class GraphDraft {
             }
             var domain = domains.get(node.id());
             if (domain == null || domain.size() != 1) {
-                throw new Problem("mcpl.graph.draft_need_material", node.id(), relatedWire(node.id(), links));
+                var wire = relatedWire(node.id(), links);
+                String key = node.external() && wire == null ? "mcpl.graph.draft_unconnected_port" : "mcpl.graph.draft_need_material";
+                throw new Problem(key, node.id(), wire);
             }
             var ports = domain.getFirst().stream().map(port -> {
                 var old = node.port(port.id());

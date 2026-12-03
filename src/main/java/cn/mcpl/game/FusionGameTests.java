@@ -882,6 +882,36 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "internal_test")
+    public static void detachedBrineOutletDoesNotBlockSeparatorPreview(GameTestHelper helper) {
+        var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
+        var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
+        var sodium = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:sodium"));
+        var chlorine = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:chlorine"));
+        var nodes = List.of(external(1, true, water, "left", 10, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING),
+              external(3, false, brine, "right", 200, 40),
+              draftNode(4, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.SEPARATING));
+        var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 4));
+        var inferred = java.util.Set.of(3);
+        var reconsider = java.util.Set.of(2, 3, 4);
+        var level = helper.getLevel();
+        var preview = GraphDraft.preview(level, nodes, wires, inferred, reconsider);
+        helper.assertTrue(preview.nodes().get(2).ports().isEmpty(), "A detached inferred outlet must clear its old brine");
+        var separator = preview.nodes().getLast();
+        helper.assertTrue(separator.port(GraphDefinition.IN).material().equals(brine)
+              && separator.port(GraphDefinition.OUT).material().equals(sodium)
+              && separator.port(GraphRecipes.SECONDARY).material().equals(chlorine),
+              "The connected separator must resolve brine, sodium and chlorine independently");
+        expectDraftProblem(helper, preview.nodes(), wires, "mcpl.graph.draft_unconnected_port");
+        var connected = List.of(wires.getFirst(), wires.getLast(), new GraphDefinition.Link(2, 3));
+        var graph = GraphDraft.compile(level, "Brine processing", preview.nodes(), connected, GraphDefinition.EMPTY.energyFaces(),
+              inferred, reconsider);
+        helper.assertTrue(graph.nodes().get(2).externalPort().material().equals(brine) && graph.inferredPorts().contains(3),
+              "Reconnecting the cleared outlet should infer brine without fixing the material");
+        helper.succeed();
+    }
+
     private static void expectDraftProblem(GameTestHelper helper, List<GraphDefinition.Node> nodes, List<GraphDefinition.Link> links, String key) {
         try {
             GraphDraft.resolve(helper.getLevel(), nodes, links);
