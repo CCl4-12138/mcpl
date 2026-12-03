@@ -404,6 +404,15 @@ public final class LineMenu extends AbstractContainerMenu {
         if (line == null || --updateDelay > 0) return;
         if (!(owner instanceof ServerPlayer player)) return;
         updateDelay = 5;
+        var data = buildView();
+        if (!data.equals(view)) {
+            var update = LinePackets.View.update(containerId, view, data);
+            view = data;
+            PacketDistributor.sendToPlayer(player, update);
+        }
+    }
+
+    CompoundTag buildView() {
         CompoundTag data = new CompoundTag();
         data.putLong("session", session);
         data.putBoolean("frozen", line.frozen());
@@ -418,10 +427,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putLong("graph_revision", line.graphRevision());
         data.putString("graph_error", editError);
         if (!line.frozen()) putGraph(data);
-        if (!data.equals(view)) {
-            view = data;
-            PacketDistributor.sendToPlayer(player, new LinePackets.View(containerId, data));
-        }
+        return data;
     }
 
     private static ListTag towerView(TowerBay bay) {
@@ -450,7 +456,7 @@ public final class LineMenu extends AbstractContainerMenu {
 
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
-        view.put("graph", GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, graph.definition).getOrThrow());
+        view.put("graph", graph.definitionTag());
         view.putBoolean("auto_items_idle", graph.oreLine != null && graph.oreLine.idle(graph));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {

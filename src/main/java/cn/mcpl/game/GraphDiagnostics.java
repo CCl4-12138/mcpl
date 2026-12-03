@@ -44,7 +44,7 @@ final class GraphDiagnostics {
             }
             diagnostics.put("ports", ports);
             String reason = reason(host, node, graph);
-            if (!reason.isEmpty()) diagnostics.putString("reason", reason);
+            diagnostics.putString("reason", reason);
             if (node.definition().kind() == Kind.OUTPUT) diagnostics.putLong("extracted", graph.extractionRate(node.definition().id()));
             view.put(Integer.toString(node.definition().id()), diagnostics);
         }

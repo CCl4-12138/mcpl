@@ -29,6 +29,7 @@ final class GraphRuntime {
     }
 
     final GraphDefinition definition;
+    private CompoundTag definitionTag;
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
@@ -234,9 +235,14 @@ final class GraphRuntime {
         if (route.stream().anyMatch(i -> moved[i] > 0)) host.setChanged();
     }
 
+    CompoundTag definitionTag() {
+        if (definitionTag == null) definitionTag = (CompoundTag) GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, definition).getOrThrow();
+        return definitionTag;
+    }
+
     CompoundTag save() {
         var tag = new CompoundTag();
-        tag.put("definition", GraphDefinition.CODEC.encodeStart(NbtOps.INSTANCE, definition).getOrThrow());
+        tag.put("definition", definitionTag().copy());
         var state = new CompoundTag();
         nodes.forEach((id, node) -> {
             var entry = new CompoundTag();

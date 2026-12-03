@@ -57,6 +57,151 @@ public final class FusionGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void recipeReplacementKeepsInFlightBatchAndAppliesOnlyToNewWork(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var world = helper.getLevel();
+        var graph = line.graph;
+        var node = graph.nodes.get(2);
+        var type = Type.ENRICHER;
+        helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the reload fixture");
+        node.input().insert(10, false);
+        line.battery.add(line.battery.capacity(), false);
+        graph.tick(line, world);
+        var group = node.devices().groups().iterator().next();
+        var oldBatch = group.batch;
+        helper.assertTrue(oldBatch != null && oldBatch.process().inputs().get(node.input()) == 3
+              && node.output().reserved() == 4, "The original recipe should be in progress");
+
+        var manager = world.getRecipeManager();
+        var recipes = List.copyOf(manager.getRecipes());
+        var id = ResourceLocation.parse(RAW_IRON_ENRICHMENT);
+        var remaining = new java.util.ArrayList<>(recipes);
+        helper.assertTrue(remaining.removeIf(holder -> holder.id().equals(id)), "Could not find original recipe");
+        var ingredient = mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess.item().from(Items.RAW_IRON, 2);
+        var replacement = new mekanism.api.recipes.basic.BasicEnrichingRecipe(ingredient, node.definition().outputItem().copyWithCount(5));
+        try {
+            manager.replaceRecipes(remaining);
+            for (int tick = 0; tick <= oldBatch.period(); tick++) graph.tick(line, world);
+            helper.assertTrue(group.batch == null && node.input().amount() == 7 && graph.nodes.get(3).input().amount() == 4,
+                  "The removed recipe should finish its reserved batch while new work waits");
+            helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("recipe"),
+                  "Missing recipe was not visible");
+            remaining.add(new net.minecraft.world.item.crafting.RecipeHolder<>(id, replacement));
+            manager.replaceRecipes(remaining);
+            graph.tick(line, world);
+            helper.assertTrue(group.batch != null && node.input().amount() == 5 && node.output().reserved() == 5
+                  && graph.nodes.get(3).input().amount() == 4, "The fresh batch did not use the new recipe quantities");
+        } finally {
+            manager.replaceRecipes(recipes);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void profileFullGraphAndMenu(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var template = LineBlueprint.builtin("enrichment").graph();
+        var inlet = template.nodes().get(0);
+        var machine = template.nodes().get(1);
+        var outlet = template.nodes().get(2);
+        var nodes = new java.util.ArrayList<GraphDefinition.Node>();
+        var links = new java.util.ArrayList<GraphDefinition.Link>();
+        for (int port = 0; port < 3; port++) {
+            nodes.add(new GraphDefinition.Node(port + 1, inlet.kind(), inlet.ports(), "", RelativeSide.values()[port].getSerializedName(), 8, 40 + port * 32));
+            nodes.add(new GraphDefinition.Node(port + 4, outlet.kind(), outlet.ports(), "", RelativeSide.values()[port + 3].getSerializedName(), 248, 40 + port * 32));
+        }
+        for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
+            nodes.add(new GraphDefinition.Node(id, machine.kind(), machine.ports(), machine.recipe(), "",
+                  60 + (id - 7) % 3 * 62, 36 + (id - 7) / 3 * 29, machine.machine()));
+            links.add(new GraphDefinition.Link(1 + id % 3, id));
+            links.add(new GraphDefinition.Link(id, 4 + id % 3));
+            if (id < 19) links.add(new GraphDefinition.Link(1 + (id + 1) % 3, id));
+        }
+        helper.assertTrue(nodes.size() == GraphDefinition.MAX_NODES && links.size() == GraphDefinition.MAX_LINKS, "Fixture does not reach graph limits");
+        line.replaceGraph(new GraphDefinition("Full graph profile", nodes, links));
+        var type = Type.ENRICHER;
+        for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
+            int count = id <= 10 ? 15 : 14;
+            helper.assertTrue(line.graph.nodes.get(id).devices().installShared(new ItemStack(type.item(4), count), count, type)
+                  .equals("mcpl.ok.installed"), "Could not install full factory fleet");
+        }
+        helper.assertTrue(line.deviceCount() == DeviceBay.MAX_DEVICES, "Fixture does not reach the device limit");
+        var world = helper.getLevel();
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        var menu = new LineMenu(1, player.getInventory(), line);
+        var workTimes = new long[200];
+        var menuTimes = new long[40];
+        int viewBytes = 0;
+        int maxDelta = 0;
+        long sumDelta = 0;
+        var previous = new CompoundTag();
+        long products = 0;
+        var bytes = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), world.registryAccess());
+        try {
+            for (int tick = -40; tick < workTimes.length; tick++) {
+                for (int port = 1; port <= 3; port++) line.graph.nodes.get(port).output().insert(512, false);
+                for (int port = 4; port <= 6; port++) products += line.graph.nodes.get(port).input().extract(512, false);
+                line.battery.add(line.battery.capacity(), false);
+                long start = System.nanoTime();
+                line.graph.tick(line, world);
+                if (tick < 0) continue;
+                workTimes[tick] = System.nanoTime() - start;
+                if (tick % 5 == 0) {
+                    start = System.nanoTime();
+                    var view = menu.buildView();
+                    bytes.clear();
+                    var update = LinePackets.View.update(1, previous, view);
+                    LinePackets.View.CODEC.encode(bytes, update);
+                    menuTimes[tick / 5] = System.nanoTime() - start;
+                    if (update.delta()) {
+                        maxDelta = Math.max(maxDelta, bytes.readableBytes());
+                        sumDelta += bytes.readableBytes();
+                    }
+                    helper.assertTrue(LinePackets.View.CODEC.decode(bytes).resolve(previous).equals(view), "Menu payload did not round-trip");
+                    previous = view;
+                    bytes.clear();
+                    LinePackets.View.CODEC.encode(bytes, new LinePackets.View(1, false, view));
+                    viewBytes = Math.max(viewBytes, bytes.readableBytes());
+                }
+            }
+            helper.assertTrue(maxDelta > 0 && maxDelta < viewBytes, "Active menu still sends the complete graph for small updates");
+            var packed = line.packed(world.registryAccess());
+            bytes.clear();
+            ItemStack.STREAM_CODEC.encode(bytes, packed);
+            int packedBytes = bytes.readableBytes();
+            var unpacked = ItemStack.STREAM_CODEC.decode(bytes);
+            helper.assertTrue(products > 0, "The full fixture did not produce output");
+            helper.assertTrue(line.graph.nodes.values().stream().filter(node -> node.devices() != null)
+                  .anyMatch(node -> node.devices().groups().stream().anyMatch(group -> group.batch != null)),
+                  "The full fixture has no in-progress batch at pack time");
+            var packedData = packed.get(DataComponents.CUSTOM_DATA);
+            var unpackedData = unpacked.get(DataComponents.CUSTOM_DATA);
+            helper.assertTrue(unpacked.is(McplMod.CONTROLLER_ITEM.get()) && unpacked.getCount() == 1
+                  && unpackedData != null && unpackedData.copyTag().equals(packedData.copyTag()),
+                  "Packed controller state did not round-trip through the inventory stream codec");
+            var restoredPos = new BlockPos(3, 1, 1);
+            helper.setBlock(restoredPos, McplMod.CONTROLLER.get());
+            LineBlockEntity restored = helper.getBlockEntity(restoredPos);
+            restored.loadWithComponents(unpackedData.copyTag(), world.registryAccess());
+            helper.assertTrue(!restored.frozen() && restored.deviceCount() == DeviceBay.MAX_DEVICES
+                  && restored.graph.save().equals(line.graph.save()), "The maximum-size controller could not be restored");
+            java.util.Arrays.sort(workTimes);
+            java.util.Arrays.sort(menuTimes);
+            com.mojang.logging.LogUtils.getLogger().info(
+                  "MCPL full graph profile: outputs={}, tick_p95_us={}, view_p95_us={}, max_view_bytes={}, max_delta_bytes={}, mean_delta_bytes={}, packed_bytes={}",
+                  products, workTimes[189] / 1_000, menuTimes[37] / 1_000, viewBytes, maxDelta, sumDelta / (menuTimes.length - 1), packedBytes);
+        } finally {
+            bytes.release();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void flowDiagnosticsSeparateProductionDemandTransferAndExtraction(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "enrichment");

@@ -27,11 +27,70 @@ public final class LinePackets {
         @Override public Type<Command> type() { return TYPE; }
     }
 
-    public record View(int menu, CompoundTag state) implements CustomPacketPayload {
+    public record View(int menu, boolean delta, CompoundTag state) implements CustomPacketPayload {
         static final Type<View> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "view"));
         static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of(
-              (buf, data) -> { buf.writeVarInt(data.menu); buf.writeNbt(data.state); },
-              buf -> new View(buf.readVarInt(), buf.readNbt()));
+              (buf, data) -> { buf.writeVarInt(data.menu); buf.writeBoolean(data.delta); buf.writeNbt(data.state); },
+              buf -> new View(buf.readVarInt(), buf.readBoolean(), buf.readNbt()));
+
+        static View update(int menu, CompoundTag previous, CompoundTag current) {
+            if (previous.isEmpty() || previous.getLong("graph_revision") != current.getLong("graph_revision")
+                  || !previous.getAllKeys().equals(current.getAllKeys())) return new View(menu, false, current);
+            var changes = new CompoundTag();
+            for (String key : current.getAllKeys()) {
+                var value = current.get(key);
+                if (value.equals(previous.get(key))) continue;
+                if (nodeSection(key)) {
+                    var before = previous.getCompound(key);
+                    var after = current.getCompound(key);
+                    if (!before.getAllKeys().equals(after.getAllKeys())) return new View(menu, false, current);
+                    var nodes = new CompoundTag();
+                    for (String id : after.getAllKeys()) {
+                        var oldNode = before.getCompound(id);
+                        var newNode = after.getCompound(id);
+                        if (oldNode.equals(newNode)) continue;
+                        if (!oldNode.getAllKeys().equals(newNode.getAllKeys())) return new View(menu, false, current);
+                        var fields = new CompoundTag();
+                        for (String field : newNode.getAllKeys()) {
+                            if (!newNode.get(field).equals(oldNode.get(field))) fields.put(field, newNode.get(field));
+                        }
+                        nodes.put(id, fields);
+                    }
+                    changes.put(key, nodes);
+                } else changes.put(key, value);
+            }
+            return new View(menu, true, changes);
+        }
+
+        CompoundTag resolve(CompoundTag previous) {
+            if (!delta) return state;
+            // Copy the changed maps without mutating the previous client view.
+            var merged = new CompoundTag();
+            for (String key : previous.getAllKeys()) merged.put(key, previous.get(key));
+            for (String key : state.getAllKeys()) {
+                if (nodeSection(key)) {
+                    var before = previous.getCompound(key);
+                    var updated = new CompoundTag();
+                    for (String id : before.getAllKeys()) updated.put(id, before.get(id));
+                    var nodes = state.getCompound(key);
+                    for (String id : nodes.getAllKeys()) {
+                        var fields = new CompoundTag();
+                        var old = before.getCompound(id);
+                        for (String field : old.getAllKeys()) fields.put(field, old.get(field));
+                        var fresh = nodes.getCompound(id);
+                        for (String field : fresh.getAllKeys()) fields.put(field, fresh.get(field));
+                        updated.put(id, fields);
+                    }
+                    merged.put(key, updated);
+                } else merged.put(key, state.get(key));
+            }
+            return merged;
+        }
+
+        private static boolean nodeSection(String key) {
+            return key.equals("graph_nodes") || key.equals("graph_diagnostics");
+        }
+
         @Override public Type<View> type() { return TYPE; }
     }
 
@@ -49,7 +108,7 @@ public final class LinePackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("19");
+        var registrar = event.registrar("20");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);
@@ -57,7 +116,7 @@ public final class LinePackets {
         });
         registrar.playToClient(View.TYPE, View.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.acceptView(data.state());
+                menu.acceptView(data.resolve(menu.view()));
             }
         });
         registrar.playToServer(Edit.TYPE, Edit.CODEC, (data, context) -> {
