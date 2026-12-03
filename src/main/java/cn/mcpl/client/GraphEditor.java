@@ -452,7 +452,9 @@ final class GraphEditor {
     }
 
     private void chooseFace(Node node) {
+        var itemPath = GraphDefinition.automaticItemPath(nodes, links, previewAutoInput);
         screen.addWindow(new LineSideWindow(screen, node, energyFaces,
+              id -> automaticItemPort(id, itemPath),
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();

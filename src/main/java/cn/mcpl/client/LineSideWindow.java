@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
 import mekanism.api.text.EnumColor;
@@ -46,7 +47,8 @@ final class LineSideWindow extends GuiWindow {
     private final @Nullable Selection selection;
     private final @Nullable Set<RelativeSide> powerFaces;
 
-    private record Selection(Node node, Set<RelativeSide> energyFaces, Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
+    private record Selection(Node node, Set<RelativeSide> energyFaces, IntPredicate automaticItemPort,
+                             Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
         boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
         boolean hasEnergy(RelativeSide face) { return energyFaces.contains(face); }
         boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalPort().material(), binding); }
@@ -81,9 +83,9 @@ final class LineSideWindow extends GuiWindow {
         }
     }
 
-    LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, Function<RelativeSide, List<Node>> bindings,
-          Consumer<RelativeSide> onSelect) {
-        this(screen, screen.getMenu()::view, new Selection(node, energyFaces, bindings, onSelect), null);
+    LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, IntPredicate automaticItemPort,
+          Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> onSelect) {
+        this(screen, screen.getMenu()::view, new Selection(node, energyFaces, automaticItemPort, bindings, onSelect), null);
     }
 
     LineSideWindow(LineScreen screen, Set<RelativeSide> powerFaces) {
@@ -193,7 +195,7 @@ final class LineSideWindow extends GuiWindow {
             else if (canSelect(face)) tooltip.add(Component.translatable(bindingCount(face) == 0 ? "mcpl.side.available" : "mcpl.side.share"));
             for (var binding : selection.bindings().apply(face)) {
                 String key = selection.compatible(binding) ? "mcpl.side.binding" : "mcpl.side.conflict";
-                tooltip.add(Component.translatable(key, binding.id(), nodeLabel(binding)));
+                tooltip.add(Component.translatable(key, binding.id(), nodeLabel(binding, selection.automaticItemPort().test(binding.id()))));
             }
             if (selection.hasEnergy(face)) tooltip.add(Component.translatable("mcpl.side.role.energy"));
             return;
@@ -208,16 +210,16 @@ final class LineSideWindow extends GuiWindow {
             if (graphNode == null) {
                 tooltip.add(Component.translatable("mcpl.side.role." + port.key()));
             } else {
-                Component label = screen.getMenu().graphDefinition().automaticItemPort(graphNode.id())
-                      ? Component.translatable(graphNode.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet"
-                            : "mcpl.graph.auto_item_outlet")
-                      : nodeLabel(graphNode);
+                Component label = nodeLabel(graphNode, screen.getMenu().graphDefinition().automaticItemPort(graphNode.id()));
                 tooltip.add(Component.translatable("mcpl.side.binding", graphNode.id(), label));
             }
         }
     }
 
-    private static Component nodeLabel(Node node) {
+    private static Component nodeLabel(Node node, boolean automaticItemPort) {
+        if (automaticItemPort) {
+            return Component.translatable(node.kind() == Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
+        }
         return Component.translatable("mcpl.graph.kind." + node.kind().name()).append(" · ").append(node.externalPort().material().name());
     }
 
@@ -245,7 +247,7 @@ final class LineSideWindow extends GuiWindow {
         }
         if (selection != null) {
             centered(graphics, Component.translatable("mcpl.side.choose"), 7);
-            centered(graphics, nodeLabel(selection.node()), 21);
+            centered(graphics, nodeLabel(selection.node(), selection.automaticItemPort().test(selection.node().id())), 21);
             centered(graphics, Component.translatable("mcpl.side.draft"), 112);
             return;
         }
