@@ -67,7 +67,7 @@ final class GraphMachine {
             return;
         }
         devices.finishMaintenance();
-        if (installers != null) installers.finish();
+        if (installers != null) installers.tick();
         if (!host.canRun()) return;
         Process process = operation == null ? null : process(node, operation, tanks);
         if (reason.equals("ready") && process != null) reason = processReason(process);

@@ -4,13 +4,16 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import net.minecraft.SharedConstants;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 final class FactoryInstallers {
+    static final int INSTALL_TICKS = SharedConstants.TICKS_PER_SECOND;
     record Target(int group, int count) {}
 
     private final LineBlockEntity host;
@@ -19,6 +22,7 @@ final class FactoryInstallers {
     private int from;
     private int stock;
     private List<Target> planned = List.of();
+    private int progress;
     private String status = "";
 
     FactoryInstallers(LineBlockEntity host, DeviceBay devices, Type type) {
@@ -31,9 +35,12 @@ final class FactoryInstallers {
     int stock() { return stock; }
     boolean busy() { return !planned.isEmpty(); }
     String status() { return status; }
+    int progress() { return progress; }
     int plannedCount() { return planned.stream().mapToInt(Target::count).sum(); }
     int free() { return stock - plannedCount(); }
-    ItemStack freeStack() { return new ItemStack(MekDevices.factoryInstaller(from), free()); }
+    ItemStack withdrawalStack() {
+        return new ItemStack(MekDevices.factoryInstaller(from), free() > 0 ? free() : stock);
+    }
 
     boolean holds(DeviceBay.Group group) {
         return group.batch == null && planned.stream().anyMatch(entry -> entry.group() == group.id());
@@ -55,55 +62,67 @@ final class FactoryInstallers {
     }
 
     void withdraw(int count) {
-        if (count <= 0 || count > free()) throw new IllegalArgumentException("Invalid installer withdrawal");
+        if (count <= 0 || count > withdrawalStack().getCount()) throw new IllegalArgumentException("Invalid installer withdrawal");
+        if (count > free()) clearBatch();
         stock -= count;
         host.setChanged();
     }
 
-    List<Target> candidates() {
-        var result = new ArrayList<Target>();
-        for (var group : devices.groups()) {
-            if (group.spec().tier() == from) result.add(new Target(group.id(), group.count()));
+    private List<Target> batchTargets() {
+        var eligible = devices.groups().stream().filter(group -> group.spec().tier() == from).toList();
+        var countByGroup = new LinkedHashMap<Integer, Integer>();
+        int remaining = stock;
+        for (var group : eligible) {
+            int count = Math.min(remaining, group.idle());
+            if (count > 0) countByGroup.put(group.id(), count);
+            remaining -= count;
         }
-        return result;
-    }
-
-    int previewToken() {
-        return 31 * (31 * (31 * from + stock) + candidates().hashCode()) + (busy() ? 1 : 0);
-    }
-
-    String request(int count, int token) {
-        if (busy() || devices.upgradeMaintenancePending()) return "mcpl.error.maintenance";
-        if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.factory_preview";
-        var selected = new ArrayList<Target>();
-        int remaining = count;
-        for (var entry : candidates()) {
-            int picked = Math.min(entry.count(), remaining);
-            selected.add(new Target(entry.group(), picked));
-            remaining -= picked;
+        for (var group : eligible) {
             if (remaining == 0) break;
+            int count = Math.min(remaining, group.count() - countByGroup.getOrDefault(group.id(), 0));
+            if (count > 0) countByGroup.merge(group.id(), count, Integer::sum);
+            remaining -= count;
         }
-        if (remaining != 0) return "mcpl.error.factory_preview";
-        planned = List.copyOf(selected);
-        host.setChanged();
-        finish();
-        return status;
+        return countByGroup.entrySet().stream().map(entry -> new Target(entry.getKey(), entry.getValue())).toList();
     }
 
-    boolean cancel() {
-        if (!busy()) return false;
+    private void clearBatch() {
         planned = List.of();
+        progress = 0;
         status = "";
-        host.setChanged();
-        return true;
     }
 
-    void finish() {
-        if (!busy()) return;
+    void tick() {
+        if (!busy()) {
+            if (stock == 0) {
+                status = "";
+                return;
+            }
+            if (devices.upgradeMaintenancePending()) {
+                status = "mcpl.factory.wait_maintenance";
+                return;
+            }
+            planned = batchTargets();
+            if (!busy()) {
+                status = "mcpl.factory.no_candidates";
+                return;
+            }
+            host.setChanged();
+        }
+        if (planned.stream().anyMatch(target -> devices.groups.get(target.group()).idle() < target.count())) {
+            status = "mcpl.ok.queued";
+            return;
+        }
+        if (progress < INSTALL_TICKS) {
+            progress++;
+            status = "";
+            host.setChanged();
+            if (progress < INSTALL_TICKS) return;
+        }
         status = devices.convertFactoryGroups(type, planned, from);
         if (status.equals("mcpl.ok.factory_converted")) {
             stock -= plannedCount();
-            planned = List.of();
+            clearBatch();
             host.setChanged();
         }
     }
@@ -112,6 +131,7 @@ final class FactoryInstallers {
         CompoundTag data = new CompoundTag();
         data.putInt("source_tier", from);
         data.putInt("stock", stock);
+        if (progress > 0) data.putInt("progress", progress);
         ListTag targets = new ListTag();
         for (Target target : planned) {
             CompoundTag entry = new CompoundTag();
@@ -142,9 +162,11 @@ final class FactoryInstallers {
             targets.add(target);
         }
         planned = List.copyOf(targets);
-        if (plannedCount() > stock || busy() && devices.upgradeMaintenancePending()) {
+        progress = data.getInt("progress");
+        if (plannedCount() > stock || progress < 0 || progress > INSTALL_TICKS
+              || (!busy() && progress != 0) || (busy() && devices.upgradeMaintenancePending())) {
             throw new IllegalArgumentException("Invalid saved factory conversion reservation");
         }
-        status = busy() ? "mcpl.ok.queued" : "";
+        status = "";
     }
 }

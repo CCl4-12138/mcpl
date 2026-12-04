@@ -33,8 +33,6 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int POOL_RETURN = 23;
     public static final int FACTORY_DEPOSIT = 26;
     public static final int FACTORY_WITHDRAW = 27;
-    public static final int FACTORY_APPLY = 28;
-    public static final int FACTORY_CANCEL = 29;
     public static final int STACK_REMOVE = 31;
     public static final int REMOVE_HALF = 8;
     public static final int GRAPH_ITEM = 34;
@@ -227,18 +225,6 @@ public final class LineMenu extends AbstractContainerMenu {
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
-            case FACTORY_APPLY -> {
-                var installers = installerBay(target);
-                if (installers == null) yield "mcpl.error.selection";
-                resultNode = nodeKey(target);
-                yield installers.request(count, settings);
-            }
-            case FACTORY_CANCEL -> {
-                var installers = installerBay(target);
-                if (installers == null) yield "mcpl.error.selection";
-                resultNode = nodeKey(target);
-                yield installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
-            }
             case POOL_RETURN -> {
                 if (nodeType(target) == null || settings < 0 || settings > 1) yield "mcpl.error.selection";
                 resultNode = nodeKey(target);
@@ -386,7 +372,7 @@ public final class LineMenu extends AbstractContainerMenu {
             else slot.setByPlayer(remainder);
         } else {
             if (!getCarried().isEmpty() || options < 0 || options > 1) return "mcpl.error.selection";
-            var stack = bay.freeStack();
+            var stack = bay.withdrawalStack();
             if (stack.isEmpty()) return "mcpl.error.pool_empty";
             if (options == 1) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
@@ -519,7 +505,7 @@ public final class LineMenu extends AbstractContainerMenu {
             if (node.machine() != null) {
                 state.putString("reason", node.machine().reason(line.getLevel()));
             }
-            if (node.installers() != null) putFactoryPreview(state, node.installers());
+            if (node.installers() != null) putFactoryInstallers(state, node.installers());
             if (node.processor() != null) state.putString("reason", node.processor().reason());
             if (node.towers() != null) state.put("towers", towerView(node.towers()));
             if (node.definition().kind() == GraphDefinition.Kind.MACHINE) state.putLong("energy_used", enabled ? graph.energyUsed(id) : 0);
@@ -587,21 +573,14 @@ public final class LineMenu extends AbstractContainerMenu {
         view.put("upgrade_pools", pools);
     }
 
-    private static void putFactoryPreview(CompoundTag view, FactoryInstallers bay) {
+    private static void putFactoryInstallers(CompoundTag view, FactoryInstallers bay) {
         var summary = new CompoundTag();
         summary.putInt("from", bay.from());
         summary.putInt("stock", bay.stock());
         summary.putInt("reserved", bay.plannedCount());
-        summary.putInt("token", bay.previewToken());
+        summary.putInt("progress", bay.progress());
+        summary.putInt("duration", FactoryInstallers.INSTALL_TICKS);
         summary.putString("status", bay.status());
-        ListTag eligible = new ListTag();
-        for (var group : bay.candidates()) {
-            var row = new CompoundTag();
-            row.putInt("group", group.group());
-            row.putInt("count", group.count());
-            eligible.add(row);
-        }
-        summary.put("eligible", eligible);
         view.put("installers", summary);
     }
 }

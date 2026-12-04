@@ -82,7 +82,7 @@ final class ItemMachineRuntime {
     }
 
     void collect(Level level, LinePower power) {
-        installers.finish();
+        installers.tick();
         if (!host.canRun()) return;
         Process recipe = recipe(level);
         for (DeviceBay.Group group : devices.groups()) {

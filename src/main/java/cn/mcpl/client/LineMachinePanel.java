@@ -19,6 +19,8 @@ import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.gauge.GaugeType;
 import mekanism.client.gui.element.gauge.GuiChemicalGauge;
 import mekanism.client.gui.element.gauge.GuiFluidGauge;
+import mekanism.client.gui.element.progress.GuiProgress;
+import mekanism.client.gui.element.progress.ProgressType;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
@@ -54,7 +56,6 @@ final class LineMachinePanel {
     private Tab tab = Tab.MATERIALS;
     private int tierPage;
     private int upgradePage;
-    private int tier;
     private Upgrade selectedUpgrade;
     private boolean coverageExpanded;
     private final EnumMap<Upgrade, UpgradePlan> drafts = new EnumMap<>(Upgrade.class);
@@ -81,7 +82,7 @@ final class LineMachinePanel {
 
     private void resetPanel() {
         tab = Tab.MATERIALS;
-        tier = tierPage = 0;
+        tierPage = 0;
         drafts.clear();
         var upgrades = supportedUpgrades();
         chooseUpgrade(upgrades.stream().filter(upgrade -> !target(upgrade).isEmpty()).findFirst()
@@ -103,7 +104,6 @@ final class LineMachinePanel {
         for (var page : Tab.values()) {
             var button = addButton(screen, addWidget, tabX(page), 24, tabWidth(page), Component.translatable("mcpl.machine.tab." + page.name()), () -> {
                 tab = page;
-                if (tab == Tab.EQUIPMENT) tierPage = tier / TIERS_PER_PAGE;
                 screen.refreshMachinePanel();
             });
             button.active = tab != page;
@@ -130,10 +130,11 @@ final class LineMachinePanel {
     private void addEquipment(LineScreen screen, Consumer<GuiElement> addWidget) {
         addPageControls(screen, addWidget, tierPage, tierCount(), TIERS_PER_PAGE, page -> tierPage = page);
         int first = tierPage * TIERS_PER_PAGE;
-        for (int rank = first; rank < Math.min(first + TIERS_PER_PAGE, tierCount()); rank++) {
+        int visible = visibleTiers();
+        for (int rank = first; rank < first + visible; rank++) {
             int selected = rank;
-            int x = machineX(rank - first);
-            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 11, 61) {
+            int x = machineX(rank - first, visible);
+            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x - 9, 60) {
                 @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
                     if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && menu.getCarried().isEmpty()
                           && mouseX >= getX() + borderSize() && mouseY >= getY() + borderSize()
@@ -152,7 +153,6 @@ final class LineMachinePanel {
             }
                   .hover(slot -> machineTooltip(selected)).setRenderHover(true)
                   .click((element, mx, my) -> useMachineSlot(selected, false)));
-            addButton(screen, addWidget, x, 82, 40, tierLabel(rank), () -> chooseTier(selected));
         }
         if (type().supportsFactories()) addInstaller(screen, addWidget);
     }
@@ -313,7 +313,7 @@ final class LineMachinePanel {
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 12, 111) {
+        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 12, 103) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 CompoundTag preview = installer();
                 int stock = preview.getInt("stock");
@@ -329,9 +329,10 @@ final class LineMachinePanel {
                   send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
                   return true;
               }));
-        addButton(screen, addWidget, 152, 114, 76, Component.translatable("mcpl.factory.confirm_button"), () -> {
-            if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), type(), this::state));
-        });
+        addWidget.accept(new GuiProgress(() -> {
+            var view = installer();
+            return (double) view.getInt("progress") / Math.max(1, view.getInt("duration"));
+        }, ProgressType.INSTALLING, screen, 39, 105));
     }
 
     boolean installFromInventory(int slot) {
@@ -356,10 +357,6 @@ final class LineMachinePanel {
         return false;
     }
 
-    private void chooseTier(int rank) {
-        tier = rank;
-    }
-
     private void chooseUpgrade(Upgrade upgrade) {
         selectedUpgrade = upgrade;
         upgradePage = upgrade == null ? 0 : supportedUpgrades().indexOf(upgrade) / UPGRADES_PER_PAGE;
@@ -367,7 +364,6 @@ final class LineMachinePanel {
     }
 
     private boolean useMachineSlot(int rank, boolean half) {
-        chooseTier(rank);
         if (!menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
             send(LineMenu.NODE_INSTALL, targetNode(), 0, -1);
@@ -400,7 +396,8 @@ final class LineMachinePanel {
     private int tierCount() { return type().tierCount(); }
     private static int tabX(Tab page) { return 104 + 42 * page.ordinal(); }
     private static int tabWidth(Tab page) { return page == Tab.UPGRADES ? 44 : 40; }
-    private static int machineX(int rank) { return 12 + 44 * rank; }
+    private int visibleTiers() { return Math.min(TIERS_PER_PAGE, tierCount() - tierPage * TIERS_PER_PAGE); }
+    private static int machineX(int rank, int visible) { return WIDTH / 2 + 44 * rank - 22 * (visible - 1); }
     private static int upgradeX(int index) { return 52 + 32 * index; }
 
     static Component tierLabel(int tier) {
@@ -633,22 +630,22 @@ final class LineMachinePanel {
     }
 
     private void drawEquipment(GuiGraphics graphics, Font font) {
-        int local = tier - tierPage * TIERS_PER_PAGE;
-        if (local >= 0 && local < TIERS_PER_PAGE) {
-            int x = machineX(local);
-            graphics.fill(x + 1, 94, x + 39, 96, 0xff478271);
+        int visible = visibleTiers();
+        for (int i = 0; i < visible; i++) {
+            centered(graphics, font, tierLabel(tierPage * TIERS_PER_PAGE + i), machineX(i, visible), 82, 42);
         }
         drawPage(graphics, font, tierPage, tierCount(), TIERS_PER_PAGE);
-        var stack = stackInfo(tier);
-        var summary = Component.translatable("mcpl.machine.stack_summary", tierLabel(tier), stack.count(), stack.idle(), stack.count() * type().channels(tier));
-        centered(graphics, font, summary, WIDTH / 2, 99, WIDTH - 16);
         if (type().supportsFactories()) {
-            var preview = installer();
-            int from = preview.getInt("from");
-            Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.factory.insert_installer")
-                  : Component.translatable("mcpl.factory.installer").append(" · ")
-                        .append(Component.translatable("mcpl.factory.from_to", tierLabel(from), tierLabel(from + 1)));
-            centered(graphics, font, label, 90, 116, 114);
+            graphics.fill(12, 95, 228, 96, 0xff9d9d9d);
+            var view = installer();
+            int from = view.getInt("from");
+            int reserved = view.getInt("reserved");
+            Component label = view.getInt("stock") == 0 ? Component.translatable("mcpl.factory.insert_installer")
+                  : Component.translatable("mcpl.factory.from_to", tierLabel(from), tierLabel(from + 1));
+            if (reserved > 0) label = label.copy().append(" · ").append(Component.translatable("mcpl.pool.device_count", reserved));
+            String status = view.getString("status");
+            label(graphics, font, label, 58, status.isEmpty() ? 109 : 103, 168);
+            if (!status.isEmpty()) label(graphics, font, Component.translatable(status), 58, 115, 168);
         }
         var view = menu.view();
         var limits = Component.translatable("mcpl.machine.node_device_count", stackInfo(ALL_TIERS).count(), view.getInt("node_device_limit"))

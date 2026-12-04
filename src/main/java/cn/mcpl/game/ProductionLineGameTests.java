@@ -2158,9 +2158,9 @@ public final class ProductionLineGameTests {
         var speed = type.spec(1, 0, false, false);
         helper.assertTrue(state.devices().installShared(MekDevices.make(speed, 1), 1, type).equals("mcpl.ok.installed")
               && state.devices().planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
-              && state.installers().deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
-              && state.installers().request(1, state.installers().previewToken()).equals("mcpl.ok.factory_converted"),
+              && state.installers().deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
               "Native machine must accept a basic factory installer");
+        runInstallerBatch(state.installers());
         var factory = state.devices().groups().iterator().next();
         helper.assertTrue(factory.channels() == 3 && factory.spec().speed() == 1 && !type.supports(Upgrade.CHEMICAL),
               "Factory conversion must preserve speed and obey the native upgrade types");
@@ -2633,9 +2633,10 @@ public final class ProductionLineGameTests {
         helper.assertTrue(purifier.definition().waitingForMaterial() && purifier.execution().recipe().isEmpty(),
               "The blueprint must wait for an ore before selecting its recipe");
         var installers = purifier.installers();
-        helper.assertTrue(installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
-              && installers.request(1, installers.previewToken()).equals("mcpl.ok.factory_converted")
-              && bay.groups().iterator().next().channels() == 3, "The purifier should accept an in-node factory installer");
+        helper.assertTrue(installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
+              "The purifier should accept an in-node factory installer");
+        runInstallerBatch(installers);
+        helper.assertTrue(bay.groups().iterator().next().channels() == 3, "The purifier did not convert to a basic factory");
         var gold = new ItemStack(Blocks.GOLD_ORE);
         helper.assertTrue(oreIn(line).insertItem(0, gold, true).isEmpty() && line.graph == initial, "A simulated insertion changed the graph");
         helper.assertTrue(oreIn(line).insertItem(0, gold, false).isEmpty() && line.graph.nodes.get(10).devices() == bay
@@ -2750,9 +2751,10 @@ public final class ProductionLineGameTests {
         var level = helper.getLevel();
         prepareBiomassLine(helper, line, "ethene", 2);
         var crusher = line.graph.nodes.get(4).machine();
-        helper.assertTrue(crusher.installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
-              && crusher.installers.request(1, crusher.installers.previewToken()).equals("mcpl.ok.factory_converted")
-              && crusher.devices.groups().iterator().next().spec().tier() == 1
+        helper.assertTrue(crusher.installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
+              "Could not insert the crusher's factory installer");
+        runInstallerBatch(crusher.installers);
+        helper.assertTrue(crusher.devices.groups().iterator().next().spec().tier() == 1
               && crusher.input.capacity() == 3L * ItemMachineRuntime.BUFFER_CAPACITY, "Could not upgrade the crusher to a three-lane factory");
         var chamber = line.graph.nodes.get(5);
         var group = chamber.devices().groups().iterator().next();
@@ -3743,38 +3745,91 @@ public final class ProductionLineGameTests {
               && devices.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained"),
               "Could not split the two ordinary devices");
         var bay = node.installers();
-        helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(2))) == 1
-              && bay.request(1, bay.previewToken()).equals("mcpl.error.factory_preview") && bay.stock() == 1,
+        helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(2))) == 1, "Could not insert the mismatched installer");
+        bay.tick();
+        helper.assertTrue(bay.status().equals("mcpl.factory.no_candidates") && !bay.busy() && bay.stock() == 1,
               "An installer for which there was no prerequisite grade was consumed");
         bay.withdraw(1);
         node.input().insert(3, false);
         line.battery.add(1_000_000, false);
         line.graph.tick(line, helper.getLevel());
         helper.assertTrue(devices.groups().stream().anyMatch(group -> group.spec().tier() == 0 && group.batch != null), "The first ordinary group did not begin its batch");
-        helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(0), 2)) == 2
-              && bay.request(2, bay.previewToken()).equals("mcpl.ok.queued")
-              && bay.stock() == 2 && bay.free() == 0 && bay.cancel() && bay.free() == 2,
-              "Cancellation lost or charged the reserved installers");
-        helper.assertTrue(bay.request(2, bay.previewToken()).equals("mcpl.ok.queued"), "Could not queue the two conversions");
+        var basicInstallers = new ItemStack(MekDevices.factoryInstaller(0), 2);
+        helper.assertTrue(bay.deposit(basicInstallers) == 2, "Could not insert both installers");
+        bay.tick();
+        helper.assertTrue(bay.status().equals("mcpl.ok.queued") && bay.progress() == 0
+              && bay.stock() == 2 && bay.free() == 0 && bay.withdrawalStack().getCount() == 2,
+              "A batch with active machines must wait and allow its reserved installers to be retrieved");
+        bay.withdraw(2);
+        helper.assertTrue(!bay.busy() && bay.stock() == 0, "Retrieving the reserved stack must cancel the batch");
+        bay.deposit(basicInstallers);
+        bay.tick();
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(2);
         var resumed = reloaded.installers();
         helper.assertTrue(!restored.frozen() && resumed.busy() && resumed.stock() == 2 && resumed.free() == 0,
               "Saved conversion lost its reservation");
-        for (int tick = 0; tick < 200; tick++) restored.graph.tick(restored, helper.getLevel());
+        for (int tick = 0; tick < 200 + FactoryInstallers.INSTALL_TICKS; tick++) restored.graph.tick(restored, helper.getLevel());
         helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.graph.portTank(3).amount() == 4
               && reloaded.devices().groups().stream().allMatch(group -> group.spec().tier() == 1)
               && reloaded.devices().groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
               && reloaded.devices().allocated(type, Upgrade.SPEED) == 1,
               "Conversion lost equipment, material, or upgrades, or charged the wrong number of installers");
         int firstBasic = reloaded.devices().groups.firstKey();
-        helper.assertTrue(resumed.deposit(new ItemStack(MekDevices.factoryInstaller(1))) == 1
-              && resumed.request(1, resumed.previewToken()).equals("mcpl.ok.factory_converted")
-              && reloaded.devices().groups.get(firstBasic).count() == 1
+        helper.assertTrue(resumed.deposit(new ItemStack(MekDevices.factoryInstaller(1))) == 1, "Could not insert the advanced installer");
+        runInstallerBatch(resumed);
+        helper.assertTrue(reloaded.devices().groups.get(firstBasic).count() == 1
               && reloaded.devices().groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.spec().speed() == 0),
               "Advanced installer did not convert the first eligible basic group");
         helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void tierInstallerRunsOneProgressForTheWholeBatch(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "enrichment");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var node = line.graph.nodes.get(2);
+        var type = Type.ENRICHER;
+        var advancedInstaller = MekDevices.factoryInstaller(1);
+        helper.assertTrue(node.devices().installShared(new ItemStack(type.item(1), 8), 8, type).equals("mcpl.ok.installed")
+              && node.installers().deposit(new ItemStack(advancedInstaller, 3)) == 3, "Could not stage three installers for eight factories");
+        int beforeSave = FactoryInstallers.INSTALL_TICKS - 1;
+        for (int tick = 0; tick < beforeSave; tick++) node.installers().tick();
+        helper.assertTrue(node.installers().progress() == beforeSave && node.installers().plannedCount() == 3
+              && node.installers().stock() == 3 && node.devices().groups.firstEntry().getValue().count() == 8,
+              "A batch must leave all three installers and all eight factories intact until the end of a single progress");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var reloaded = restored.graph.nodes.get(2);
+        helper.assertTrue(!restored.frozen() && reloaded.installers().progress() == beforeSave, "Installation progress was lost on reload");
+        reloaded.installers().tick();
+        helper.assertTrue(reloaded.installers().stock() == 0
+              && reloaded.devices().groups().stream().anyMatch(group -> group.spec().tier() == 1 && group.count() == 5)
+              && reloaded.devices().groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.count() == 3),
+              "Three of eight factories must convert and consume all three installers on the same tick");
+
+        var other = new BlockPos(5, 1, 1);
+        placeGraph(helper, other, "enrichment");
+        LineBlockEntity smallerLine = helper.getBlockEntity(other);
+        var smaller = smallerLine.graph.nodes.get(2);
+        helper.assertTrue(smaller.devices().installShared(new ItemStack(type.item(1), 3), 3, type).equals("mcpl.ok.installed")
+              && smaller.installers().deposit(new ItemStack(advancedInstaller, 8)) == 8, "Could not stage eight installers for three factories");
+        runInstallerBatch(smaller.installers());
+        smaller.installers().tick();
+        helper.assertTrue(!smaller.installers().busy() && smaller.installers().stock() == 5
+              && smaller.installers().withdrawalStack().getCount() == 5 && smaller.devices().groups().size() == 1
+              && smaller.devices().groups.firstEntry().getValue().spec().tier() == 2
+              && smaller.devices().count() == 3, "Only three installers should be spent when eight are supplied for three factories");
+        helper.succeed();
+    }
+
+    private static void runInstallerBatch(FactoryInstallers installers) {
+        for (int tick = 0; tick < FactoryInstallers.INSTALL_TICKS; tick++) installers.tick();
     }
 
     @GameTest(template = "internal_test")
