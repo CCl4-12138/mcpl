@@ -1,4 +1,5 @@
 {
+  "itemGroup.mcpl.main": "Mekanism: Compact Production Lines",
   "mcpl.reason.extraction": "Outlet full. Waiting for external extraction",
   "mcpl.reason.power_limited": "Insufficient power for all active machines",
   "mcpl.diagnostic.nominal_input": "Nominal consumption · %s",

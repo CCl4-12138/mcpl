@@ -4,10 +4,13 @@ import cn.mcpl.game.LineBlock;
 import cn.mcpl.game.LineBlockEntity;
 import cn.mcpl.game.LineMenu;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.flag.FeatureFlags;
@@ -22,6 +25,7 @@ public final class McplMod {
     public static final String MOD_ID = "mcpl";
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
+    private static final DeferredRegister<CreativeModeTab> CREATIVE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
     private static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, MOD_ID);
 
@@ -38,6 +42,12 @@ public final class McplMod {
     public McplMod(IEventBus bus) {
         BLOCKS.register(bus);
         ITEMS.register(bus);
+        CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()
+              .title(Component.translatable("itemGroup.mcpl.main"))
+              .icon(() -> new ItemStack(CONTROLLER_ITEM.get()))
+              .displayItems((parameters, output) -> output.accept(CONTROLLER_ITEM))
+              .build());
+        CREATIVE_TABS.register(bus);
         ENTITIES.register(bus);
         MENUS.register(bus);
         bus.addListener(this::registerCapabilities);
