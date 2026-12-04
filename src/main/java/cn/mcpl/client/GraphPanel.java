@@ -14,8 +14,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.IntPredicate;
-import java.util.function.Predicate;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
 import net.minecraft.client.gui.Font;
@@ -126,23 +124,22 @@ final class GraphPanel {
     }
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
-          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire, Link selectedWire,
-          boolean awaitingMaterial, Set<Integer> automaticNodes, Set<Integer> inferredPorts, IntPredicate waitingForMatch,
-          Predicate<Node> pendingMaterial) {
+          int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link selectedWire,
+          Set<Integer> automaticNodes, Set<Integer> inferredPorts, GraphEditor editor) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
             Link underMouse = linkAt(nodes, links, mouseX, mouseY);
-            int problemColor = awaitingMaterial ? 0xff955c16 : 0xff9c3028;
             for (Link link : links) {
                 var route = segments(nodes, link);
-                if (link.equals(blockedWire)) paintDashed(graphics, route, problemColor);
-                else if (!linkEnabled(nodes, link)) paintDashed(graphics, route, 0xff858585);
-                else paint(graphics, route, link.equals(underMouse) ? 0xff74421c : IDLE);
+                var issue = editor.wireProblem(link);
+                if (!linkEnabled(nodes, link)) paintDashed(graphics, route, 0xff858585);
+                else if (link.equals(underMouse)) paint(graphics, route, 0xff74421c);
+                else paint(graphics, route, issue != null && issue.waitingOnUpstream() ? 0xff858585 : IDLE);
             }
             if (selectedWire != null) {
                 var route = segments(nodes, selectedWire);
-                if (selectedWire.equals(blockedWire) || !linkEnabled(nodes, selectedWire)) paintDashed(graphics, route, 0xff28578b);
+                if (!linkEnabled(nodes, selectedWire)) paintDashed(graphics, route, 0xff28578b);
                 else paint(graphics, route, 0xff28578b);
             }
             if (source != null && inside(mouseX, mouseY)) {
@@ -151,12 +148,17 @@ final class GraphPanel {
                       new Segment(bend, source.y(), bend, mouseY), new Segment(bend, mouseY, mouseX, mouseY)), FLOWING);
             }
             for (Node node : nodes) {
-                boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
-                String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
-                      : node.rotaryMode() == null ? automaticLabel(node, automaticNodes, inferredPorts) : modeKey(node.rotaryMode());
-                if (detail == null && pendingMaterial.test(node)) detail = "mcpl.graph.waiting_match";
+                var issue = editor.nodeProblem(node.id());
+                String detail = editor.problemDetail(issue);
+                int border = node.id() == selected ? FLOWING : IDLE;
+                if (detail != null && issue.port() == null && !issue.waitingOnUpstream()) border = problemColor(detail);
+                if (detail == null) {
+                    detail = editor.waitingForFeed(node) ? "mcpl.graph.status_waiting_feed" : node.rotaryMode() == null
+                          ? automaticLabel(node, automaticNodes, inferredPorts) : modeKey(node.rotaryMode());
+                }
+                if (detail == null && editor.pendingMaterial(node)) detail = "mcpl.graph.waiting_match";
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
-                      firstBlocked ? problemColor : node.id() == selected ? FLOWING : IDLE, detail);
+                      border, detail);
             }
             PortPin under = portAt(nodes, mouseX, mouseY);
             for (Node node : nodes) {
@@ -165,7 +167,12 @@ final class GraphPanel {
                     var pin = pin(node, port, pins);
                     int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : node.portEnabled(port.id())
                           ? mediumColor(port.media().iterator().next()) : 0xff858585;
-                    graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
+                    var issue = editor.portProblem(node.id(), port.id());
+                    if (issue != null && !issue.waitingOnUpstream()) {
+                        graphics.fill(pin.x() - 4, pin.y() - 4, pin.x() + 5, pin.y() + 5, problemColor(editor.problemDetail(issue)));
+                    } else {
+                        graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
+                    }
                     graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, pin.same(under) ? 0xfff7dfa1 : color);
                 }
             }
@@ -173,6 +180,10 @@ final class GraphPanel {
         } finally {
             graphics.disableScissor();
         }
+    }
+
+    private static int problemColor(String detail) {
+        return "mcpl.graph.status_no_match".equals(detail) ? 0xffa93228 : 0xffac651c;
     }
 
     private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY) {

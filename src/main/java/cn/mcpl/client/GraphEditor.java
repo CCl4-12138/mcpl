@@ -66,8 +66,7 @@ final class GraphEditor {
     private final Set<Integer> reconsider = new HashSet<>();
     private Set<Integer> previewAutoInputs = Set.of();
     private Map<Integer, Map<String, GraphMaterial>> knownMaterials = Map.of();
-    private Link blockedWire;
-    private boolean awaitingMaterial;
+    private Map<Integer, List<GraphDraft.Problem>> problems = Map.of();
 
     GraphEditor(LineScreen screen) {
         this.screen = screen;
@@ -88,7 +87,7 @@ final class GraphEditor {
         reconsider.clear();
         previewAutoInputs = graph.automaticInputs();
         knownMaterials = GraphDraft.knownMaterials(nodes, links, inferredPorts);
-        blockedWire = null;
+        problems = Map.of();
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
         revision = menu.view().getLong("graph_revision");
@@ -171,7 +170,7 @@ final class GraphEditor {
         nodes.add(node);
         if (node.external()) inferredPorts.add(id);
         select(node, null);
-        blockedWire = null;
+        refreshPreview();
         message(node.external() ? "mcpl.graph.draft_external_hint" : "mcpl.graph.draft_machine_hint");
     }
 
@@ -212,7 +211,6 @@ final class GraphEditor {
         }
         if (!updated.equals(selectedWire)) {
             links.set(links.indexOf(selectedWire), updated);
-            if (selectedWire.equals(blockedWire)) blockedWire = updated;
             selectedWire = updated;
         }
         status = Component.empty();
@@ -455,7 +453,7 @@ final class GraphEditor {
         return node != null && inferredPorts.contains(id) && (affected.contains(id) || pendingMaterial(node));
     }
 
-    private boolean pendingMaterial(Node node) {
+    boolean pendingMaterial(Node node) {
         var port = GraphPanel.displayPort(node);
         return port != null && !knownMaterials.getOrDefault(node.id(), Map.of()).containsKey(port.id());
     }
@@ -597,7 +595,7 @@ final class GraphEditor {
     private void refreshPreview() {
         clearDisconnectedAutomaticInlets();
         status = Component.empty();
-        blockedWire = null;
+        problems = Map.of();
         previewAutoInputs = Set.of();
         try {
             var planned = draft();
@@ -610,7 +608,7 @@ final class GraphEditor {
             nodes.clear();
             nodes.addAll(preview.nodes());
             previewAutoInputs = preview.automaticInputs();
-            displayProblem(problem);
+            problems = preview.problems().stream().collect(java.util.stream.Collectors.groupingBy(GraphDraft.Problem::node));
         } catch (IllegalArgumentException error) {
             status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
         }
@@ -643,22 +641,67 @@ final class GraphEditor {
     }
 
     private void showProblem(GraphDraft.Problem problem) {
-        select(find(problem.node()), null);
-        displayProblem(problem);
-    }
-
-    private void displayProblem(GraphDraft.Problem problem) {
-        blockedWire = problem.wire();
-        awaitingMaterial = problem.awaitingMaterial();
+        select(find(problem.node()), problem.port());
         status = problemLabel(problem);
     }
 
+    GraphDraft.Problem nodeProblem(int node) { return primary(problems.getOrDefault(node, List.of())); }
+
+    GraphDraft.Problem portProblem(int node, String port) {
+        if (port == null) return null;
+        return primary(problems.getOrDefault(node, List.of()).stream().filter(problem -> port.equals(problem.port())).toList());
+    }
+
+    private GraphDraft.Problem primary(List<GraphDraft.Problem> issues) {
+        for (var issue : issues) if (!issue.waitingOnUpstream() && !sampleConflict(issue)) return issue;
+        for (var issue : issues) if (!issue.waitingOnUpstream()) return issue;
+        return issues.isEmpty() ? null : issues.getFirst();
+    }
+
+    GraphDraft.Problem wireProblem(Link wire) {
+        return problems.getOrDefault(wire.to(), List.of()).stream()
+              .filter(problem -> problem.wire() != null && wire.sameEndpoints(problem.wire())).findFirst().orElse(null);
+    }
+
+    boolean waitingForFeed(Node node) {
+        return node.kind() == Kind.INPUT && previewAutoInputs.contains(node.id()) && nodeProblem(node.id()) == null;
+    }
+
+    private GraphMaterial reportedMaterial(GraphDraft.Problem problem) {
+        var wire = problem.wire();
+        if (wire == null || problem.material() == null) return null;
+        var known = knownMaterials.getOrDefault(wire.from(), Map.of()).get(wire.fromPort());
+        return problem.material().equals(known) ? known : null;
+    }
+
+    private boolean sampleConflict(GraphDraft.Problem problem) {
+        return problem.material() != null && reportedMaterial(problem) == null;
+    }
+
+    String problemDetail(GraphDraft.Problem problem) {
+        if (problem == null) return null;
+        return switch (problem.key()) {
+            case "mcpl.graph.draft_missing_input", "mcpl.graph.draft_unconnected_port" -> "mcpl.graph.status_missing_link";
+            case "mcpl.graph.draft_waiting_upstream" -> "mcpl.graph.status_waiting_upstream";
+            case "mcpl.graph.draft_conflict" -> sampleConflict(problem) ? "mcpl.graph.waiting_match" : "mcpl.graph.status_no_match";
+            case "mcpl.graph.draft_recipe_combination" -> "mcpl.graph.status_no_match";
+            case "mcpl.graph.draft_ambiguous_recipe" -> "mcpl.graph.status_choose_recipe";
+            default -> "mcpl.graph.waiting_match";
+        };
+    }
+
     private Component problemLabel(GraphDraft.Problem problem) {
-        var failed = find(problem.node());
-        var title = failed == null ? Component.literal("#" + problem.node()) : failed.external()
-              ? Component.translatable("mcpl.graph.kind." + failed.kind().name()) : machineTitle(failed.machine());
-        return Component.translatable(problem.awaitingMaterial() && problem.wire() != null
-              ? "mcpl.graph.wired_need_material" : problem.key(), title);
+        if (problem.waitingOnUpstream()) return Component.translatable(problem.key(), nodeTitle(problem.upstream()));
+        if (sampleConflict(problem)) return Component.translatable("mcpl.graph.draft_need_material", nodeTitle(problem.node()));
+        var material = reportedMaterial(problem);
+        if (material != null) return Component.translatable("mcpl.graph.draft_rejects_material", nodeTitle(problem.node()), material.name());
+        return Component.translatable(problem.key(), nodeTitle(problem.node()));
+    }
+
+    private Component nodeTitle(int id) {
+        var node = find(id);
+        if (node == null) return Component.literal("#" + id);
+        return node.external() ? GraphPanel.externalTitle(node.kind(), node.externalMedium()) : machineTitle(node.machine());
     }
 
     private void openBlueprints() {
@@ -708,7 +751,7 @@ final class GraphEditor {
             if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
                 load();
                 status = Component.translatable(result);
-            } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result)) {
+            } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result) || result.startsWith("mcpl.graph.draft_")) {
                 submitted = false;
                 showProblem(new GraphDraft.Problem(result, Integer.parseInt(view.getString("result_node"))));
             } else if ("mcpl.graph.rejected".equals(result) || "mcpl.graph.stale".equals(result)) {
@@ -720,9 +763,8 @@ final class GraphEditor {
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
-        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire, selectedWire,
-              awaitingMaterial, automaticNodes, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()),
-              this::pendingMaterial);
+        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, selectedWire,
+              automaticNodes, inferredPorts, this);
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         if (selectedWire != null) {
@@ -730,6 +772,9 @@ final class GraphEditor {
         }
         var selectedNode = find(selected);
         Component note = status;
+        var issue = selectedNode == null ? selectedWire == null ? null : wireProblem(selectedWire)
+              : portKey == null ? nodeProblem(selected) : portProblem(selected, portKey);
+        if (note.getString().isEmpty() && issue != null) note = problemLabel(issue);
         if (note.getString().isEmpty() && selectedNode != null) {
             note = automaticPort(selected, automaticNodes) ? Component.translatable("mcpl.graph.auto_item_selected")
                   : selectedNode.external() && !selectedNode.ports().isEmpty()
@@ -750,11 +795,17 @@ final class GraphEditor {
     void tooltip(GuiGraphics graphics, int x, int y) {
         var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
         if (pin == null) {
-            var wire = GraphPanel.linkAt(nodes, links, x - screen.getGuiLeft(), y - screen.getGuiTop());
+            int localX = x - screen.getGuiLeft();
+            int localY = y - screen.getGuiTop();
+            var wire = GraphPanel.linkAt(nodes, links, localX, localY);
             if (wire != null) {
-                var detail = Component.translatable(wire.equals(blockedWire) ? awaitingMaterial ? "mcpl.graph.pending_wire" : "mcpl.graph.blocked_wire"
-                      : "mcpl.graph.link_help");
+                var issue = wireProblem(wire);
+                var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
                 graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
+            } else {
+                var node = GraphPanel.hit(nodes, localX, localY);
+                var issue = node == null ? null : nodeProblem(node.id());
+                if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
             }
             return;
         }
@@ -765,13 +816,15 @@ final class GraphEditor {
         var node = pin.node();
         var port = node.port(pin.port().id());
         var material = knownMaterials.getOrDefault(node.id(), Map.of()).get(pin.port().id());
+        var issue = portProblem(node.id(), pin.port().id());
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
         String role = switch (pin.port().id()) {
             case GraphRecipes.SECOND_IN -> "mcpl.graph.extra_input";
             case GraphRecipes.SECONDARY -> "mcpl.graph.secondary_output";
             default -> key;
         };
-        var label = Component.translatable(role).append(" · ").append(port == null ? Component.translatable("mcpl.graph.auto_material")
+        var label = Component.translatable(role).append(" · ").append(issue != null ? Component.translatable(problemDetail(issue))
+              : port == null ? Component.translatable("mcpl.graph.auto_material")
               : material == null ? Component.translatable(node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.waiting_match")
               : material.name());
         if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");
@@ -787,6 +840,9 @@ final class GraphEditor {
         }
         if (!node.portEnabled(pin.port().id())) {
             tooltip.add(Component.translatable("mcpl.rotary.inactive"));
+        } else if (issue != null) {
+            tooltip.add(problemLabel(issue));
+            if ("mcpl.graph.draft_missing_input".equals(issue.key())) tooltip.add(Component.translatable("mcpl.graph.missing_input_help"));
         } else if (isByproduct(node, pin.port().id())) {
             tooltip.add(Component.translatable("mcpl.graph.byproduct_hint"));
         }

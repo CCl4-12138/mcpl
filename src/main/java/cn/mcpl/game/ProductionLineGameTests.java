@@ -1414,6 +1414,76 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void draftDiagnosticsLocateDisconnectedInputAndKeepIndependentBranches(GameTestHelper helper) {
+        var kind = GraphDefinition.Kind.MACHINE;
+        var level = helper.getLevel();
+        var iron = material(Medium.ITEM, "minecraft:deepslate_iron_ore");
+        var cobble = material(Medium.ITEM, "minecraft:cobblestone");
+        var nodes = List.of(external(1, true, iron, "left", 10, 45),
+              draftNode(2, kind, GraphDefinition.Machine.ENRICHING), draftNode(3, kind, GraphDefinition.Machine.SMELTING),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 250, 45),
+              external(5, true, cobble, "back", 10, 85), draftNode(6, kind, GraphDefinition.Machine.CRUSHING),
+              GraphDefinition.Node.external(7, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "top", 250, 85));
+        var links = List.of(new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 4),
+              new GraphDefinition.Link(5, 6), new GraphDefinition.Link(6, 7));
+        var preview = GraphDraft.preview(level, nodes, links, Set.of(4, 7), Set.of());
+        var issues = preview.problems();
+        helper.assertTrue(issues.size() == 3 && issues.getFirst().key().equals("mcpl.graph.draft_missing_input")
+              && issues.getFirst().node() == 2 && GraphDefinition.IN.equals(issues.getFirst().port()) && issues.getFirst().wire() == null,
+              "The disconnected enrichment input must be the only local problem");
+        helper.assertTrue(issues.get(1).node() == 3 && issues.get(2).node() == 4
+              && issues.subList(1, 3).stream().allMatch(issue -> issue.waitingOnUpstream() && issue.upstream() == 2),
+              "The smelter and outlet must wait for the same root problem");
+        helper.assertTrue(preview.nodes().getLast().inputItem().is(Items.GRAVEL), "The independent branch must still resolve");
+
+        var repaired = new java.util.ArrayList<>(links);
+        repaired.addFirst(new GraphDefinition.Link(1, 2));
+        var ready = GraphDraft.preview(level, nodes, repaired, Set.of(4, 7), Set.of());
+        helper.assertTrue(ready.problems().isEmpty() && ready.nodes().get(3).inputItem().is(Items.IRON_INGOT),
+              "Reconnecting the feed must clear diagnostics and infer the finished product");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void draftDiagnosticsIdentifyOnlyTheAffectedPortsOfMultipleInputMachines(GameTestHelper helper) {
+        var fixture = LineBlueprint.builtin("hdpe_pellets").graph();
+        var nodes = new java.util.ArrayList<>(fixture.nodes().stream().map(node -> node.kind() == GraphDefinition.Kind.INPUT ? node
+              : node.withRecipe("").withPorts(List.of(), node.face())).toList());
+        var level = helper.getLevel();
+        var links = new java.util.ArrayList<>(fixture.links());
+        links.removeIf(link -> link.to() == 5 && link.toPort().equals(GraphRecipes.SECOND_IN));
+        var disconnected = GraphDraft.preview(level, nodes, links, Set.of(8), Set.of());
+        var missing = disconnected.problems().stream().filter(issue -> issue.node() == 5).toList();
+        helper.assertTrue(missing.size() == 1 && missing.getFirst().key().equals("mcpl.graph.draft_missing_input")
+              && GraphRecipes.SECOND_IN.equals(missing.getFirst().port()), "Only the unconnected hydrogen input should be marked");
+        helper.assertTrue(disconnected.problems().stream().filter(issue -> issue.node() != 5).allMatch(issue ->
+              issue.waitingOnUpstream() && issue.upstream() == 5) && disconnected.problems().stream().anyMatch(issue -> issue.node() == 8),
+              "Only downstream work should wait for the reactor, including after the split rejoins");
+        helper.assertTrue(disconnected.nodes().get(2).port(GraphRecipes.SECONDARY) != null,
+              "The independent electrolysis route to the second reaction still has oxygen");
+
+        var chlorine = material(Medium.CHEMICAL, "mekanism:chlorine");
+        nodes.add(external(10, true, chlorine, "top", 20, 145));
+        nodes.add(draftNode(11, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.CENTRIFUGING));
+        var wrong = new GraphDefinition.Link(10, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
+        var pending = new GraphDefinition.Link(11, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
+        links.addFirst(pending);
+        links.add(wrong);
+        links.removeIf(link -> link.to() == 5 && link.toPort().equals(GraphRecipes.FLUID_IN));
+        var incompatible = GraphDraft.preview(level, nodes, links, Set.of(8), Set.of());
+        var local = incompatible.problems().stream().filter(issue -> issue.node() == 5).toList();
+        helper.assertTrue(local.size() == 3 && local.stream().anyMatch(issue -> issue.key().equals("mcpl.graph.draft_missing_input")
+              && GraphRecipes.FLUID_IN.equals(issue.port())) && local.stream().anyMatch(issue -> issue.key().equals("mcpl.graph.draft_conflict")
+                    && GraphRecipes.SECOND_IN.equals(issue.port()) && chlorine.equals(issue.material()) && wrong.equals(issue.wire())),
+              "A missing water wire and an incompatible chemical must be attributed separately to their input ports");
+        var pendingWireIssues = local.stream().filter(issue -> pending.equals(issue.wire())).toList();
+        helper.assertTrue(pendingWireIssues.size() == 1 && pendingWireIssues.getFirst().waitingOnUpstream()
+              && pendingWireIssues.getFirst().upstream() == 11,
+              "An unresolved wire sharing the chemical port must not inherit the other wire's incompatible material");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void evaporationWiresResolveFromInletOnly(GameTestHelper helper) {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
