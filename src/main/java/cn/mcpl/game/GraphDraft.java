@@ -73,13 +73,13 @@ public final class GraphDraft {
             case ENRICHING, CRUSHING, SMELTING -> pair(ITEM, ITEM);
             case PUMP, EVAPORATING -> pair(FLUID, FLUID);
             case ACTIVATING, CENTRIFUGING -> pair(CHEMICAL, CHEMICAL);
-            case OXIDIZING -> pair(ITEM, CHEMICAL);
+            case OXIDIZING, PIGMENT_EXTRACTING -> pair(ITEM, CHEMICAL);
             case CRYSTALLIZING -> pair(CHEMICAL, ITEM);
             case SEPARATING -> List.of(pin(IN, true, FLUID), pin(OUT, false, CHEMICAL), pin(SECONDARY, false, CHEMICAL));
             case ROTARY -> throw new IllegalStateException("Missing rotary mode");
-            case INFUSING -> pairWithReagent(CHEMICAL, CHEMICAL, CHEMICAL);
+            case INFUSING, PIGMENT_MIXING -> pairWithReagent(CHEMICAL, CHEMICAL, CHEMICAL);
             case DISSOLVING -> pairWithReagent(ITEM, CHEMICAL, CHEMICAL);
-            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING -> pairWithReagent(ITEM, CHEMICAL, ITEM);
+            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, PAINTING -> pairWithReagent(ITEM, CHEMICAL, ITEM);
             case COMBINING -> pairWithReagent(ITEM, ITEM, ITEM);
             case SAWING -> List.of(pin(IN, true, ITEM), pin(OUT, false, ITEM), pin(SECONDARY, false, ITEM));
             case WASHING -> pairWithReagent(CHEMICAL, FLUID, CHEMICAL);

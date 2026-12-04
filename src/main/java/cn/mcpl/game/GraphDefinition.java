@@ -58,7 +58,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
         CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
         INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER),
-        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER), SAWING(Type.SAWMILL);
+        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER), SAWING(Type.SAWMILL),
+        PIGMENT_EXTRACTING(Type.PIGMENT_EXTRACTOR), PIGMENT_MIXING(Type.PIGMENT_MIXER), PAINTING(Type.PAINTER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
@@ -360,14 +361,14 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                   && secondary != null && !secondary.input() && secondary.material().medium() == Medium.CHEMICAL
                   && !(output.discard() && secondary.discard());
         }
-        if (node.machine() == Machine.INFUSING || node.machine() == Machine.DISSOLVING) {
+        if (node.machine() == Machine.INFUSING || node.machine() == Machine.PIGMENT_MIXING || node.machine() == Machine.DISSOLVING) {
             var second = node.port(GraphRecipes.SECOND_IN);
-            Medium first = node.machine() == Machine.INFUSING ? Medium.CHEMICAL : Medium.ITEM;
+            Medium first = node.machine() == Machine.DISSOLVING ? Medium.ITEM : Medium.CHEMICAL;
             return node.ports().size() == 3 && in == first && out == Medium.CHEMICAL
                   && second != null && second.input() && second.material().medium() == Medium.CHEMICAL;
         }
         if (node.machine() == Machine.PURIFYING || node.machine() == Machine.INJECTING || node.machine() == Machine.WASHING
-              || node.machine() == Machine.COMPRESSING || node.machine() == Machine.METALLURGIC_INFUSING) {
+              || node.machine() == Machine.COMPRESSING || node.machine() == Machine.METALLURGIC_INFUSING || node.machine() == Machine.PAINTING) {
             var reagent = node.port(GraphRecipes.SECOND_IN);
             boolean washing = node.machine() == Machine.WASHING;
             return node.ports().size() == 3 && in == (washing ? Medium.CHEMICAL : Medium.ITEM)
@@ -381,7 +382,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         return switch (node.machine()) {
             case ENRICHING, CRUSHING, SMELTING -> in == Medium.ITEM && out == Medium.ITEM;
             case CRYSTALLIZING -> in == Medium.CHEMICAL && out == Medium.ITEM;
-            case OXIDIZING -> in == Medium.ITEM && out == Medium.CHEMICAL;
+            case OXIDIZING, PIGMENT_EXTRACTING -> in == Medium.ITEM && out == Medium.CHEMICAL;
             case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
             case ACTIVATING, CENTRIFUGING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
             default -> false;

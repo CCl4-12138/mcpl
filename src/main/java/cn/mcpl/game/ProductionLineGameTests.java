@@ -1666,6 +1666,55 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void pigmentLineExtractsMixesAndPaintsWithReversedReagents(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var white = material(Medium.CHEMICAL, "mekanism:white");
+        var nodes = List.of(external(1, true, material(Medium.ITEM, "minecraft:red_banner"), "left", 10, 45),
+              external(2, true, white, "back", 10, 95), external(3, true, material(Medium.ITEM, "minecraft:white_wool"), "left", 10, 145),
+              draftNode(4, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.PIGMENT_EXTRACTING),
+              draftNode(5, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.PIGMENT_MIXING),
+              draftNode(6, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.PAINTING),
+              GraphDefinition.Node.external(7, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 250, 100));
+        var wires = List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, 5),
+              new GraphDefinition.Link(4, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 6), new GraphDefinition.Link(5, GraphDefinition.OUT, 6, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(6, 7));
+        var graph = GraphDraft.compile(level, "Pigment line", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(7), Set.of());
+        helper.assertTrue(graph.nodes().getLast().externalPort().material().item().is(Items.PINK_WOOL),
+              "Pigment must propagate through the reverse mixer inputs and select the native painting recipe");
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        for (int id = 4; id <= 6; id++) {
+            var state = line.graph.nodes.get(id);
+            var type = state.definition().machine().device();
+            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+                  && !type.supportsFactories() && type.supports(Upgrade.SPEED) && !type.supports(Upgrade.CHEMICAL),
+                  "Pigment nodes must use the native device and upgrade support");
+        }
+        var intake = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(intake.insertItem(0, new ItemStack(Items.RED_BANNER, 2), false).isEmpty()
+              && intake.insertItem(1, new ItemStack(Items.WHITE_WOOL), false).isEmpty(), "The shared item face rejected pigment ingredients");
+        var chemical = line.chemicalPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.assertTrue(chemical.insertChemical(0, new mekanism.api.chemical.ChemicalStack(white.chemical(), 128), Action.EXECUTE).isEmpty(),
+              "The white pigment inlet rejected its reagent");
+        line.battery.add(line.battery.capacity(), false);
+        for (int tick = 0; tick < 600; tick++) line.graph.tick(line, level);
+        var product = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing())).extractItem(0, 64, false);
+        helper.assertTrue(product.is(Items.PINK_WOOL) && product.getCount() == 1 && chemical.getChemicalInTank(0).isEmpty()
+              && line.graph.nodes.get(5).input().amount() == 0 && line.graph.nodes.get(6).tanks().get(GraphRecipes.SECOND_IN).amount() == 0,
+              "The complete pigment line must convert exactly 256 mB of mixed pigment into one pink wool");
+
+        var represented = GraphRecipes.choices(level, GraphDefinition.Machine.PAINTING).stream()
+              .map(GraphRecipes.Choice::id).collect(java.util.stream.Collectors.toSet());
+        helper.assertTrue(mekanism.common.recipe.MekanismRecipeType.PAINTING.getRecipes(level).stream()
+              .filter(holder -> !holder.value().isIncomplete()).allMatch(holder -> represented.contains(holder.id().toString())),
+              "The editor must enumerate every complete native painting recipe");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);

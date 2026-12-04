@@ -19,6 +19,8 @@ import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
 import mekanism.common.tile.machine.TileEntityCombiner;
 import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
 import mekanism.common.tile.machine.TileEntityPrecisionSawmill;
+import mekanism.common.tile.machine.TileEntityPaintingMachine;
+import mekanism.common.tile.machine.TileEntityPigmentExtractor;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
@@ -76,10 +78,11 @@ final class GraphMachine {
             switch (node.machine()) {
                 case PUMP -> queuePump(node, group, process, power);
                 case ACTIVATING -> runActivation(group, process, sunlight, power);
-                case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING -> {
+                case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING, PIGMENT_EXTRACTING, PAINTING
+                      -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
@@ -122,6 +125,8 @@ final class GraphMachine {
             case METALLURGIC_INFUSING -> TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED;
             case COMBINING -> TileEntityCombiner.BASE_TICKS_REQUIRED;
             case SAWING -> TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED;
+            case PIGMENT_EXTRACTING -> TileEntityPigmentExtractor.BASE_TICKS_REQUIRED;
+            case PAINTING -> TileEntityPaintingMachine.BASE_TICKS_REQUIRED;
             case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
             default -> operation.duration();
         };

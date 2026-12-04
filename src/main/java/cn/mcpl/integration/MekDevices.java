@@ -45,7 +45,10 @@ public final class MekDevices {
         COMPRESSOR("osmium_compressor", true, false, true),
         METALLURGIC_INFUSER("metallurgic_infuser", true, false, true),
         COMBINER("combiner", true, false, true),
-        SAWMILL("precision_sawmill", true, false, true);
+        SAWMILL("precision_sawmill", true, false, true),
+        PIGMENT_EXTRACTOR("pigment_extractor", true, false, true),
+        PIGMENT_MIXER("pigment_mixer", true, false, true),
+        PAINTER("painting_machine", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -138,6 +141,9 @@ public final class MekDevices {
                 case METALLURGIC_INFUSER -> MekanismConfig.storage.metallurgicInfuser.get();
                 case COMBINER -> MekanismConfig.storage.combiner.get();
                 case SAWMILL -> MekanismConfig.storage.precisionSawmill.get();
+                case PIGMENT_EXTRACTOR -> MekanismConfig.storage.pigmentExtractor.get();
+                case PIGMENT_MIXER -> MekanismConfig.storage.pigmentMixer.get();
+                case PAINTER -> MekanismConfig.storage.paintingMachine.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
@@ -291,7 +297,9 @@ public final class MekDevices {
     }
 
     public static long chemicalCharge(Type type, Spec spec, long amount, int period, int baseTicks) {
-        if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER) return Math.multiplyExact(amount, baseTicks);
+        if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER || type == Type.PAINTER) {
+            return Math.multiplyExact(amount, baseTicks);
+        }
         double mean = Math.pow(multiplier(), (2 * spec.speed() - spec.chemical()) / 8.0);
         return checked(Math.max(1, Math.ceil(amount * (double) period * mean)));
     }
@@ -325,6 +333,9 @@ public final class MekDevices {
             case METALLURGIC_INFUSER -> MekanismConfig.usage.metallurgicInfuser.get();
             case COMBINER -> MekanismConfig.usage.combiner.get();
             case SAWMILL -> MekanismConfig.usage.precisionSawmill.get();
+            case PIGMENT_EXTRACTOR -> MekanismConfig.usage.pigmentExtractor.get();
+            case PIGMENT_MIXER -> MekanismConfig.usage.pigmentMixer.get();
+            case PAINTER -> MekanismConfig.usage.paintingMachine.get();
             default -> 0;
         };
     }

@@ -150,12 +150,12 @@ public final class GraphRecipes {
                   && recipe.getType() == MekanismRecipeType.ACTIVATING.get() ? chemicalToChemical(input, output, recipe) : null;
             case CENTRIFUGING -> node.ports().size() == 2 && found instanceof ChemicalToChemicalRecipe recipe
                   && recipe.getType() == MekanismRecipeType.CENTRIFUGING.get() ? chemicalToChemical(input, output, recipe) : null;
-            case OXIDIZING -> node.ports().size() == 2 && found instanceof ItemStackToChemicalRecipe recipe
-                  && recipe.getType() == MekanismRecipeType.OXIDIZING.get() ? oxidize(input, output, recipe) : null;
+            case OXIDIZING, PIGMENT_EXTRACTING -> node.ports().size() == 2 && found instanceof ItemStackToChemicalRecipe recipe
+                  && recipe.getType() == recipeType(node.machine()) ? itemToChemical(input, output, recipe) : null;
             case DISSOLVING -> found instanceof ChemicalDissolutionRecipe recipe ? dissolve(node, input, output, recipe) : null;
-            case INFUSING -> found instanceof ChemicalChemicalToChemicalRecipe recipe && recipe.getType() == MekanismRecipeType.CHEMICAL_INFUSING.get()
-                  ? infuse(node, input, output, recipe) : null;
-            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
+            case INFUSING, PIGMENT_MIXING -> found instanceof ChemicalChemicalToChemicalRecipe recipe && recipe.getType() == recipeType(node.machine())
+                  ? mix(node, input, output, recipe) : null;
+            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, PAINTING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
                   recipe.getType() == recipeType(node.machine())
                   ? itemChemical(node, input, output, recipe) : null;
             case COMBINING -> found instanceof CombinerRecipe recipe ? combine(node, input, output, recipe) : null;
@@ -207,7 +207,7 @@ public final class GraphRecipes {
         return matches(output, result) ? pair(input, output, source.getAmount(), result.getAmount()) : null;
     }
 
-    private static Operation oxidize(Port input, Port output, ItemStackToChemicalRecipe recipe) {
+    private static Operation itemToChemical(Port input, Port output, ItemStackToChemicalRecipe recipe) {
         ItemStack source = item(input.material(), recipe.getInput());
         if (source.isEmpty()) return null;
         ChemicalStack result = recipe.getOutput(source);
@@ -318,15 +318,20 @@ public final class GraphRecipes {
               SECOND_IN, gas.getAmount()), outputs, 1, false, recipe.getDuration(), recipe.getEnergyRequired());
     }
 
-    private static Operation infuse(Node node, Port input, Port output, ChemicalChemicalToChemicalRecipe recipe) {
+    private static Operation mix(Node node, Port input, Port output, ChemicalChemicalToChemicalRecipe recipe) {
         Port second = node.port(SECOND_IN);
         if (node.ports().size() != 3 || second == null || !second.input()) return null;
-        ChemicalStack left = chemical(input.material(), recipe.getLeftInput());
-        ChemicalStack right = chemical(second.material(), recipe.getRightInput());
+        var operation = mix(input, second, output, recipe);
+        return operation == null ? mix(second, input, output, recipe) : operation;
+    }
+
+    private static Operation mix(Port leftPort, Port rightPort, Port output, ChemicalChemicalToChemicalRecipe recipe) {
+        ChemicalStack left = chemical(leftPort.material(), recipe.getLeftInput());
+        ChemicalStack right = chemical(rightPort.material(), recipe.getRightInput());
         if (left.isEmpty() || right.isEmpty()) return null;
         ChemicalStack result = recipe.getOutput(left, right);
-        return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, left.getAmount(), SECOND_IN, right.getAmount()),
-              Map.of(GraphDefinition.OUT, result.getAmount()), 1) : null;
+        return matches(output, result) ? new Operation(Map.of(leftPort.id(), left.getAmount(), rightPort.id(), right.getAmount()),
+              Map.of(output.id(), result.getAmount()), 1) : null;
     }
 
     private static Operation pair(Port input, Port output, long consumed, long produced) {
@@ -396,12 +401,7 @@ public final class GraphRecipes {
         if (machine == Machine.PUMP) return List.of(new Choice(machine, FILTERED_PUMP.toString(), List.of(
               port(GraphDefinition.IN, true, new FluidStack(Fluids.WATER, 1)),
               port(GraphDefinition.OUT, false, new FluidStack(MekanismFluids.HEAVY_WATER.get(), 1)))));
-        var choices = new ArrayList<Choice>();
-        for (var holder : recipes(level, machine)) {
-            collectChoices(choices, machine, holder);
-            if (choices.size() >= MAX_CHOICES) break;
-        }
-        return choices.stream().distinct().toList();
+        return recipes(level, machine).stream().flatMap(holder -> choices(machine, holder).stream()).distinct().toList();
     }
 
     private static List<? extends RecipeHolder<?>> recipes(Level level, Machine machine) {
@@ -422,6 +422,9 @@ public final class GraphRecipes {
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.getRecipes(level);
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.getRecipes(level);
             case COMBINING -> MekanismRecipeType.COMBINING.getRecipes(level);
+            case PIGMENT_EXTRACTING -> MekanismRecipeType.PIGMENT_EXTRACTING.getRecipes(level);
+            case PIGMENT_MIXING -> MekanismRecipeType.PIGMENT_MIXING.getRecipes(level);
+            case PAINTING -> MekanismRecipeType.PAINTING.getRecipes(level);
             case SAWING -> MekanismRecipeType.SAWING.getRecipes(level);
             case WASHING -> MekanismRecipeType.WASHING.getRecipes(level);
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.getRecipes(level);
@@ -454,6 +457,9 @@ public final class GraphRecipes {
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.get();
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.get();
             case COMBINING -> MekanismRecipeType.COMBINING.get();
+            case PIGMENT_EXTRACTING -> MekanismRecipeType.PIGMENT_EXTRACTING.get();
+            case PIGMENT_MIXING -> MekanismRecipeType.PIGMENT_MIXING.get();
+            case PAINTING -> MekanismRecipeType.PAINTING.get();
             case SAWING -> MekanismRecipeType.SAWING.get();
             case WASHING -> MekanismRecipeType.WASHING.get();
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.get();
@@ -556,8 +562,9 @@ public final class GraphRecipes {
                 for (var left : recipe.getLeftInput().getRepresentations()) {
                     for (var right : recipe.getRightInput().getRepresentations()) {
                         if (choices.size() >= MAX_CHOICES) break;
-                        add(choices, machine, id, port(GraphDefinition.IN, true, left), port(SECOND_IN, true, right),
-                              port(GraphDefinition.OUT, false, recipe.getOutput(left, right)));
+                        var output = port(GraphDefinition.OUT, false, recipe.getOutput(left, right));
+                        add(choices, machine, id, port(GraphDefinition.IN, true, left), port(SECOND_IN, true, right), output);
+                        add(choices, machine, id, port(GraphDefinition.IN, true, right), port(SECOND_IN, true, left), output);
                     }
                     if (choices.size() >= MAX_CHOICES) break;
                 }

@@ -79,6 +79,9 @@ public final class McplJeiPlugin implements IModPlugin {
         register(registration, Machine.METALLURGIC_INFUSING, RecipeViewerRecipeType.METALLURGIC_INFUSING, null);
         register(registration, Machine.COMBINING, RecipeViewerRecipeType.COMBINING, null);
         register(registration, Machine.SAWING, RecipeViewerRecipeType.SAWING, null);
+        register(registration, Machine.PIGMENT_EXTRACTING, RecipeViewerRecipeType.PIGMENT_EXTRACTING, null);
+        register(registration, Machine.PIGMENT_MIXING, RecipeViewerRecipeType.PIGMENT_MIXING, null);
+        register(registration, Machine.PAINTING, RecipeViewerRecipeType.PAINTING, null);
         register(registration, Machine.WASHING, RecipeViewerRecipeType.WASHING, null);
         register(registration, Machine.CRYSTALLIZING, RecipeViewerRecipeType.CRYSTALLIZING, null);
         register(registration, Machine.SMELTING, RecipeViewerRecipeType.SMELTING, null);
