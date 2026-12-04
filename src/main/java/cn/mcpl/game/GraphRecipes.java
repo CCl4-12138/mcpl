@@ -19,6 +19,7 @@ import mekanism.api.recipes.ElectrolysisRecipe;
 import mekanism.api.recipes.FluidToFluidRecipe;
 import mekanism.api.recipes.FluidChemicalToChemicalRecipe;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
+import mekanism.api.recipes.NucleosynthesizingRecipe;
 import mekanism.api.recipes.ItemStackToChemicalRecipe;
 import mekanism.api.recipes.ItemStackChemicalToItemStackRecipe;
 import mekanism.api.recipes.PressurizedReactionRecipe;
@@ -155,7 +156,8 @@ public final class GraphRecipes {
             case DISSOLVING -> found instanceof ChemicalDissolutionRecipe recipe ? dissolve(node, input, output, recipe) : null;
             case INFUSING, PIGMENT_MIXING -> found instanceof ChemicalChemicalToChemicalRecipe recipe && recipe.getType() == recipeType(node.machine())
                   ? mix(node, input, output, recipe) : null;
-            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, PAINTING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
+            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, PAINTING, NUCLEOSYNTHESIZING
+                  -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
                   recipe.getType() == recipeType(node.machine())
                   ? itemChemical(node, input, output, recipe) : null;
             case COMBINING -> found instanceof CombinerRecipe recipe ? combine(node, input, output, recipe) : null;
@@ -232,8 +234,14 @@ public final class GraphRecipes {
         var reagent = chemical(second.material(), recipe.getChemicalInput());
         if (solid.isEmpty() || reagent.isEmpty()) return null;
         var result = recipe.getOutput(solid, reagent);
-        return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, (long) solid.getCount(), SECOND_IN, reagent.getAmount()),
-              Map.of(GraphDefinition.OUT, (long) result.getCount()), 1, recipe.perTickUsage(), 0, 0) : null;
+        if (!matches(output, result)) return null;
+        int duration = 0;
+        if (recipe instanceof NucleosynthesizingRecipe synthesis) {
+            duration = synthesis.getDuration();
+            if (duration <= 0) return null;
+        }
+        return new Operation(Map.of(input.id(), (long) solid.getCount(), second.id(), reagent.getAmount()),
+              Map.of(output.id(), (long) result.getCount()), 1, recipe.perTickUsage(), duration, 0);
     }
 
     private record SawProducts(ItemStack main, ItemStack secondary) {}
@@ -425,6 +433,7 @@ public final class GraphRecipes {
             case PIGMENT_EXTRACTING -> MekanismRecipeType.PIGMENT_EXTRACTING.getRecipes(level);
             case PIGMENT_MIXING -> MekanismRecipeType.PIGMENT_MIXING.getRecipes(level);
             case PAINTING -> MekanismRecipeType.PAINTING.getRecipes(level);
+            case NUCLEOSYNTHESIZING -> MekanismRecipeType.NUCLEOSYNTHESIZING.getRecipes(level);
             case SAWING -> MekanismRecipeType.SAWING.getRecipes(level);
             case WASHING -> MekanismRecipeType.WASHING.getRecipes(level);
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.getRecipes(level);
@@ -460,6 +469,7 @@ public final class GraphRecipes {
             case PIGMENT_EXTRACTING -> MekanismRecipeType.PIGMENT_EXTRACTING.get();
             case PIGMENT_MIXING -> MekanismRecipeType.PIGMENT_MIXING.get();
             case PAINTING -> MekanismRecipeType.PAINTING.get();
+            case NUCLEOSYNTHESIZING -> MekanismRecipeType.NUCLEOSYNTHESIZING.get();
             case SAWING -> MekanismRecipeType.SAWING.get();
             case WASHING -> MekanismRecipeType.WASHING.get();
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.get();

@@ -81,7 +81,7 @@ final class GraphMachine {
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING, PIGMENT_EXTRACTING, PAINTING
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING, PIGMENT_EXTRACTING, PAINTING, NUCLEOSYNTHESIZING
                       -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }

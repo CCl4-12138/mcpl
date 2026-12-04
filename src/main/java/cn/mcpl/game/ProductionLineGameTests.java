@@ -1715,6 +1715,61 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void nucleosynthesizerUsesRecipeDurationAndResumesAfterPowerLoss(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var antimatter = material(Medium.CHEMICAL, "mekanism:antimatter");
+        var machine = GraphDefinition.Machine.NUCLEOSYNTHESIZING;
+        var nodes = List.of(external(1, true, material(Medium.ITEM, "minecraft:coal"), "left", 10, 45),
+              external(2, true, antimatter, "back", 10, 95),
+              draftNode(3, GraphDefinition.Kind.MACHINE, machine),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 225, 45));
+        var wires = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 4));
+        var graph = GraphDraft.compile(level, "Nucleosynthesis", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(4), Set.of());
+        helper.assertTrue(graph.nodes().getLast().externalPort().material().item().is(Items.DIAMOND), "Coal and antimatter must infer diamond synthesis");
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        var node = line.graph.nodes.get(3);
+        var type = machine.device();
+        helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && !type.supportsFactories() && !type.supports(Upgrade.SPEED) && !type.supports(Upgrade.ENERGY)
+              && type.supports(Upgrade.MUFFLING), "The synthesis node must obey its native muffling-only upgrade support");
+        var feed = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var gas = line.chemicalPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.assertTrue(feed.insertItem(0, new ItemStack(Items.COAL, 2), false).isEmpty()
+              && gas.insertChemical(0, new mekanism.api.chemical.ChemicalStack(antimatter.chemical(), 8), Action.EXECUTE).isEmpty(),
+              "The native input item and antimatter must be accepted");
+        var group = node.devices().groups().iterator().next();
+        line.graph.tick(line, level);
+        helper.assertTrue(group.batch == null && node.input().amount() == 2
+              && node.tanks().get(GraphRecipes.SECOND_IN).amount() == 8, "Power starvation must leave both inputs intact");
+        long cost = MekDevices.stepCost(type, group.spec());
+        line.battery.add(cost * 4, false);
+        for (int tick = 0; tick < 7; tick++) line.graph.tick(line, level);
+        var batch = group.batch;
+        helper.assertTrue(batch != null && batch.period() == 1_000 && batch.stepCost() == cost && line.battery.stored() == 0
+              && batch.state().buckets().equals(java.util.Map.of(4, 1)) && node.output().amount() == 0,
+              "One diamond batch must take the declared 1000 ticks and pause after exactly four paid steps");
+
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(!restored.frozen(), "The interrupted synthesis must restore");
+        var resumed = restored.graph.nodes.get(3);
+        restored.battery.add(cost * 996, false);
+        for (int tick = 0; tick < 996; tick++) restored.graph.tick(restored, level);
+        restored.graph.tick(restored, level);
+        var result = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
+        helper.assertTrue(result.is(Items.DIAMOND) && result.getCount() == 1 && resumed.input().amount() == 1
+              && resumed.tanks().get(GraphRecipes.SECOND_IN).amount() == 4 && restored.battery.stored() == 0,
+              "Only the resumed operation should complete, with exactly four mB antimatter and 1000 paid steps");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);

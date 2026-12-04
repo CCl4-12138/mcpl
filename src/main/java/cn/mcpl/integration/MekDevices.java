@@ -48,7 +48,8 @@ public final class MekDevices {
         SAWMILL("precision_sawmill", true, false, true),
         PIGMENT_EXTRACTOR("pigment_extractor", true, false, true),
         PIGMENT_MIXER("pigment_mixer", true, false, true),
-        PAINTER("painting_machine", true, false, true);
+        PAINTER("painting_machine", true, false, true),
+        NUCLEOSYNTHESIZER("antiprotonic_nucleosynthesizer", false, false, true);
 
         private final String path;
         private final boolean standard;
@@ -144,6 +145,7 @@ public final class MekDevices {
                 case PIGMENT_EXTRACTOR -> MekanismConfig.storage.pigmentExtractor.get();
                 case PIGMENT_MIXER -> MekanismConfig.storage.pigmentMixer.get();
                 case PAINTER -> MekanismConfig.storage.paintingMachine.get();
+                case NUCLEOSYNTHESIZER -> MekanismConfig.storage.antiprotonicNucleosynthesizer.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
@@ -297,7 +299,7 @@ public final class MekDevices {
     }
 
     public static long chemicalCharge(Type type, Spec spec, long amount, int period, int baseTicks) {
-        if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER || type == Type.PAINTER) {
+        if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER || type == Type.PAINTER || type == Type.NUCLEOSYNTHESIZER) {
             return Math.multiplyExact(amount, baseTicks);
         }
         double mean = Math.pow(multiplier(), (2 * spec.speed() - spec.chemical()) / 8.0);
@@ -336,6 +338,7 @@ public final class MekDevices {
             case PIGMENT_EXTRACTOR -> MekanismConfig.usage.pigmentExtractor.get();
             case PIGMENT_MIXER -> MekanismConfig.usage.pigmentMixer.get();
             case PAINTER -> MekanismConfig.usage.paintingMachine.get();
+            case NUCLEOSYNTHESIZER -> MekanismConfig.usage.antiprotonicNucleosynthesizer.get();
             default -> 0;
         };
     }
