@@ -179,7 +179,7 @@ final class GraphMachine {
     }
 
     static long immediateOperations(DeviceBay.Group group) {
-        return (long) group.count() * group.channels() << group.spec().speed();
+        return (long) group.count() * group.channels() * MekDevices.immediateOperations(group.spec());
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate, LinePower power) {
@@ -332,7 +332,7 @@ final class GraphMachine {
                 var entry = (CompoundTag) raw;
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
-                int lanes = group.count() * group.channels();
+                int lanes = group.count() * group.operationsPerDevice();
                 group.batch = BatchSaves.load(entry, node, tanks, lanes);
             }
             var savedInstallers = state.getCompound("installers");

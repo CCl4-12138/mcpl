@@ -41,7 +41,8 @@ final class DeviceBay {
         int id() { return device.id(); }
         int count() { return device.count(); }
         int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
-        int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), channels())); }
+        int operationsPerDevice() { return channels() * MekDevices.stackingOperations(spec()); }
+        int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), operationsPerDevice())); }
         Spec spec() { return device.spec(); }
     }
 
@@ -156,9 +157,14 @@ final class DeviceBay {
     }
 
     private boolean validAllocation(UpgradeTarget target) {
-        int machines = count();
+        int machines = eligible(target.upgrade());
         return nodeDevice.supports(target.upgrade()) && target.level() >= 0 && target.level() <= MekDevices.upgradeLimit(target.upgrade())
               && machines > 0 && target.count() >= 0 && target.count() <= machines;
+    }
+
+    int eligible(Upgrade upgrade) {
+        if (!MekDevices.isStackingUpgrade(upgrade)) return count();
+        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)).mapToInt(Group::count).sum();
     }
 
     String allocationStatus() { return tryAllocations(false); }
@@ -186,6 +192,10 @@ final class DeviceBay {
             var updated = new ArrayList<Move>();
             int remaining = level == 0 ? 0 : target.count();
             for (Move move : assignments) {
+                if (!nodeDevice.supports(move.destination().tier(), upgrade)) {
+                    updated.add(move);
+                    continue;
+                }
                 int selected = Math.min(remaining, move.count());
                 remaining -= selected;
                 if (selected > 0) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, level), selected));
@@ -261,20 +271,20 @@ final class DeviceBay {
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             String limit = installLimit(count);
             if (!limit.isEmpty()) return limit;
-            int existingCount = count();
             var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!expected.supports(upgrade)) continue;
-                int level = uniformLevel(upgrade);
+                boolean eligible = expected.supports(target.tier(), upgrade);
+                int level = eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
                 int imported = UpgradePool.count(admission.spec(), upgrade) * count;
                 int inherited = level * count;
                 if (imported > UpgradePool.MAX_HELD - held(expected, upgrade)) return "mcpl.error.pool_full";
                 int remaining = withdrawable(expected, upgrade) + imported - inherited;
                 var pending = updated.get(upgrade);
-                if (pending != null && pending.count() == existingCount) {
-                    pending = new UpgradeTarget(upgrade, existingCount + count, pending.level());
+                if (eligible && pending != null && pending.count() == eligible(upgrade)) {
+                    pending = new UpgradeTarget(upgrade, pending.count() + count, pending.level());
                     updated.put(upgrade, pending);
                 }
                 int required = pending == null ? 0 : Math.max(0, pending.required() - allocated(expected, upgrade) - inherited);
@@ -301,13 +311,14 @@ final class DeviceBay {
     }
 
     private int uniformLevel(Upgrade upgrade) {
-        if (groups.isEmpty()) return 0;
-        int level = UpgradePool.count(groups.firstEntry().getValue().spec(), upgrade);
-        if (level == 0) return 0;
+        int level = -1;
         for (Group group : groups()) {
-            if (UpgradePool.count(group.spec(), upgrade) != level) return 0;
+            if (!nodeDevice.supports(group.spec().tier(), upgrade)) continue;
+            int current = UpgradePool.count(group.spec(), upgrade);
+            if (current == 0 || (level >= 0 && current != level)) return 0;
+            level = current;
         }
-        return level;
+        return Math.max(0, level);
     }
 
     String forceStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
@@ -346,7 +357,7 @@ final class DeviceBay {
         host.battery.setCapacity(capacity);
         removals.forEach((group, removed) -> {
             if (group.batch != null) {
-                group.batch.limitParticipants((group.count() - removed) * group.channels());
+                group.batch.limitParticipants((group.count() - removed) * group.operationsPerDevice());
                 if (group.batch.finished()) group.batch = null;
             }
             MekDevices.counts(group.spec()).forEach((kind, level) -> upgrades.change(type, kind, level * removed));
@@ -431,8 +442,8 @@ final class DeviceBay {
     int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
 
     long bufferCapacity(long perChannel) {
-        long channels = groups.values().stream().mapToLong(group -> (long) group.count() * group.channels()).sum();
-        return perChannel * Math.max(1, channels);
+        long operations = groups.values().stream().mapToLong(group -> (long) group.count() * group.operationsPerDevice()).sum();
+        return perChannel * Math.max(1, operations);
     }
 
     long capacity() { return host.deviceCapacity(); }
@@ -524,6 +535,7 @@ final class DeviceBay {
         tag.putInt("speed", spec.speed());
         tag.putInt("energy", spec.energy());
         if (spec.chemical() != 0) tag.putInt("chemical", spec.chemical());
+        if (spec.stack() != 0) tag.putInt("stack", spec.stack());
         tag.putBoolean("filter", spec.filter());
         tag.putBoolean("quiet", spec.muffling());
         if (spec.tier() != 0) tag.putInt("tier", spec.tier());
@@ -532,6 +544,6 @@ final class DeviceBay {
 
     static Spec readSpec(CompoundTag tag) {
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"));
+              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"));
     }
 }

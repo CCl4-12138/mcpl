@@ -45,9 +45,10 @@ final class ItemMachineRuntime {
         this.inputItem = inputItem;
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
-        long maximum = (long) BUFFER_CAPACITY * McplConfig.HARD_NODE_DEVICE_LIMIT * MekDevices.MAX_FACTORY_CHANNELS;
-        input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem) ? previous.input : new Tank(capacity, maximum);
-        output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem) ? previous.output : new Tank(capacity, maximum);
+        input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem)
+              ? previous.input : new Tank(capacity, Integer.MAX_VALUE);
+        output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem)
+              ? previous.output : new Tank(capacity, Integer.MAX_VALUE);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
     }
 
@@ -152,7 +153,7 @@ final class ItemMachineRuntime {
             CompoundTag entry = (CompoundTag) raw;
             var group = devices.groups.get(entry.getInt("group"));
             if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid item processing batch group");
-            group.batch = BatchSaves.load(entry, input, output, group.count() * group.channels());
+            group.batch = BatchSaves.load(entry, input, output, group.count() * group.operationsPerDevice());
         }
         installers.load(data.getCompound("installers"));
     }

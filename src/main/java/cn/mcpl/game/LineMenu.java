@@ -555,6 +555,7 @@ public final class LineMenu extends AbstractContainerMenu {
                 counts.putInt("held", bay.held(type, upgrade));
                 counts.putInt("free", bay.withdrawable(type, upgrade));
                 counts.putInt("active", bay.allocated(type, upgrade));
+                counts.putInt("eligible", bay.eligible(upgrade));
                 var target = bay.allocation(upgrade);
                 if (target != null) {
                     hasPlan = true;

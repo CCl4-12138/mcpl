@@ -3833,6 +3833,52 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void extraStackUpgradesIncreaseWorkOnlyOnEligibleFactories(GameTestHelper helper) {
+        var stacking = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isStackingUpgrade).findFirst();
+        if (!ModList.get().isLoaded("mekanism_extras")) {
+            helper.assertTrue(stacking.isEmpty(), "An absent add-on exposed its upgrade slot");
+            helper.succeed();
+            return;
+        }
+        helper.assertTrue(stacking.isPresent(), "Extra did not expose a registered stacking upgrade");
+        Upgrade upgrade = stacking.orElseThrow();
+        var type = Type.ENRICHER;
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "enrichment");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var node = line.graph.nodes.get(2);
+        var bay = node.devices();
+        var stock = MekDevices.make(MekDevices.withUpgrade(type.spec(0, 0, false, false).withTier(5), upgrade, 2), 1);
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(stock, 1, type).equals("mcpl.ok.installed") && bay.eligible(upgrade) == 1
+              && bay.withdrawable(type, upgrade) == 2 && bay.allocated(type, upgrade) == 0,
+              "The high-tier factory must normalize its two carried upgrades independently of the ordinary machine");
+        helper.assertTrue(bay.planNodeAllocation(type, 2, upgrade, 1).equals("mcpl.error.selection")
+              && bay.planNodeAllocation(type, 1, upgrade, 2).equals("mcpl.ok.maintained")
+              && node.input().capacity() == 45L * ItemMachineRuntime.BUFFER_CAPACITY, "The plan must apply only to the eligible factory and resize its buffer");
+        node.input().insert(135, false);
+        biomassTick(line, helper.getLevel());
+        var factory = bay.groups.values().stream().filter(group -> group.spec().tier() == 5).findFirst().orElseThrow();
+        helper.assertTrue(factory.batch != null && factory.batch.participants() == 44 && factory.idle() == 0
+              && node.output().reserved() == 180, "A single batch should process four work items in each of the eleven factory channels");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var resumed = restored.graph.nodes.get(2);
+        helper.assertTrue(!restored.frozen() && resumed.output().reserved() == 180 && resumed.devices().allocated(type, upgrade) == 2,
+              "Reloading lost the installed stack parts or the higher batch size");
+        for (int tick = 0; tick < factory.batch.period(); tick++) biomassTick(restored, helper.getLevel());
+        var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(restored.graph.portTank(3).amount() == 180
+              && resumed.devices().forceStack(type, 5, 1, returned::set).equals("mcpl.ok.force_removed")
+              && MekDevices.read(returned.get()).spec().stack() == 0 && resumed.devices().withdrawable(type, upgrade) == 2,
+              "Returning the normalized factory did not preserve both upgrade items");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void tierInstallersReserveExactMachinesAndConsumeOnConversion(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);

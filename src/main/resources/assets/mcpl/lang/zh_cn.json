@@ -127,6 +127,8 @@
   "mcpl.error.factory_installer": "请放入匹配的 Mek 安装器并确认有空位",
   "mcpl.ok.factory_converted": "设备等级已更新",
   "mcpl.pool.kind.speed": "速度",
+  "mcpl.pool.kind.stack": "堆叠",
+  "mcpl.pool.no_eligible_factory": "暂无可用的高阶工厂",
   "mcpl.pool.kind.energy": "能量",
   "mcpl.pool.kind.filter": "过滤",
   "mcpl.pool.kind.muffling": "消音",

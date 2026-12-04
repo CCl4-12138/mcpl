@@ -194,7 +194,7 @@ final class LineMachinePanel {
             addButton(screen, addWidget, 13, 122, 13, Component.literal("−"), () -> changeCount(-1)).setTooltip(LineScreen.adjustmentTooltip());
             addButton(screen, addWidget, 77, 122, 13, Component.literal("+"), () -> changeCount(1)).setTooltip(LineScreen.adjustmentTooltip());
             addButton(screen, addWidget, 93, 122, 23, Component.translatable("mcpl.pool.coverage_all"),
-                  () -> changeCoverage(stackInfo(ALL_TIERS).count()));
+                  () -> changeCoverage(eligible(selectedUpgrade)));
         }
         syncUpgradeButtons();
     }
@@ -223,7 +223,7 @@ final class LineMachinePanel {
     private void adjustUpgrade(LineScreen screen, Upgrade upgrade, Runnable edit) {
         boolean changedSelection = selectedUpgrade != upgrade;
         if (changedSelection) chooseUpgrade(upgrade);
-        edit.run();
+        if (eligible(upgrade) > 0) edit.run();
         if (changedSelection) screen.refreshMachinePanel();
     }
 
@@ -437,6 +437,7 @@ final class LineMachinePanel {
     private CompoundTag installer() { return state().getCompound("installers"); }
     private CompoundTag balance(Upgrade upgrade) { return pool().getCompound(upgrade.getSerializedName()); }
     private CompoundTag target(Upgrade upgrade) { return balance(upgrade).getCompound("target"); }
+    private int eligible(Upgrade upgrade) { return balance(upgrade).getInt("eligible"); }
 
     private record UpgradePlan(int count, int level) {
         int required() { return count * level; }
@@ -444,13 +445,14 @@ final class LineMachinePanel {
 
     private UpgradePlan proposedPlan(StackInfo stack) {
         var plan = pendingPlan(selectedUpgrade);
-        return plan == null ? new UpgradePlan(stack.count(), stack.minLevel())
-              : new UpgradePlan(Math.min(plan.count(), stack.count()), plan.level());
+        int eligible = eligible(selectedUpgrade);
+        return plan == null ? new UpgradePlan(eligible, stack.minLevel())
+              : new UpgradePlan(Math.min(plan.count(), eligible), plan.level());
     }
 
     private UpgradePlan pendingPlan(Upgrade upgrade) {
         var draft = drafts.get(upgrade);
-        if (draft != null) return new UpgradePlan(Math.min(draft.count(), stackInfo(ALL_TIERS, upgrade).count()), draft.level());
+        if (draft != null) return new UpgradePlan(Math.min(draft.count(), eligible(upgrade)), draft.level());
         var target = target(upgrade);
         return target.isEmpty() ? null : new UpgradePlan(target.getInt("count"), target.getInt("level"));
     }
@@ -462,10 +464,11 @@ final class LineMachinePanel {
 
     private void changeCount(int direction) {
         var stack = stackInfo(ALL_TIERS);
-        changeCoverage(Math.clamp(proposedPlan(stack).count() + direction * LineScreen.adjustmentStep(), 0, stack.count()));
+        changeCoverage(Math.clamp(proposedPlan(stack).count() + direction * LineScreen.adjustmentStep(), 0, eligible(selectedUpgrade)));
     }
 
     private void changeCoverage(int count) {
+        if (eligible(selectedUpgrade) == 0) return;
         drafts.put(selectedUpgrade, new UpgradePlan(count, proposedLevel(selectedUpgrade)));
         syncUpgradeButtons();
     }
@@ -485,8 +488,10 @@ final class LineMachinePanel {
 
     private void apply() {
         var targets = new ArrayList<UpgradeTarget>(drafts.size());
-        int count = stackInfo(ALL_TIERS).count();
-        drafts.forEach((upgrade, plan) -> targets.add(new UpgradeTarget(upgrade, Math.min(count, plan.count()), plan.level())));
+        drafts.forEach((upgrade, plan) -> {
+            int count = eligible(upgrade);
+            if (count > 0) targets.add(new UpgradeTarget(upgrade, Math.min(count, plan.count()), plan.level()));
+        });
         menu.requestUpgrades(targetNode(), targets);
         drafts.clear();
         syncUpgradeButtons();
@@ -502,7 +507,7 @@ final class LineMachinePanel {
     private void syncUpgradeButtons() {
         var pool = pool();
         boolean returning = pool.getBoolean("returning");
-        applyUpgrade.active = !returning && stackInfo(ALL_TIERS).count() > 0 && !drafts.isEmpty();
+        applyUpgrade.active = !returning && drafts.keySet().stream().anyMatch(upgrade -> eligible(upgrade) > 0);
         returnUpgrades.active = returning || pool.contains("plan_status") || !drafts.isEmpty()
               || supportedUpgrades().stream().anyMatch(upgrade -> balance(upgrade).getInt("active") > 0);
         returnUpgrades.setMessage(Component.translatable(returning ? "mcpl.pool.undo_return" : "mcpl.pool.return"));
@@ -537,7 +542,7 @@ final class LineMachinePanel {
         var stack = stackInfo(ALL_TIERS, upgrade);
         String level = stack.minLevel() == stack.maxLevel() ? Integer.toString(stack.minLevel()) : stack.minLevel() + "–" + stack.maxLevel();
         return List.of(upgradeName(upgrade),
-              Component.translatable("mcpl.pool.active_summary", stack.upgraded(), stack.count(),
+              Component.translatable("mcpl.pool.active_summary", stack.upgraded(), eligible(upgrade),
                     Component.translatable("mcpl.pool.level", level), counts.getInt("active")));
     }
 
@@ -678,9 +683,11 @@ final class LineMachinePanel {
         var stack = stackInfo(ALL_TIERS);
         var plan = proposedPlan(stack);
         var balance = balance(selectedUpgrade);
-        Component coverage = plan.count() == stack.count() && !coverageExpanded
-              ? Component.translatable("mcpl.pool.target_all", stack.count())
-              : Component.translatable("mcpl.pool.target_partial", plan.count(), stack.count());
+        int eligible = eligible(selectedUpgrade);
+        Component coverage = eligible == 0 && MekDevices.isStackingUpgrade(selectedUpgrade)
+              ? Component.translatable("mcpl.pool.no_eligible_factory")
+              : plan.count() == eligible && !coverageExpanded ? Component.translatable("mcpl.pool.target_all", eligible)
+                    : Component.translatable("mcpl.pool.target_partial", plan.count(), eligible);
         if (coverageExpanded) centered(graphics, font, coverage, 52, 124, 49);
         else label(graphics, font, coverage, 13, 124, 102);
         label(graphics, font, planStatus(plan, balance), 147, 124, 84);

@@ -33,6 +33,8 @@ final class MekAddonFactories {
         return item(EXTRA, EXTRA_GRADES.get(from - STANDARD_COUNT) + "_tier_installer");
     }
 
+    static Item stackingItem() { return item(EXTRA, "upgrade_stack"); }
+
     private static String moreMachineFactory(Type type) {
         return switch (type) {
             case OXIDIZER -> "oxidizing";

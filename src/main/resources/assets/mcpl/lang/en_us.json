@@ -127,6 +127,8 @@
   "mcpl.error.factory_installer": "Insert a matching Mek installer with room in the slot",
   "mcpl.ok.factory_converted": "Factory grades updated",
   "mcpl.pool.kind.speed": "Speed",
+  "mcpl.pool.kind.stack": "Stack",
+  "mcpl.pool.no_eligible_factory": "No eligible factories",
   "mcpl.pool.kind.energy": "Energy",
   "mcpl.pool.kind.filter": "Filter",
   "mcpl.pool.kind.muffling": "Muffling",
