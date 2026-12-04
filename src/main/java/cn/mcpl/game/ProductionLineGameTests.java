@@ -130,7 +130,7 @@ public final class ProductionLineGameTests {
         var graph = GraphDraft.compile(helper.getLevel(), "Two automatic branches", nodes, links, GraphDefinition.EMPTY.energyFaces(),
               Set.of(1, 2, 5, 6, 7), Set.of());
         line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
-        helper.assertTrue(line.graph.definition.automaticItemInputs().equals(Set.of(1, 2)), "Both inlets should be automatic");
+        helper.assertTrue(line.graph.definition.automaticInputs().equals(Set.of(1, 2)), "Both inlets should be automatic");
         for (int id : List.of(3, 4)) {
             helper.assertTrue(line.graph.nodes.get(id).devices().installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER)
                   .equals("mcpl.ok.installed"), "Could not install crusher");
@@ -1380,6 +1380,86 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void automaticFluidInletSelectsEvaporationRecipe(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var nodes = List.of(draftNode(1, GraphDefinition.Kind.INPUT, null),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING),
+              draftNode(3, GraphDefinition.Kind.OUTPUT, null));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        var level = helper.getLevel();
+        var graph = GraphDraft.compile(level, "Automatic evaporation", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 3), Set.of());
+        line.replaceGraph(graph);
+        var inlet = line.fluidPort(graph.nodes().getFirst().side().getDirection(line.facing()));
+        var outlet = line.fluidPort(graph.nodes().getLast().side().getDirection(line.facing()));
+        var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
+        var waterStack = new FluidStack(Fluids.WATER, 10_000);
+        var brineStack = new FluidStack(brine.fluid(), 10_000);
+        var alternate = graph.nodes().getFirst().externalPort().material().equals(brine) ? waterStack : brineStack;
+        var result = alternate.is(brine.fluid()) ? material(GraphMaterial.Medium.FLUID, "mekanism:lithium") : brine;
+        var simulate = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(graph.automaticInputs().equals(Set.of(1)) && graph.automaticPort(3)
+              && inlet.isFluidValid(0, alternate) && inlet.fill(alternate, simulate) == 10_000
+              && line.graph.definition.equals(graph) && inlet.getFluidInTank(0).isEmpty(), "Fluid simulation must not change the graph");
+        helper.assertTrue(inlet.fill(new FluidStack(Fluids.LAVA, 1), execute) == 0, "A tower must reject a fluid with no recipe");
+        helper.assertTrue(inlet.fill(alternate, execute) == 10_000 && inlet.getFluidInTank(0).is(alternate.getFluid())
+              && line.graph.definition.nodes().getLast().externalPort().material().equals(result), "Actual feed must resolve the tower and outlet");
+        var other = alternate.is(brine.fluid()) ? waterStack : brineStack;
+        helper.assertTrue(!inlet.isFluidValid(0, other) && inlet.fill(other, execute) == 0, "Stocked input must block a fluid change");
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        inventory.setItem(0, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_BLOCK.asItem(), 33));
+        inventory.setItem(1, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem()));
+        inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 2));
+        var towers = line.graph.nodes.get(2).towers();
+        helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble automatic tower");
+        var hot = towers.towers.firstEntry().getValue();
+        hot.heat = hot.heatCapacity * 3_000;
+        for (int tick = 0; tick < 8; tick++) line.graph.tick(line, level);
+        helper.assertTrue(outlet.drain(1000, execute).is(result.fluid()), "Cached fluid outlet must extract the inferred product");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void automaticChemicalInletSwitchesWasherSlurry(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var nodes = List.of(draftNode(1, GraphDefinition.Kind.INPUT, null), external(2, true, water, "back", 10, 100),
+              draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.WASHING), draftNode(4, GraphDefinition.Kind.OUTPUT, null));
+        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 4));
+        var graph = GraphDraft.compile(level, "Automatic washing", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 4), Set.of());
+        line.replaceGraph(graph);
+        var inlet = line.chemicalPort(graph.nodes().getFirst().side().getDirection(line.facing()));
+        var outlet = line.chemicalPort(graph.nodes().getLast().side().getDirection(line.facing()));
+        var metal = graph.nodes().getFirst().externalPort().material().id().getPath().equals("dirty_iron") ? "copper" : "iron";
+        var dirty = material(GraphMaterial.Medium.CHEMICAL, "mekanism:dirty_" + metal);
+        var clean = material(GraphMaterial.Medium.CHEMICAL, "mekanism:clean_" + metal);
+        var feed = new mekanism.api.chemical.ChemicalStack(dirty.chemical(), 20);
+        var waste = new mekanism.api.chemical.ChemicalStack(MekanismChemicals.SPENT_NUCLEAR_WASTE, 10);
+        var washer = line.graph.nodes.get(3).devices();
+        helper.assertTrue(washer.installShared(new ItemStack(Type.WASHER.item()), 1, Type.WASHER).equals("mcpl.ok.installed"),
+              "Could not install automatic washer");
+        helper.assertTrue(graph.automaticInputs().equals(Set.of(1)) && graph.automaticPort(4)
+              && inlet.isValid(0, feed) && inlet.insertChemical(0, feed, Action.SIMULATE).isEmpty()
+              && line.graph.definition.equals(graph) && inlet.getChemicalInTank(0).isEmpty(), "Chemical simulation must not change the graph");
+        helper.assertTrue(!inlet.isValid(0, waste) && inlet.insertChemical(0, waste, Action.EXECUTE).getAmount() == 10,
+              "Automatic inference must reject spent nuclear waste");
+        helper.assertTrue(inlet.insertChemical(0, feed, Action.EXECUTE).isEmpty() && inlet.getChemicalInTank(0).is(dirty.chemical())
+              && line.graph.nodes.get(3).devices() == washer, "Chemical insertion must change the slurry without replacing the installed device");
+        line.fluidPort(RelativeSide.BACK.getDirection(line.facing())).fill(new FluidStack(Fluids.WATER, 10_000),
+              net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+        line.battery.add(line.battery.capacity(), false);
+        for (int tick = 0; tick < 30; tick++) line.graph.tick(line, level);
+        helper.assertTrue(outlet.extractChemical(0, 20, Action.EXECUTE).is(clean.chemical()), "Cached chemical outlet must extract the inferred slurry");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void detachedBrineOutletDoesNotBlockSeparatorPreview(GameTestHelper helper) {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
@@ -1429,7 +1509,7 @@ public final class ProductionLineGameTests {
               ? node : node.withRecipe("").withPorts(List.of(), node.face())).toList();
         var graph = GraphDraft.compile(helper.getLevel(), "Unbound quintuple ore", draft, preset.links(), preset.energyFaces(),
               java.util.Set.of(), java.util.Set.of());
-        helper.assertTrue(graph.automaticItemPort(14) && GraphDefinition.downstream(graph.links(), graph.automaticItemInputs()).size() == 10,
+        helper.assertTrue(graph.automaticPort(14) && GraphDefinition.downstream(graph.links(), graph.automaticInputs()).size() == 10,
               "The automatic inlet and outlet were not paired through the complete processing chain");
         helper.assertTrue(graph.inferredPorts().equals(Set.of(1, 14)) && graph.nodes().stream().noneMatch(node -> !node.recipe().isEmpty()),
               "The fivefold graph should retain fixed reagents and infer all machine recipes");
@@ -1437,7 +1517,7 @@ public final class ProductionLineGameTests {
               "The fixed water inlet should use ordinary source water");
         var disconnected = new GraphDefinition(graph.name(), graph.nodes(), preset.links().stream().filter(link -> link.to() != 14).toList(),
               preset.energyFaces(), preset.inferredPorts());
-        helper.assertTrue(!disconnected.automaticItemPort(14) && disconnected.nodes().equals(graph.nodes()),
+        helper.assertTrue(!disconnected.automaticPort(14) && disconnected.nodes().equals(graph.nodes()),
               "An inactive automatic binding should preserve its typed graph and allow editing");
         var line = loadTestBlueprint(helper, new LineBlueprint(graph));
         var inletFace = graph.nodes().stream().filter(node -> node.id() == 1).findFirst().orElseThrow().side().getDirection(line.facing());
@@ -1480,7 +1560,7 @@ public final class ProductionLineGameTests {
                   "The mismatch should identify the original inlet wire and first unavailable machine");
         }
         var forcedGold = constrainOre(helper, original, goldOre);
-        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticItemInputs().isEmpty()
+        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticInputs().isEmpty()
               && forcedGold.nodes().getLast().inputItem().is(Items.GOLD_INGOT), "A fixed material should recompile along the existing wires");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty(), "Could not load the current ore");
         try {
@@ -1503,7 +1583,7 @@ public final class ProductionLineGameTests {
         var fixedOutput = GraphDraft.compile(helper.getLevel(), original.name(), forcedGold.nodes(), originalLinks, original.energyFaces(),
               java.util.Set.of(1), java.util.Set.of(1));
         line.replaceGraph(fixedOutput);
-        helper.assertTrue(fixedOutput.automaticItemInputs().contains(1) && !fixedOutput.automaticItemPort(14)
+        helper.assertTrue(fixedOutput.automaticInputs().contains(1) && !fixedOutput.automaticPort(14)
               && !oreIn(line).isItemValid(0, new ItemStack(Blocks.IRON_ORE)) && oreIn(line).isItemValid(0, new ItemStack(Blocks.GOLD_ORE)),
               "An automatic inlet must honor a fixed output");
         var inferredOutput = GraphDraft.compile(helper.getLevel(), fixedOutput.name(), fixedOutput.nodes(), fixedOutput.links(),
@@ -1511,7 +1591,7 @@ public final class ProductionLineGameTests {
         var ops = net.minecraft.nbt.NbtOps.INSTANCE;
         var synced = GraphDefinition.CODEC.parse(ops, GraphDefinition.CODEC.encodeStart(ops, inferredOutput).getOrThrow()).getOrThrow();
         line.replaceGraph(synced);
-        helper.assertTrue(line.graph.definition.automaticItemPort(14)
+        helper.assertTrue(line.graph.definition.automaticPort(14)
               && oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty()
               && line.graph.nodes.get(14).definition().inputItem().is(Items.IRON_INGOT),
               "Clearing the outlet should survive synchronization and follow the next ore");
@@ -2193,7 +2273,7 @@ public final class ProductionLineGameTests {
             helper.assertTrue(builtin.nodes().stream().flatMap(node -> node.ports().stream()).noneMatch(port -> port.discard() || port.overflow()),
                   "The built-in blueprint must keep byproducts: " + id);
             if (id.startsWith("ore_")) {
-                helper.assertTrue(builtin.automaticItemInputs().equals(Set.of(1)) && builtin.automaticItemPort(14),
+                helper.assertTrue(builtin.automaticInputs().equals(Set.of(1)) && builtin.automaticPort(14),
                       "The ore input and output must still support automatic switching: " + id);
             }
             line.replaceGraph(GraphDefinition.EMPTY);
@@ -2223,7 +2303,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(line.graph.definition.nodes().isEmpty() && line.graph.definition.links().isEmpty(),
               "The cleared controller still has a graph");
         line.importBlueprint(LineBlueprint.builtin("ore_5x"));
-        helper.assertTrue(line.graph.definition.automaticItemPort(14), "The empty controller could not load a new blueprint");
+        helper.assertTrue(line.graph.definition.automaticPort(14), "The empty controller could not load a new blueprint");
         helper.succeed();
     }
 

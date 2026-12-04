@@ -322,7 +322,7 @@ public final class LineMenu extends AbstractContainerMenu {
             line.graph.recordExtraction(id, count);
             setCarried(prototype.copyWithCount(count));
         } else {
-            if (!first && line.isAutomaticItemInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
+            if (!first && line.isAutomaticInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
                 int count = line.insertAutomaticItem(id, carried, false);
                 if (count == 0) return "mcpl.error.automatic_item_change";
                 setCarried(carried.copyWithCount(carried.getCount() - count));
@@ -457,7 +457,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.put("graph", graph.definitionTag());
-        view.putIntArray("auto_idle_nodes", graph.automaticItemLine == null ? new int[0] : graph.automaticItemLine.idleNodes(graph));
+        view.putIntArray("auto_idle_nodes", graph.automaticLine == null ? new int[0] : graph.automaticLine.idleNodes(graph));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();

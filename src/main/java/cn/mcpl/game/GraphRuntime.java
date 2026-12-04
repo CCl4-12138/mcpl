@@ -31,8 +31,8 @@ final class GraphRuntime {
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
-    final AutomaticItemLine automaticItemLine;
-    final Object itemPortLayout;
+    final AutomaticMaterialLine automaticLine;
+    final Object portLayout;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final GraphTransport internalTransport;
@@ -66,8 +66,8 @@ final class GraphRuntime {
 
     private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange, CompoundTag saved) {
         this.definition = definition;
-        automaticItemLine = definition.automaticItemInputs().isEmpty() ? null : new AutomaticItemLine(definition);
-        itemPortLayout = automaticMaterialChange ? previous.itemPortLayout : new Object();
+        automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition);
+        portLayout = automaticMaterialChange ? previous.portLayout : new Object();
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved != null ? restoreRecipe(node, saved)

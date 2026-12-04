@@ -108,7 +108,7 @@ public final class GraphDraft {
 
     public static Preview preview(Level level, List<Node> nodes, List<Link> links, Set<Integer> inferred, Set<Integer> reconsider) {
         var result = new Forward(level, nodes, links, inferred, reconsider, false).solve(true);
-        return new Preview(result.nodes(), GraphDefinition.automaticItemInputs(result.nodes(), links, inferred));
+        return new Preview(result.nodes(), GraphDefinition.automaticInputs(result.nodes(), links, inferred));
     }
 
     static GraphDefinition changeInput(Level level, GraphDefinition graph, int id, GraphMaterial material) {
@@ -159,12 +159,12 @@ public final class GraphDraft {
         Result solve(boolean seedAutomaticInputs) {
             var seeds = new HashMap<Integer, GraphMaterial>();
             if (!seedAutomaticInputs) return resolve(seeds, true);
-            // Item capabilities for an empty automatic inlet need a representative layout before the first delivery.
+            // Capabilities for an empty automatic inlet need a representative layout before the first delivery.
             // Try each candidate forward. Fixed outlet materials are deliberately excluded when comparing placeholders.
             Result best = null;
             for (var node : nodes) {
                 if (node.kind() != Kind.INPUT || !inferred.contains(node.id()) || !node.ports().isEmpty()) continue;
-                var candidates = itemSeeds(node);
+                var candidates = materialSeeds(node);
                 if (candidates.isEmpty()) continue;
                 if (best == null) best = resolve(seeds, false);
                 GraphMaterial accepted = null;
@@ -183,18 +183,23 @@ public final class GraphDraft {
             return resolve(seeds, true);
         }
 
-        private List<GraphMaterial> itemSeeds(Node root) {
+        private List<GraphMaterial> materialSeeds(Node root) {
             var wires = outgoing.getOrDefault(root.id(), List.of());
             if (wires.isEmpty()) return List.of();
-            var first = wires.getFirst();
+            var first = wires.stream().filter(wire -> !definitions.get(wire.to()).external()).findFirst().orElse(null);
+            if (first == null) return List.of();
             var target = definitions.get(first.to());
-            if (target.external() || wires.stream().anyMatch(link -> {
-                var node = definitions.get(link.to());
-                return pins(node).stream().noneMatch(pin -> pin.id().equals(link.toPort()) && pin.input() && pin.media().contains(ITEM));
-            })) return List.of();
+            var media = java.util.EnumSet.allOf(Medium.class);
+            for (var wire : wires) {
+                if (definitions.get(wire.to()).external()) continue;
+                var accepted = pins(definitions.get(wire.to())).stream()
+                      .filter(pin -> pin.input() && pin.id().equals(wire.toPort())).findFirst();
+                if (accepted.isEmpty()) return List.of();
+                media.retainAll(accepted.get().media());
+            }
             return choices(target).stream().flatMap(choice -> choice.ports().stream())
-                  .filter(port -> port.id().equals(first.toPort()) && port.input() && port.material().medium() == ITEM)
-                  .map(Port::material).distinct().sorted(java.util.Comparator.comparing(material -> material.id().toString()))
+                  .filter(port -> port.id().equals(first.toPort()) && port.input() && media.contains(port.material().medium()))
+                  .map(Port::material).distinct().sorted(java.util.Comparator.comparing(GraphMaterial::medium).thenComparing(GraphMaterial::id))
                   .limit(64).toList();
         }
 

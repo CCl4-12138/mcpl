@@ -58,6 +58,16 @@ final class LineMachinePanel {
         resetPanel();
     }
 
+    boolean refreshNode(GraphDefinition graph) {
+        for (var node : graph.nodes()) {
+            if (node.id() == graphNode.id() && node.machine() == graphNode.machine()) {
+                graphNode = node;
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void resetPanel() {
         tab = Tab.MATERIALS;
         tier = tierPage = upgradePage = 0;
@@ -202,7 +212,7 @@ final class LineMachinePanel {
                 @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                 @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
             };
-            addWidget.accept(gauge.setLabel(port.material().name()));
+            addWidget.accept(gauge);
         } else {
             var tank = VariableCapacityChemicalTank.createAllValid(() -> state().getLong(capacity), null);
             tankUpdates.add(current -> tank.setStack(new ChemicalStack(port.material().chemical(),
@@ -211,13 +221,14 @@ final class LineMachinePanel {
                 @Override public List<Component> getTooltipText() { return tankTooltip(target, port); }
                 @Override public void onClick(double x, double y, int button) { screen.openGraphTanks(target, 0, key); }
             };
-            addWidget.accept(gauge.setLabel(port.material().name()));
+            addWidget.accept(gauge);
         }
     }
 
     private List<Component> tankTooltip(GraphDefinition.Node target, GraphDefinition.Port port) {
         var view = state();
-        return List.of(Component.translatable("mcpl.gauge.amount", view.getLong(port.id()), view.getLong(port.id() + "_capacity")),
+        return List.of(GraphPanel.materialLabel(menu, target, port),
+              Component.translatable("mcpl.gauge.amount", view.getLong(port.id()), view.getLong(port.id() + "_capacity")),
               GraphPanel.bufferFlow(menu, target, port));
     }
 
@@ -425,7 +436,8 @@ final class LineMachinePanel {
                   input ? 61 : 178, 46, 106);
             var ports = materialPorts(input);
             for (int i = 0; i < ports.size(); i++) {
-                centered(graphics, font, ports.get(i).material().name(), materialX(input, i, ports.size()), 105, 107 / ports.size() - 4);
+                centered(graphics, font, GraphPanel.materialLabel(menu, graphNode, ports.get(i)),
+                      materialX(input, i, ports.size()), 105, 107 / ports.size() - 4);
             }
         }
         String reason = state().getString("reason");

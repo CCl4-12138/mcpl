@@ -205,13 +205,17 @@ final class GraphPanel {
             var state = diagnostics(menu, node);
             if (state.isEmpty()) return;
             var tooltip = new ArrayList<Component>();
-            tooltip.add(node.external() ? node.externalPort().material().name() : GraphEditor.machineTitle(node.machine()));
+            tooltip.add(node.external() ? materialLabel(menu, node, node.externalPort()) : GraphEditor.machineTitle(node.machine()));
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
             for (var port : node.ports()) {
                 var values = state.getCompound("ports").getCompound(port.id());
                 var medium = port.material().medium();
-                if (!node.external()) tooltip.add(port.material().name());
+                if (!node.external()) tooltip.add(materialLabel(menu, node, port));
+                if (materialPending(menu, node, port)) {
+                    tooltip.add(bufferFlow(menu, node, port));
+                    continue;
+                }
                 if (values.contains("nominal")) tooltip.add(Component.translatable(
                       port.input() ? "mcpl.diagnostic.nominal_input" : "mcpl.diagnostic.nominal_output",
                       rateText(values.getLong("nominal"), medium)));
@@ -232,9 +236,10 @@ final class GraphPanel {
             if (segments(graph.nodes(), link).stream().noneMatch(segment -> segment.near(x, y))) continue;
             var from = graph.nodes().stream().filter(source -> source.id() == link.from()).findFirst().orElseThrow();
             var target = graph.nodes().stream().filter(destination -> destination.id() == link.to()).findFirst().orElseThrow();
-            var material = from.port(link.fromPort()).material();
+            var port = from.port(link.fromPort());
+            var material = port.material();
             var tooltip = new ArrayList<Component>();
-            tooltip.add(material.name());
+            tooltip.add(materialLabel(menu, from, port));
             tooltip.add(Component.translatable("mcpl.diagnostic.transfer", rateText(i < rates.length ? rates[i] : 0, material.medium())));
             var state = diagnostics(menu, target);
             var input = state.getCompound("ports").getCompound(link.toPort());
@@ -265,6 +270,21 @@ final class GraphPanel {
 
     static boolean automaticIdle(LineMenu menu, int node) {
         return java.util.Arrays.binarySearch(menu.view().getIntArray("auto_idle_nodes"), node) >= 0;
+    }
+
+    static Component materialLabel(LineMenu menu, Node node, Port port) {
+        return materialPending(menu, node, port) ? Component.translatable("mcpl.graph.waiting_match") : port.material().name();
+    }
+
+    static boolean materialPending(LineMenu menu, Node node, Port port) {
+        if (!automaticIdle(menu, node.id())) return false;
+        var graph = menu.graphDefinition();
+        if (!usesAutomaticMaterial(node, graph.inferredPorts())) return false;
+        if (!port.input() || node.external()) return true;
+        // A fixed source still determines the material of this input while the other inputs wait.
+        return graph.links().stream().filter(link -> link.to() == node.id() && link.toPort().equals(port.id()))
+              .noneMatch(link -> graph.nodes().stream().anyMatch(source -> source.id() == link.from()
+                    && !usesAutomaticMaterial(source, graph.inferredPorts())));
     }
 
     static Component bufferFlow(LineMenu menu, Node node, Port port) {
@@ -309,9 +329,12 @@ final class GraphPanel {
     }
 
     private static String automaticLabel(Node node, Set<Integer> nodes, Set<Integer> inferredPorts) {
-        if (!nodes.contains(node.id())) return null;
-        if (node.external()) return inferredPorts.contains(node.id()) ? "mcpl.graph.auto_items" : null;
-        return node.recipe().isEmpty() ? "mcpl.graph.auto_recipe" : null;
+        if (!nodes.contains(node.id()) || !usesAutomaticMaterial(node, inferredPorts)) return null;
+        return node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
+    }
+
+    private static boolean usesAutomaticMaterial(Node node, Set<Integer> inferredPorts) {
+        return node.external() ? inferredPorts.contains(node.id()) : node.recipe().isEmpty();
     }
 
     private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {

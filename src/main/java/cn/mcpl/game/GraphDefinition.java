@@ -158,21 +158,21 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
     }
 
-    public Set<Integer> automaticItemInputs() { return automaticItemInputs(nodes, links, inferredPorts); }
+    public Set<Integer> automaticInputs() { return automaticInputs(nodes, links, inferredPorts); }
 
-    public static Set<Integer> automaticItemInputs(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
+    public static Set<Integer> automaticInputs(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
         var connected = new HashSet<Integer>();
         for (var link : links) connected.add(link.from());
         var roots = new HashSet<Integer>();
         for (var node : nodes) {
             if (node.kind() == Kind.INPUT && inferred.contains(node.id()) && connected.contains(node.id())
-                  && node.port(OUT) != null && node.port(OUT).material().medium() == Medium.ITEM) roots.add(node.id());
+                  && node.port(OUT) != null) roots.add(node.id());
         }
         return roots;
     }
 
-    public boolean automaticItemPort(int id) {
-        return inferredPorts.contains(id) && downstream(links, automaticItemInputs()).contains(id);
+    public boolean automaticPort(int id) {
+        return inferredPorts.contains(id) && downstream(links, automaticInputs()).contains(id);
     }
 
     public static Set<Integer> downstream(List<Link> links, Set<Integer> roots) {

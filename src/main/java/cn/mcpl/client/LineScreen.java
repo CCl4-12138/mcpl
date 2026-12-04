@@ -137,13 +137,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, boolean input, int x, int y) {
+        var port = node.port(input ? GraphDefinition.IN : GraphDefinition.OUT);
         final var item = input ? node.inputItem() : node.outputItem();
         if (item.isEmpty()) return;
-        boolean automatic = node.external() && menu.graphDefinition().automaticItemPort(node.id());
+        boolean automatic = node.external() && menu.graphDefinition().automaticPort(node.id());
         addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, input);
-                if (automatic && count == 0) return;
+                if (count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
                 gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
             }
         }.hover(slot -> {
@@ -155,7 +156,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                       : List.of(title, item.getHoverName(), amount, face);
             }
             return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))
-                  : List.of(item.getHoverName(), amount, GraphPanel.bufferFlow(menu, node, node.port(input ? GraphDefinition.IN : GraphDefinition.OUT)));
+                  : List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
         })
           .setRenderHover(true).click((element, mx, my) -> {
               send(LineMenu.GRAPH_ITEM, node.id(), 0, input ? 0 : 1);
@@ -248,9 +249,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (displayedGraph != menu.graphDefinition()) {
             displayedGraph = menu.graphDefinition();
             if (page == Page.CONTROLLER) openPage(Page.CONTROLLER);
-            else if (page == Page.TOWER || page == Page.MACHINE) {
-                openPage(Page.FLOW);
-            }
+            else if (page == Page.MACHINE && getWindows().isEmpty() && machine.refreshNode(displayedGraph)) refreshMachinePanel();
+            else if (page == Page.TOWER || page == Page.MACHINE) openPage(Page.FLOW);
         }
         if (page == Page.CONTROLLER) dashboard.sync();
         if (page == Page.MACHINE) machine.syncTanks();

@@ -57,7 +57,7 @@ final class LineTankWindow extends GuiWindow {
     }
 
     private Component label() {
-        return node.port(stores.get(selected)).material().name();
+        return GraphPanel.materialLabel(screen.getMenu(), node, node.port(stores.get(selected)));
     }
 
     private void confirmDump() {

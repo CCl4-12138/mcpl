@@ -77,8 +77,9 @@ final class GraphEditor {
         name = graph.name();
         inferredPorts.clear();
         inferredPorts.addAll(graph.inferredPorts());
+        clearDisconnectedAutomaticInlets();
         reconsider.clear();
-        previewAutoInputs = graph.automaticItemInputs();
+        previewAutoInputs = graph.automaticInputs();
         blockedWire = null;
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
@@ -357,7 +358,7 @@ final class GraphEditor {
 
     private void clearMaterial(Node node) {
         inferredPorts.add(node.id());
-        if (node.kind() == Kind.OUTPUT || node.ports().isEmpty() || node.externalPort().material().medium() != GraphMaterial.Medium.ITEM) {
+        if (node.kind() == Kind.OUTPUT) {
             replace(node.withPorts(List.of(), node.face()));
         }
         reconsiderDownstream(node.id());
@@ -374,7 +375,7 @@ final class GraphEditor {
         reconsider.addAll(GraphDefinition.downstream(links, Set.of(start)));
     }
 
-    private boolean automaticItemPort(int id, Set<Integer> affected) {
+    private boolean automaticPort(int id, Set<Integer> affected) {
         return inferredPorts.contains(id) && affected.contains(id);
     }
 
@@ -426,7 +427,7 @@ final class GraphEditor {
     private void chooseFace(Node node) {
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         screen.addWindow(new LineSideWindow(screen, node, energyFaces,
-              id -> automaticItemPort(id, automaticNodes),
+              id -> automaticPort(id, automaticNodes),
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
@@ -494,7 +495,13 @@ final class GraphEditor {
         return GraphDraft.compile(Minecraft.getInstance().level, name.trim(), nodes, links, energyFaces, inferredPorts, reconsider);
     }
 
+    private void clearDisconnectedAutomaticInlets() {
+        nodes.replaceAll(node -> node.kind() == Kind.INPUT && inferredPorts.contains(node.id()) && !node.ports().isEmpty()
+              && links.stream().noneMatch(link -> link.from() == node.id()) ? node.withPorts(List.of(), node.face()) : node);
+    }
+
     private void refreshPreview() {
+        clearDisconnectedAutomaticInlets();
         status = Component.empty();
         blockedWire = null;
         previewAutoInputs = Set.of();
@@ -502,7 +509,7 @@ final class GraphEditor {
             var planned = draft();
             nodes.clear();
             nodes.addAll(planned.nodes());
-            previewAutoInputs = planned.automaticItemInputs();
+            previewAutoInputs = planned.automaticInputs();
             reconsider.clear();
         } catch (GraphDraft.Problem problem) {
             var preview = GraphDraft.preview(Minecraft.getInstance().level, nodes, links, inferredPorts, reconsider);
@@ -623,7 +630,7 @@ final class GraphEditor {
         var selectedNode = find(selected);
         Component note = status;
         if (note.getString().isEmpty() && selectedNode != null) {
-            note = automaticItemPort(selected, automaticNodes) ? Component.translatable("mcpl.graph.auto_item_selected")
+            note = automaticPort(selected, automaticNodes) ? Component.translatable("mcpl.graph.auto_item_selected")
                   : selectedNode.external() && !selectedNode.ports().isEmpty()
                   ? Component.translatable(inferredPorts.contains(selected) ? "mcpl.graph.auto_material" : "mcpl.graph.fixed_material")
                         .append(" · ").append(selectedNode.externalPort().material().name())
@@ -653,7 +660,7 @@ final class GraphEditor {
             case GraphRecipes.SECONDARY -> "mcpl.graph.secondary_output";
             default -> key;
         };
-        var label = Component.translatable(role).append(" · ").append(automaticItemPort(pin.node().id(),
+        var label = Component.translatable(role).append(" · ").append(automaticPort(pin.node().id(),
               GraphDefinition.downstream(links, previewAutoInputs))
               ? Component.translatable("mcpl.graph.auto_items") : port == null
               ? Component.translatable("mcpl.graph.auto_material") : port.material().name());

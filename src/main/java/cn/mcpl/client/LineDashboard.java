@@ -40,7 +40,7 @@ final class LineDashboard {
     private final LineMenu menu;
     private List<LinePort> inputs = List.of();
     private List<LinePort> outputs = List.of();
-    private Set<String> automaticItems = Set.of();
+    private Set<String> automaticPorts = Set.of();
     private final HashMap<LinePort, VariableCapacityFluidTank> fluidTanks = new HashMap<>();
     private final HashMap<LinePort, IChemicalTank> chemicalTanks = new HashMap<>();
     private CompoundTag displayed;
@@ -55,7 +55,7 @@ final class LineDashboard {
         chemicalTanks.clear();
         var ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
         var definition = menu.graphDefinition();
-        automaticItems = ports.stream().filter(port -> definition.automaticItemPort(Integer.parseInt(port.key())))
+        automaticPorts = ports.stream().filter(port -> definition.automaticPort(Integer.parseInt(port.key())))
               .map(LinePort::key).collect(java.util.stream.Collectors.toSet());
         inputs = ports.stream().filter(LinePort::input).toList();
         outputs = ports.stream().filter(port -> !port.input()).toList();
@@ -106,7 +106,7 @@ final class LineDashboard {
                         screen.openGraphTanks(node, 0);
                     }
                 };
-                addWidget.accept(gauge.setLabel(name(port)));
+                addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.CHEMICAL) {
                 var chemical = chemicalTanks.get(port);
                 var gauge = new GuiChemicalGauge(() -> chemical, () -> List.of(chemical), style, screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
@@ -115,7 +115,7 @@ final class LineDashboard {
                         screen.openGraphTanks(node, 0);
                     }
                 };
-                addWidget.accept(gauge.setLabel(name(port)));
+                addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.ITEM) {
                 screen.addGraphSlot(addWidget, node, node.kind() == GraphDefinition.Kind.OUTPUT, x, 52);
             }
@@ -127,7 +127,7 @@ final class LineDashboard {
     private List<Component> portTooltip(LinePort port) {
         var view = menu.view();
         var amount = Component.translatable("mcpl.gauge.amount", port.amount(view), port.capacity(view));
-        return List.of(amount, faceLabel(port.face().getSerializedName()));
+        return List.of(name(port), amount, faceLabel(port.face().getSerializedName()));
     }
 
     static Component energyLabel(CompoundTag view) {
@@ -185,7 +185,7 @@ final class LineDashboard {
     static Component faceLabel(String face) { return Component.translatable("mcpl.side.face." + face); }
 
     private Component name(LinePort port) {
-        if (automaticItems.contains(port.key()) && GraphPanel.automaticIdle(menu, Integer.parseInt(port.key()))) {
+        if (automaticPorts.contains(port.key()) && GraphPanel.automaticIdle(menu, Integer.parseInt(port.key()))) {
             return Component.translatable("mcpl.graph.auto_item_short");
         }
         return switch (port.medium()) {
