@@ -2855,6 +2855,54 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void extraNaquadahBlueprintsProduceFuelAndKeepOsmiumShards(GameTestHelper helper) {
+        boolean extra = ModList.get().isLoaded("mekanism_extras");
+        helper.assertTrue(LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_precursor")) == extra
+              && LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_fuel")) == extra,
+              "The Extra blueprints must appear only when Extra is loaded");
+        if (!extra) {
+            helper.succeed();
+            return;
+        }
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "naquadah_precursor");
+        placeGraph(helper, destination, "naquadah_fuel");
+        LineBlockEntity precursor = helper.getBlockEntity(origin);
+        LineBlockEntity finish = helper.getBlockEntity(destination);
+        for (var line : List.of(precursor, finish)) {
+            for (var node : line.graph.nodes.values()) {
+                if (node.devices() == null) continue;
+                var type = node.definition().machine().device();
+                helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                      "Could not install a machine from the Extra blueprint");
+            }
+        }
+        precursor.graph.portTank(1).insert(1_000, false);
+        precursor.graph.portTank(2).insert(2, false);
+        precursor.graph.portTank(3).insert(1, false);
+        precursor.graph.portTank(4).insert(1, false);
+        finish.graph.portTank(2).insert(2, false);
+        var level = helper.getLevel();
+        for (int tick = 0; tick < 1600 && precursor.graph.portTank(12).amount() < 200; tick++) biomassTick(precursor, level);
+        var outlet = precursor.fluidPort(RelativeSide.RIGHT.getDirection(precursor.facing()));
+        var inlet = finish.fluidPort(RelativeSide.LEFT.getDirection(finish.facing()));
+        var liquid = outlet.drain(200, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+        helper.assertTrue(liquid.getAmount() == 200 && inlet.fill(liquid,
+              net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 200,
+              "The first blueprint did not supply usable liquid precursor to the second: " + liquid.getAmount()
+                    + ", stores " + precursor.graph.nodes.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue().tanks()
+                          .entrySet().stream().map(tank -> tank.getKey() + ":" + tank.getValue().amount()).toList()).toList());
+        for (int tick = 0; tick < 800 && finish.graph.portTank(5).amount() < 200; tick++) biomassTick(finish, level);
+        var fuel = finish.chemicalPort(RelativeSide.FRONT.getDirection(finish.facing())).extractChemical(0, 200, Action.EXECUTE);
+        var shard = finish.itemPort(RelativeSide.RIGHT.getDirection(finish.facing())).extractItem(0, 64, false);
+        helper.assertTrue(fuel.getAmount() == 200 && fuel.is(material(Medium.CHEMICAL, "mekanism_extras:naquadah_uranium_fuel").chemical())
+              && shard.getCount() == 1 && shard.is(material(Medium.ITEM, "mekanism:shard_osmium").item().getItem()),
+              "The finishing line must make 200 mB of Extra fuel and keep the osmium shard");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void editableBuiltInFissileFuelSurvivesReloadAndReachesOutlet(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
@@ -3578,7 +3626,7 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(copy);
         var registries = helper.getLevel().registryAccess();
-        var ids = LineBlueprint.EXAMPLES.stream().map(LineBlueprint.Example::id).toList();
+        var ids = LineBlueprint.examples().stream().map(LineBlueprint.Example::id).toList();
         for (String id : ids) {
             var builtin = LineBlueprint.builtin(id).graph();
             var exported = new LineBlueprint(builtin).encode();

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import net.neoforged.fml.ModList;
 
 /** A shareable configuration. Running equipment, stock and batches are stored in the controller snapshot. */
 public record LineBlueprint(GraphDefinition graph) {
@@ -25,9 +26,12 @@ public record LineBlueprint(GraphDefinition graph) {
         return CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(text)).getOrThrow(IllegalArgumentException::new);
     }
 
-    public record Example(String id, String labelKey) {}
+    public record Example(String id, String labelKey, String addon) {
+        Example(String id, String labelKey) { this(id, labelKey, ""); }
+        boolean available() { return addon.isEmpty() || ModList.get().isLoaded(addon); }
+    }
 
-    public static final List<Example> EXAMPLES = List.of(
+    private static final List<Example> EXAMPLES = List.of(
           new Example("enrichment", "mcpl.blueprint.iron"),
           new Example("fusion_fuel", "mcpl.blueprint.fusion"),
           new Example("fissile_fuel", "mcpl.blueprint.fissile"),
@@ -35,10 +39,14 @@ public record LineBlueprint(GraphDefinition graph) {
           new Example("hdpe_pellets", "mcpl.blueprint.hdpe"),
           new Example("ore_3x", "mcpl.blueprint.ore_3x"),
           new Example("ore_4x", "mcpl.blueprint.ore_4x"),
-          new Example("ore_5x", "mcpl.blueprint.ore_5x"));
+          new Example("ore_5x", "mcpl.blueprint.ore_5x"),
+          new Example("naquadah_precursor", "mcpl.blueprint.naquadah_precursor", "mekanism_extras"),
+          new Example("naquadah_fuel", "mcpl.blueprint.naquadah_fuel", "mekanism_extras"));
+
+    public static List<Example> examples() { return EXAMPLES.stream().filter(Example::available).toList(); }
 
     public static LineBlueprint builtin(String id) {
-        if (EXAMPLES.stream().noneMatch(example -> example.id().equals(id))) throw new IllegalArgumentException("Unknown builtin blueprint");
+        if (examples().stream().noneMatch(example -> example.id().equals(id))) throw new IllegalArgumentException("Unavailable builtin blueprint");
         return readBuiltin(id);
     }
 

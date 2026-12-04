@@ -1,0 +1,23 @@
+{
+  "version": 5,
+  "graph": {
+    "name": "Naquadah Uranium Fuel",
+    "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
+    "nodes": [
+      {"id":1,"kind":"INPUT","face":"left","x":8,"y":53,"ports":[{"id":"output","input":false,"type":{"medium":"FLUID","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}}],"medium":"FLUID"},
+      {"id":2,"kind":"INPUT","face":"back","x":8,"y":135,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:dust_osmium"}}],"medium":"ITEM"},
+      {"id":3,"kind":"MACHINE","machine":"OXIDIZING","recipe":"mekanism_extras:oxidizing/osmium/from_dust","x":91,"y":135,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:dust_osmium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:osmium"}}]},
+      {"id":4,"kind":"MACHINE","machine":"REACTING","recipe":"mekanism_extras:reaction/naquadah_uranium_fuel","x":169,"y":88,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:dust_osmium"}},{"id":"fluid_input","input":true,"type":{"medium":"FLUID","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:osmium"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:shard_osmium"}},{"id":"secondary","input":false,"type":{"medium":"CHEMICAL","material":"mekanism_extras:naquadah_uranium_fuel"}}]},
+      {"id":5,"kind":"OUTPUT","face":"front","x":248,"y":53,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism_extras:naquadah_uranium_fuel"}}],"medium":"CHEMICAL"},
+      {"id":6,"kind":"OUTPUT","face":"right","x":248,"y":135,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:shard_osmium"}}],"medium":"ITEM"}
+    ],
+    "links": [
+      {"from":1,"from_port":"output","to":4,"to_port":"fluid_input"},
+      {"from":2,"from_port":"output","to":3,"to_port":"input"},
+      {"from":2,"from_port":"output","to":4,"to_port":"input"},
+      {"from":3,"from_port":"output","to":4,"to_port":"second_input"},
+      {"from":4,"from_port":"secondary","to":5,"to_port":"input"},
+      {"from":4,"from_port":"output","to":6,"to_port":"input"}
+    ]
+  }
+}

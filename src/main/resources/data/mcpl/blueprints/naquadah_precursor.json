@@ -1,0 +1,35 @@
+{
+  "version": 5,
+  "graph": {
+    "name": "Naquadah Precursor",
+    "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
+    "nodes": [
+      {"id":1,"kind":"INPUT","face":"left","x":8,"y":42,"ports":[{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:sulfuric_acid"}}],"medium":"CHEMICAL"},
+      {"id":2,"kind":"INPUT","face":"back","x":8,"y":73,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:fluorite_gem"}}],"medium":"ITEM"},
+      {"id":3,"kind":"INPUT","face":"back","x":8,"y":156,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:ingot_uranium"}}],"medium":"ITEM"},
+      {"id":4,"kind":"INPUT","face":"back","x":8,"y":108,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism_extras:ingot_naquadah"}}],"medium":"ITEM"},
+      {"id":5,"kind":"MACHINE","machine":"DISSOLVING","recipe":"mekanism:processing/uranium/hydrofluoric_acid","x":72,"y":54,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:fluorite_gem"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:sulfuric_acid"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrofluoric_acid"}}]},
+      {"id":6,"kind":"MACHINE","machine":"ENRICHING","recipe":"mekanism:processing/uranium/yellow_cake_uranium","x":72,"y":156,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:ingot_uranium"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:yellow_cake_uranium"}}]},
+      {"id":7,"kind":"MACHINE","machine":"OXIDIZING","recipe":"mekanism:processing/uranium/uranium_oxide","x":132,"y":156,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:yellow_cake_uranium"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_oxide"}}]},
+      {"id":8,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanism:processing/uranium/sulfuric_acid","x":194,"y":136,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrofluoric_acid"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_oxide"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_hexafluoride"}}]},
+      {"id":9,"kind":"MACHINE","machine":"DISSOLVING","recipe":"mekanism_extras:processing/naquadah_hexafluoride","x":132,"y":96,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism_extras:ingot_naquadah"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrofluoric_acid"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism_extras:naquadah_hexafluoride"}}]},
+      {"id":10,"kind":"MACHINE","machine":"INFUSING","recipe":"mekanism_extras:chemical_infusing/fluorinated_naquadah_uranium_fuel","x":194,"y":92,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:uranium_hexafluoride"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism_extras:naquadah_hexafluoride"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}}]},
+      {"id":11,"kind":"MACHINE","machine":"ROTARY","recipe":"mekanism_extras:rotary/fluorinated_naquadah_uranium_fuel","x":194,"y":45,"ports":[{"id":"chemical_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}},{"id":"fluid_output","input":false,"type":{"medium":"FLUID","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}}],"rotary_mode":"CONDENSING"},
+      {"id":12,"kind":"OUTPUT","face":"right","x":253,"y":45,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"mekanism_extras:fluorinated_naquadah_uranium_fuel"}}],"medium":"FLUID"}
+    ],
+    "links": [
+      {"from":1,"from_port":"output","to":5,"to_port":"second_input"},
+      {"from":2,"from_port":"output","to":5,"to_port":"input"},
+      {"from":3,"from_port":"output","to":6,"to_port":"input"},
+      {"from":4,"from_port":"output","to":9,"to_port":"input"},
+      {"from":5,"from_port":"output","to":8,"to_port":"input"},
+      {"from":5,"from_port":"output","to":9,"to_port":"second_input"},
+      {"from":6,"from_port":"output","to":7,"to_port":"input"},
+      {"from":7,"from_port":"output","to":8,"to_port":"second_input"},
+      {"from":8,"from_port":"output","to":10,"to_port":"input"},
+      {"from":9,"from_port":"output","to":10,"to_port":"second_input"},
+      {"from":10,"from_port":"output","to":11,"to_port":"chemical_input"},
+      {"from":11,"from_port":"fluid_output","to":12,"to_port":"input"}
+    ]
+  }
+}

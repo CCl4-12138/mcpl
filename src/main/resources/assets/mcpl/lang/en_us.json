@@ -57,6 +57,8 @@
   "mcpl.blueprint.ore_3x": "Ore Processing 3x",
   "mcpl.blueprint.ore_4x": "Ore Processing 4x",
   "mcpl.blueprint.ore_5x": "Ore Processing 5x",
+  "mcpl.blueprint.naquadah_precursor": "Naquadah Feed",
+  "mcpl.blueprint.naquadah_fuel": "Naquadah Fuel",
   "mcpl.graph.auto_recipe": "Auto recipe",
   "mcpl.graph.locked_recipe": "Locked recipe",
   "mcpl.graph.auto_recipe_enabled": "Set to match a recipe from the configured ports.",

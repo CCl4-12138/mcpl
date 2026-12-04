@@ -57,6 +57,8 @@
   "mcpl.blueprint.ore_3x": "三倍矿",
   "mcpl.blueprint.ore_4x": "四倍矿",
   "mcpl.blueprint.ore_5x": "五倍矿",
+  "mcpl.blueprint.naquadah_precursor": "硅岩铀燃料前处理",
+  "mcpl.blueprint.naquadah_fuel": "硅岩铀燃料精制",
   "mcpl.graph.auto_recipe": "自动配方",
   "mcpl.graph.locked_recipe": "锁定配方",
   "mcpl.graph.auto_recipe_enabled": "已设为按端口自动匹配配方",

@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 final class GraphBlueprintWindow extends GuiWindow {
     private static final int WIDTH = 176;
     private static final int EXAMPLE_ROW_HEIGHT = 21;
-    private static final int CLEAR_Y = 43 + Math.ceilDiv(LineBlueprint.EXAMPLES.size(), 2) * EXAMPLE_ROW_HEIGHT;
+    private static final int CLEAR_Y = 43 + Math.ceilDiv(LineBlueprint.examples().size(), 2) * EXAMPLE_ROW_HEIGHT;
     private static final int HEIGHT = CLEAR_Y + 24;
 
     GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample, boolean canClear, Runnable clear) {
@@ -21,8 +21,9 @@ final class GraphBlueprintWindow extends GuiWindow {
         boolean empty = screen.getMenu().graphDefinition().nodes().isEmpty();
         addAction(screen, 8, 22, "mcpl.blueprint.copy", true, copy);
         addAction(screen, 90, 22, "mcpl.blueprint.paste", empty, paste);
-        for (int i = 0; i < LineBlueprint.EXAMPLES.size(); i++) {
-            var example = LineBlueprint.EXAMPLES.get(i);
+        var examples = LineBlueprint.examples();
+        for (int i = 0; i < examples.size(); i++) {
+            var example = examples.get(i);
             addAction(screen, 8 + i % 2 * 82, 43 + i / 2 * EXAMPLE_ROW_HEIGHT, example.labelKey(), empty,
                   () -> loadExample.accept(example.id()));
         }
