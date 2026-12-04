@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -165,15 +166,32 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
     }
 
-    public record Link(int from, String fromPort, int to, String toPort) {
+    public record Link(int from, String fromPort, int to, String toPort, int priority) {
+        public static final int MIN_PRIORITY = -999;
+        public static final int MAX_PRIORITY = 999;
+        private static final Codec<Integer> PRIORITY_CODEC = Codec.of(Codec.INT,
+              Codec.doubleRange(MIN_PRIORITY, MAX_PRIORITY).comapFlatMap(value -> value == Math.rint(value)
+                    ? DataResult.success(value.intValue()) : DataResult.error(() -> "Link priority must be an integer"), Integer::doubleValue));
         static final Codec<Link> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("from").forGetter(Link::from),
               Codec.STRING.fieldOf("from_port").forGetter(Link::fromPort),
               Codec.intRange(1, 65_535).fieldOf("to").forGetter(Link::to),
-              Codec.STRING.fieldOf("to_port").forGetter(Link::toPort)
+              Codec.STRING.fieldOf("to_port").forGetter(Link::toPort),
+              PRIORITY_CODEC.optionalFieldOf("priority", 0).forGetter(Link::priority)
         ).apply(builder, Link::new));
 
-        public Link(int from, int to) { this(from, OUT, to, IN); }
+        public Link {
+            if (priority < MIN_PRIORITY || priority > MAX_PRIORITY) throw new IllegalArgumentException("Link priority out of range");
+        }
+
+        public Link(int from, String fromPort, int to, String toPort) { this(from, fromPort, to, toPort, 0); }
+        public Link(int from, int to) { this(from, OUT, to, IN, 0); }
+
+        public Link withPriority(int priority) { return new Link(from, fromPort, to, toPort, priority); }
+
+        public boolean sameEndpoints(Link other) {
+            return from == other.from && to == other.to && fromPort.equals(other.fromPort) && toPort.equals(other.toPort);
+        }
     }
 
     public static final Codec<GraphDefinition> CODEC = RecordCodecBuilder.create(builder -> builder.group(
@@ -259,7 +277,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         var seen = new HashSet<Link>();
         for (Link link : links) {
             Node from = byId.get(link.from()), to = byId.get(link.to());
-            if (from == null || to == null || from == to || !seen.add(link) || !validLink(from, to, link)) {
+            if (from == null || to == null || from == to || !seen.add(link.withPriority(0)) || !validLink(from, to, link)) {
                 throw new IllegalArgumentException("Invalid link " + link.from() + "/" + link.fromPort() + " → " + link.to() + "/" + link.toPort());
             }
         }

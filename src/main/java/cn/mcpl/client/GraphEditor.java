@@ -280,7 +280,7 @@ final class GraphEditor {
             return;
         }
         var link = new Link(source.node().id(), source.port().id(), target.node().id(), target.port().id());
-        if (!links.contains(link)) {
+        if (links.stream().noneMatch(link::sameEndpoints)) {
             if (links.size() >= GraphDefinition.MAX_LINKS) { message("mcpl.error.limit"); return; }
             if (canReach(link.to(), link.from(), new java.util.HashSet<>())) { message("mcpl.graph.cycle"); return; }
             links.add(link);

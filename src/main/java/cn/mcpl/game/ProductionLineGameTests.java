@@ -2734,6 +2734,41 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void linkPrioritiesRoundTripAndKeepUniqueEndpoints(GameTestHelper helper) {
+        var preset = LineBlueprint.builtin("enrichment").graph();
+        var first = preset.links().getFirst();
+        var second = preset.links().getLast();
+        helper.assertTrue(first.priority() == 0 && second.priority() == 0, "An omitted priority must default to zero");
+        var graph = new GraphDefinition(preset.name(), preset.nodes(), List.of(first.withPriority(10), second.withPriority(-1)),
+              preset.energyFaces(), preset.inferredPorts());
+        var imported = LineBlueprint.decode(new LineBlueprint(graph).encode());
+        helper.assertTrue(imported.graph().equals(graph), "The blueprint lost signed priorities");
+
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        line.importBlueprint(imported);
+        var level = helper.getLevel();
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(restored.graph.definition.equals(graph), "The controller save lost link priorities");
+        var packed = line.packed(level.registryAccess());
+        McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
+        helper.assertTrue(restored.graph.definition.equals(graph), "The packed controller lost link priorities");
+
+        expectInvalidGraph(helper, preset.nodes(), List.of(first, first.withPriority(10), second), "Invalid link");
+        var json = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, graph).getOrThrow().getAsJsonObject();
+        var link = json.getAsJsonArray("links").get(0).getAsJsonObject();
+        for (Number invalid : List.of(1.5, -1_000, 1_000)) {
+            link.addProperty("priority", invalid);
+            helper.assertTrue(GraphDefinition.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), "Invalid priority decoded: " + invalid);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void allBuiltinBlueprintsRoundTripThroughImportAndControllerSave(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
