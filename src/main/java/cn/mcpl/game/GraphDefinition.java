@@ -57,7 +57,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
         OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
         CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
-        INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER);
+        INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER),
+        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
@@ -356,7 +357,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             return node.ports().size() == 3 && in == first && out == Medium.CHEMICAL
                   && second != null && second.input() && second.material().medium() == Medium.CHEMICAL;
         }
-        if (node.machine() == Machine.PURIFYING || node.machine() == Machine.INJECTING || node.machine() == Machine.WASHING) {
+        if (node.machine() == Machine.PURIFYING || node.machine() == Machine.INJECTING || node.machine() == Machine.WASHING
+              || node.machine() == Machine.COMPRESSING || node.machine() == Machine.METALLURGIC_INFUSING) {
             var reagent = node.port(GraphRecipes.SECOND_IN);
             boolean washing = node.machine() == Machine.WASHING;
             return node.ports().size() == 3 && in == (washing ? Medium.CHEMICAL : Medium.ITEM)

@@ -41,7 +41,9 @@ public final class MekDevices {
         INJECTOR("chemical_injection_chamber", true, false, true),
         WASHER("chemical_washer", true, false, true),
         CRYSTALLIZER("chemical_crystallizer", true, false, true),
-        SMELTER("energized_smelter", true, false, true);
+        SMELTER("energized_smelter", true, false, true),
+        COMPRESSOR("osmium_compressor", true, false, true),
+        METALLURGIC_INFUSER("metallurgic_infuser", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -64,6 +66,8 @@ public final class MekDevices {
                 case PURIFIER -> FactoryType.PURIFYING;
                 case INJECTOR -> FactoryType.INJECTING;
                 case SMELTER -> FactoryType.SMELTING;
+                case COMPRESSOR -> FactoryType.COMPRESSING;
+                case METALLURGIC_INFUSER -> FactoryType.INFUSING;
                 default -> null;
             };
         }
@@ -126,6 +130,8 @@ public final class MekDevices {
                 case WASHER -> MekanismConfig.storage.chemicalWasher.get();
                 case CRYSTALLIZER -> MekanismConfig.storage.chemicalCrystallizer.get();
                 case SMELTER -> MekanismConfig.storage.energizedSmelter.get();
+                case COMPRESSOR -> MekanismConfig.storage.osmiumCompressor.get();
+                case METALLURGIC_INFUSER -> MekanismConfig.storage.metallurgicInfuser.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
@@ -278,7 +284,8 @@ public final class MekDevices {
         return Math.max(1, (int) (Math.pow(multiplier(), spec.speed() / 8.0) / baseTicks));
     }
 
-    public static long chemicalCharge(Spec spec, long amount, int period) {
+    public static long chemicalCharge(Type type, Spec spec, long amount, int period, int baseTicks) {
+        if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER) return Math.multiplyExact(amount, baseTicks);
         double mean = Math.pow(multiplier(), (2 * spec.speed() - spec.chemical()) / 8.0);
         return checked(Math.max(1, Math.ceil(amount * (double) period * mean)));
     }
@@ -308,6 +315,8 @@ public final class MekDevices {
             case WASHER -> MekanismConfig.usage.chemicalWasher.get();
             case CRYSTALLIZER -> MekanismConfig.usage.chemicalCrystallizer.get();
             case SMELTER -> MekanismConfig.usage.energizedSmelter.get();
+            case COMPRESSOR -> MekanismConfig.usage.osmiumCompressor.get();
+            case METALLURGIC_INFUSER -> MekanismConfig.usage.metallurgicInfuser.get();
             default -> 0;
         };
     }

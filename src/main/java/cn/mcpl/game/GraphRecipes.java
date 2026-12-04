@@ -143,8 +143,8 @@ public final class GraphRecipes {
             case DISSOLVING -> found instanceof ChemicalDissolutionRecipe recipe ? dissolve(node, input, output, recipe) : null;
             case INFUSING -> found instanceof ChemicalChemicalToChemicalRecipe recipe && recipe.getType() == MekanismRecipeType.CHEMICAL_INFUSING.get()
                   ? infuse(node, input, output, recipe) : null;
-            case PURIFYING, INJECTING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
-                  recipe.getType() == (node.machine() == Machine.PURIFYING ? MekanismRecipeType.PURIFYING.get() : MekanismRecipeType.INJECTING.get())
+            case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
+                  recipe.getType() == recipeType(node.machine())
                   ? itemChemical(node, input, output, recipe) : null;
             case WASHING -> found instanceof FluidChemicalToChemicalRecipe recipe && recipe.getType() == MekanismRecipeType.WASHING.get()
                   ? wash(node, input, output, recipe) : null;
@@ -364,6 +364,8 @@ public final class GraphRecipes {
             case INFUSING -> MekanismRecipeType.CHEMICAL_INFUSING.getRecipes(level);
             case PURIFYING -> MekanismRecipeType.PURIFYING.getRecipes(level);
             case INJECTING -> MekanismRecipeType.INJECTING.getRecipes(level);
+            case COMPRESSING -> MekanismRecipeType.COMPRESSING.getRecipes(level);
+            case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.getRecipes(level);
             case WASHING -> MekanismRecipeType.WASHING.getRecipes(level);
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.getRecipes(level);
             case SMELTING -> MekanismRecipeType.SMELTING.getRecipes(level);
@@ -392,6 +394,8 @@ public final class GraphRecipes {
             case INFUSING -> MekanismRecipeType.CHEMICAL_INFUSING.get();
             case PURIFYING -> MekanismRecipeType.PURIFYING.get();
             case INJECTING -> MekanismRecipeType.INJECTING.get();
+            case COMPRESSING -> MekanismRecipeType.COMPRESSING.get();
+            case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.get();
             case WASHING -> MekanismRecipeType.WASHING.get();
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.get();
             case SMELTING -> MekanismRecipeType.SMELTING.get();

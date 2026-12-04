@@ -92,7 +92,8 @@ final class GraphCapacity {
             Tank tank = node.tanks().get(port.id());
             if (port.input() && operation.perTickChemical() && port.id().equals(GraphRecipes.SECOND_IN)) {
                 try {
-                    units = MekDevices.chemicalCharge(group.spec(), units, period);
+                    units = MekDevices.chemicalCharge(node.definition().machine().device(), group.spec(), units, period,
+                          GraphMachine.basePeriod(node.definition().machine(), operation));
                 } catch (ArithmeticException invalidCharge) {
                     continue;
                 }

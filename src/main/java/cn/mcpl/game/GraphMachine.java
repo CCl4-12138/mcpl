@@ -16,6 +16,7 @@ import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
+import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
@@ -76,7 +77,7 @@ final class GraphMachine {
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
@@ -100,7 +101,7 @@ final class GraphMachine {
             var inputs = new HashMap<>(process.inputs());
             var reagent = tanks.get(GraphRecipes.SECOND_IN);
             try {
-                inputs.computeIfPresent(reagent, (tank, amount) -> MekDevices.chemicalCharge(spec, amount, period));
+                inputs.computeIfPresent(reagent, (tank, amount) -> MekDevices.chemicalCharge(node.machine().device(), spec, amount, period, base));
             } catch (ArithmeticException error) {
                 reason = "recipe";
                 return;
@@ -115,7 +116,8 @@ final class GraphMachine {
         return switch (machine) {
             case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
             case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
-            case PURIFYING, INJECTING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
+            case PURIFYING, INJECTING, COMPRESSING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
+            case METALLURGIC_INFUSING -> TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED;
             case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
             default -> operation.duration();
         };

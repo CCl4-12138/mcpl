@@ -1466,6 +1466,65 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void osmiumCompressorUsesWholeCycleChemicalChargeWithSpeedUpgrade(GameTestHelper helper) {
+        runChemicalFactory(helper, GraphDefinition.Machine.COMPRESSING, Items.GLOWSTONE_DUST,
+              "mekanism:osmium", "mekanism:ingot_refined_glowstone", 200);
+    }
+
+    @GameTest(template = "internal_test")
+    public static void metallurgicInfuserUsesPerOperationChemicalCharge(GameTestHelper helper) {
+        runChemicalFactory(helper, GraphDefinition.Machine.METALLURGIC_INFUSING, Items.CLAY_BALL,
+              "mekanism:bio", "minecraft:slime_ball", 10);
+    }
+
+    private static void runChemicalFactory(GameTestHelper helper, GraphDefinition.Machine machine, net.minecraft.world.item.Item input,
+          String chemicalId, String resultId, int charge) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var solid = new GraphMaterial(Medium.ITEM, net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(input));
+        var chemical = material(Medium.CHEMICAL, chemicalId);
+        var result = material(Medium.ITEM, resultId);
+        var nodes = List.of(external(1, true, solid, "left", 10, 45), external(2, true, chemical, "back", 10, 90),
+              draftNode(3, GraphDefinition.Kind.MACHINE, machine),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 225, 45));
+        var wires = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 4));
+        var graph = GraphDraft.compile(level, "Chemical factory", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(4), Set.of());
+        helper.assertTrue(graph.nodes().getLast().externalPort().material().equals(result), "The native recipe did not resolve through both inlet ports");
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        var type = machine.device();
+        var state = line.graph.nodes.get(3);
+        var speed = type.spec(1, 0, false, false);
+        helper.assertTrue(state.devices().installShared(MekDevices.make(speed, 1), 1, type).equals("mcpl.ok.installed")
+              && state.devices().planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
+              && state.installers().deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
+              && state.installers().request(1, state.installers().previewToken()).equals("mcpl.ok.factory_converted"),
+              "Native machine must accept a basic factory installer");
+        var factory = state.devices().groups().iterator().next();
+        helper.assertTrue(factory.channels() == 3 && factory.spec().speed() == 1 && !type.supports(Upgrade.CHEMICAL),
+              "Factory conversion must preserve speed and obey the native upgrade types");
+        var intake = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var gas = line.chemicalPort(RelativeSide.BACK.getDirection(line.facing()));
+        var outlet = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        var feed = new mekanism.api.chemical.ChemicalStack(chemical.chemical(), 3L * charge);
+        helper.assertTrue(intake.insertItem(0, new ItemStack(input, 3), false).isEmpty() && gas.insertChemical(0, feed, Action.EXECUTE).isEmpty(),
+              "The configured inlets must accept both native ingredients");
+        line.battery.add(line.battery.capacity(), false);
+        line.graph.tick(line, level);
+        helper.assertTrue(factory.batch != null && factory.batch.participants() == 3
+              && factory.batch.process().inputs().get(state.tanks().get(GraphRecipes.SECOND_IN)) == charge,
+              "Each factory lane must reserve exactly its full-cycle native chemical charge");
+        int period = factory.batch.period();
+        for (int tick = 0; tick <= period; tick++) line.graph.tick(line, level);
+        var product = outlet.extractItem(0, 64, false);
+        helper.assertTrue(product.getCount() == 3 && ItemStack.isSameItemSameComponents(product, result.item())
+              && state.tanks().get(GraphRecipes.SECOND_IN).amount() == 0, "Expected exactly three products with all reagent accounted for");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);
