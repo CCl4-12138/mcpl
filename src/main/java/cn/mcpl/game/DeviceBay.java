@@ -24,14 +24,13 @@ final class DeviceBay {
     static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
           .filter(java.util.Objects::nonNull).toList();
     final UpgradePool upgrades = new UpgradePool();
-    private final EnumMap<Type, Allocation> allocations = new EnumMap<>(Type.class);
+    private final EnumMap<Upgrade, UpgradeTarget> allocations = new EnumMap<>(Upgrade.class);
     final TreeMap<Integer, Group> groups = new TreeMap<>();
     private final LineBlockEntity host;
     private final Type nodeDevice;
     private int nextId = 1;
     private boolean returningUpgrades;
 
-    record Allocation(int count, Upgrade upgrade, int level) {}
     private record Move(Group source, Spec destination, int count) {}
 
     static final class Group {
@@ -75,19 +74,10 @@ final class DeviceBay {
         return allocated(type, upgrade) + upgrades.available(type, upgrade);
     }
 
-    Allocation allocation(Type type) { return allocations.get(type); }
+    UpgradeTarget allocation(Upgrade upgrade) { return allocations.get(upgrade); }
 
-    private int required(Type type, Allocation target) {
-        return Math.max(0, allocationDelta(type, target));
-    }
-
-    private int allocationDelta(Type type, Allocation target) {
-        return target.level() * target.count() - allocated(type, target.upgrade());
-    }
-
-    int missing(Type type) {
-        Allocation target = allocations.get(type);
-        return target == null ? 0 : Math.max(0, required(type, target) - upgrades.available(type, target.upgrade()));
+    int missing(UpgradeTarget target) {
+        return Math.max(0, target.required() - held(nodeDevice, target.upgrade()));
     }
 
     int withdrawable(Type type, Upgrade upgrade) {
@@ -111,23 +101,28 @@ final class DeviceBay {
     }
 
     String planNodeAllocation(Type type, int count, Upgrade upgrade, int level) {
-        var target = new Allocation(count, upgrade, level);
+        return planNodeAllocations(type, List.of(new UpgradeTarget(upgrade, count, level)));
+    }
+
+    String planNodeAllocations(Type type, List<UpgradeTarget> targets) {
         if (pendingFactoryConversion() || returningUpgrades) return "mcpl.error.maintenance";
-        if (!validAllocation(type, target)) return "mcpl.error.selection";
-        var pending = allocation(type);
-        if (pending != null && pending.upgrade() != upgrade) return "mcpl.error.pool_pending";
-        allocations.put(type, target);
+        if (!accepts(type) || targets.isEmpty()) return "mcpl.error.selection";
+        var changes = new EnumMap<Upgrade, UpgradeTarget>(Upgrade.class);
+        for (UpgradeTarget target : targets) {
+            if (!validAllocation(target) || changes.putIfAbsent(target.upgrade(), target) != null) return "mcpl.error.selection";
+        }
+        allocations.putAll(changes);
         host.setChanged();
-        return tryAllocation(type, target);
+        return tryAllocations(true);
     }
 
-    boolean cancelAllocation(Type type) {
-        if (allocations.remove(type) == null) return false;
+    void cancelAllocations() {
+        if (allocations.isEmpty()) return;
+        allocations.clear();
         host.setChanged();
-        return true;
     }
 
-    boolean upgradeMaintenancePending() { return returningUpgrades || allocation(nodeDevice) != null; }
+    boolean upgradeMaintenancePending() { return returningUpgrades || !allocations.isEmpty(); }
 
     String returnUpgrades(boolean cancel) {
         if (cancel) {
@@ -137,7 +132,7 @@ final class DeviceBay {
             return "mcpl.ok.cancelled";
         }
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
-        cancelAllocation(nodeDevice);
+        cancelAllocations();
         returningUpgrades = true;
         host.setChanged();
         return finishUpgradeReturn();
@@ -160,51 +155,49 @@ final class DeviceBay {
         return status.isEmpty() ? "mcpl.ok.upgrades_returned" : status;
     }
 
-    private boolean validAllocation(Type type, Allocation target) {
+    private boolean validAllocation(UpgradeTarget target) {
         int machines = count();
-        return accepts(type) && type.supports(target.upgrade()) && target.level() >= 0 && target.level() <= MekDevices.upgradeLimit(target.upgrade())
+        return nodeDevice.supports(target.upgrade()) && target.level() >= 0 && target.level() <= MekDevices.upgradeLimit(target.upgrade())
               && machines > 0 && target.count() >= 0 && target.count() <= machines;
     }
 
-    String allocationStatus(Type type) {
-        Allocation target = allocations.get(type);
-        if (target == null) return "";
-        if (!validAllocation(type, target)) return "mcpl.error.selection";
-        if (missing(type) > 0) return "mcpl.error.pool_shortage";
-        return applyBulkAllocation(type, target, false);
-    }
+    String allocationStatus() { return tryAllocations(false); }
 
-    private String tryAllocation(Type type, Allocation target) {
-        if (!validAllocation(type, target)) {
-            cancelAllocation(type);
-            return "mcpl.error.selection";
-        }
-        if (missing(type) > 0) return "mcpl.error.pool_shortage";
-        String status = applyBulkAllocation(type, target, true);
-        if (!status.isEmpty()) return status;
-        cancelAllocation(type);
+    private String tryAllocations(boolean apply) {
+        if (allocations.isEmpty()) return "";
+        if (allocations.values().stream().anyMatch(target -> missing(target) > 0)) return "mcpl.error.pool_shortage";
+        String status = applyPlan(apply);
+        if (!apply || !status.isEmpty()) return status;
+        cancelAllocations();
         return "mcpl.ok.maintained";
     }
 
-    private String applyBulkAllocation(Type type, Allocation target, boolean apply) {
-        var ordered = new ArrayList<>(groups());
-        Upgrade upgrade = target.upgrade();
-        int level = target.level();
-        // Keep already matching machines in place before redistributing upgrades.
-        ordered.sort(java.util.Comparator.comparingInt(group -> {
-            int current = UpgradePool.count(group.spec(), upgrade);
-            return current == level ? 0 : current > 0 ? 1 : 2;
-        }));
+    private String applyPlan(boolean apply) {
+        var assignments = new ArrayList<Move>();
+        for (Group group : groups()) assignments.add(new Move(group, group.spec(), group.count()));
+        for (UpgradeTarget target : allocations.values()) {
+            // Assign against the proposed specs so all upgrade kinds commit in a single change.
+            Upgrade upgrade = target.upgrade();
+            int level = target.level();
+            assignments.sort(java.util.Comparator.comparingInt(move -> {
+                int current = UpgradePool.count(move.destination(), upgrade);
+                return current == level ? 0 : current > 0 ? 1 : 2;
+            }));
+            var updated = new ArrayList<Move>();
+            int remaining = level == 0 ? 0 : target.count();
+            for (Move move : assignments) {
+                int selected = Math.min(remaining, move.count());
+                remaining -= selected;
+                if (selected > 0) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, level), selected));
+                if (selected < move.count()) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, 0),
+                      move.count() - selected));
+            }
+            assignments = updated;
+        }
         var moves = new ArrayList<Move>();
         var departing = new LinkedHashMap<Group, Integer>();
-        int remaining = level == 0 ? 0 : target.count();
-        for (Group group : ordered) {
-            int selected = Math.min(remaining, group.count());
-            remaining -= selected;
-            addMove(moves, departing, group, MekDevices.withUpgrade(group.spec(), upgrade, level), selected);
-            addMove(moves, departing, group, MekDevices.withUpgrade(group.spec(), upgrade, 0), group.count() - selected);
-        }
-        return applyMoves(type, moves, departing, apply, false);
+        for (Move move : assignments) addMove(moves, departing, move.source(), move.destination(), move.count());
+        return applyMoves(nodeDevice, moves, departing, apply, false);
     }
 
     private String applyMoves(Type type, List<Move> moves, LinkedHashMap<Group, Integer> departing,
@@ -255,7 +248,7 @@ final class DeviceBay {
 
     boolean waitingForMaintenance(Group group) {
         if (group.batch != null) return false;
-        return returningUpgrades ? !MekDevices.counts(group.spec()).isEmpty() : allocationStatus(nodeDevice).equals("mcpl.ok.queued");
+        return returningUpgrades ? !MekDevices.counts(group.spec()).isEmpty() : allocationStatus().equals("mcpl.ok.queued");
     }
 
     String installShared(ItemStack source, int count, Type expected) {
@@ -268,10 +261,8 @@ final class DeviceBay {
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             String limit = installLimit(count);
             if (!limit.isEmpty()) return limit;
-            var pending = allocation(expected);
-            if (pending != null && pending.count() == count()) {
-                pending = new Allocation(pending.count() + count, pending.upgrade(), pending.level());
-            }
+            int existingCount = count();
+            var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!expected.supports(upgrade)) continue;
@@ -281,8 +272,12 @@ final class DeviceBay {
                 int inherited = level * count;
                 if (imported > UpgradePool.MAX_HELD - held(expected, upgrade)) return "mcpl.error.pool_full";
                 int remaining = withdrawable(expected, upgrade) + imported - inherited;
-                int required = pending == null || pending.upgrade() != upgrade ? 0
-                      : Math.max(0, pending.count() * pending.level() - allocated(expected, upgrade) - inherited);
+                var pending = updated.get(upgrade);
+                if (pending != null && pending.count() == existingCount) {
+                    pending = new UpgradeTarget(upgrade, existingCount + count, pending.level());
+                    updated.put(upgrade, pending);
+                }
+                int required = pending == null ? 0 : Math.max(0, pending.required() - allocated(expected, upgrade) - inherited);
                 if (remaining < required) return "mcpl.error.install_upgrade_shortage";
                 if (imported != inherited) stockChanges.put(upgrade, imported - inherited);
             }
@@ -292,7 +287,7 @@ final class DeviceBay {
             long moved = Math.multiplyExact(admission.energy(), count);
             if (!host.energyFits(capacity, moved)) return "mcpl.error.energy";
             stockChanges.forEach((kind, change) -> upgrades.change(expected, kind, change));
-            if (pending != null) allocations.put(expected, pending);
+            allocations.putAll(updated);
             host.battery.setCapacity(capacity);
             host.battery.add(moved, false);
             add(target, count, destination);
@@ -357,8 +352,7 @@ final class DeviceBay {
             MekDevices.counts(group.spec()).forEach((kind, level) -> upgrades.change(type, kind, level * removed));
             decrease(group, removed);
         });
-        Allocation target = allocation(type);
-        if (target != null && !validAllocation(type, target)) cancelAllocation(type);
+        if (allocations.values().stream().anyMatch(target -> !validAllocation(target))) cancelAllocations();
         previousCapacities.forEach((tank, previousCapacity) -> {
             if (tank.capacity() < previousCapacity) ChemicalDisposal.trimExcess(tank);
         });
@@ -413,8 +407,7 @@ final class DeviceBay {
             finishUpgradeReturn();
             return;
         }
-        Allocation target = allocations.get(nodeDevice);
-        if (target != null) tryAllocation(nodeDevice, target);
+        tryAllocations(true);
     }
 
     private Group find(Spec spec) {
@@ -457,14 +450,13 @@ final class DeviceBay {
         CompoundTag availableUpgrades = upgrades.save();
         if (!availableUpgrades.isEmpty()) data.put("upgrade_pool", availableUpgrades);
         CompoundTag targets = new CompoundTag();
-        allocations.forEach((type, target) -> {
+        allocations.forEach((upgrade, target) -> {
             CompoundTag entry = new CompoundTag();
             entry.putInt("count", target.count());
-            entry.putInt("upgrade", target.upgrade().ordinal());
             entry.putInt("level", target.level());
-            targets.put(type.key(), entry);
+            targets.put(upgrade.getSerializedName(), entry);
         });
-        if (!targets.isEmpty()) data.put("upgrade_targets", targets);
+        if (!targets.isEmpty()) data.put("upgrade_plan", targets);
         if (returningUpgrades) data.putBoolean("return_upgrades", true);
         ListTag entries = new ListTag();
         for (Group group : groups()) {
@@ -503,21 +495,21 @@ final class DeviceBay {
         nextId = Math.max(Math.addExact(highest, 1), data.getInt("next"));
         allocations.clear();
         returningUpgrades = data.getBoolean("return_upgrades");
-        if (data.contains("upgrade_targets") && !data.contains("upgrade_targets", Tag.TAG_COMPOUND)) {
+        if (data.contains("upgrade_plan") && !data.contains("upgrade_plan", Tag.TAG_COMPOUND)) {
             throw new IllegalArgumentException("Invalid upgrade targets");
         }
-        CompoundTag targets = data.getCompound("upgrade_targets");
-        for (String key : targets.getAllKeys()) {
-            Type type = MekDevices.type(key);
+        CompoundTag targets = data.getCompound("upgrade_plan");
+        for (Upgrade upgrade : Upgrade.values()) {
+            String key = upgrade.getSerializedName();
+            if (!targets.contains(key)) continue;
             CompoundTag entry = targets.getCompound(key);
-            int kind = entry.getInt("upgrade");
-            if (!NODE_TYPES.contains(type) || !entry.contains("upgrade", Tag.TAG_INT) || kind < 0 || kind >= Upgrade.values().length) {
-                throw new IllegalArgumentException("Invalid upgrade target kind");
+            var target = new UpgradeTarget(upgrade, entry.getInt("count"), entry.getInt("level"));
+            if (!entry.contains("count", Tag.TAG_INT) || !entry.contains("level", Tag.TAG_INT) || !validAllocation(target)) {
+                throw new IllegalArgumentException("Invalid upgrade target");
             }
-            var target = new Allocation(entry.getInt("count"), Upgrade.values()[kind], entry.getInt("level"));
-            if (!validAllocation(type, target)) throw new IllegalArgumentException("Invalid upgrade target");
-            allocations.put(type, target);
+            allocations.put(upgrade, target);
         }
+        if (targets.size() != allocations.size()) throw new IllegalArgumentException("Invalid upgrade target kind");
         if (returningUpgrades && !allocations.isEmpty()) throw new IllegalArgumentException("Conflicting upgrade maintenance");
         for (Type type : NODE_TYPES) {
             for (Upgrade upgrade : Upgrade.values()) {

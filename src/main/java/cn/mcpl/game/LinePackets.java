@@ -1,6 +1,10 @@
 package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
+import io.netty.handler.codec.DecoderException;
+import java.util.ArrayList;
+import java.util.List;
+import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -94,6 +98,37 @@ public final class LinePackets {
         @Override public Type<View> type() { return TYPE; }
     }
 
+    record UpgradePlan(int menu, long session, int sequence, int node, long revision,
+          List<UpgradeTarget> targets) implements CustomPacketPayload {
+        static final Type<UpgradePlan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "upgrade_plan"));
+        static final StreamCodec<RegistryFriendlyByteBuf, UpgradePlan> CODEC = StreamCodec.of(
+              (buf, plan) -> {
+                  buf.writeVarInt(plan.menu);
+                  buf.writeLong(plan.session);
+                  buf.writeVarInt(plan.sequence);
+                  buf.writeVarInt(plan.node);
+                  buf.writeLong(plan.revision);
+                  buf.writeVarInt(plan.targets.size());
+                  for (UpgradeTarget target : plan.targets) {
+                      buf.writeEnum(target.upgrade());
+                      buf.writeVarInt(target.count());
+                      buf.writeVarInt(target.level());
+                  }
+              }, buf -> {
+                  int menu = buf.readVarInt();
+                  long session = buf.readLong();
+                  int sequence = buf.readVarInt();
+                  int node = buf.readVarInt();
+                  long revision = buf.readLong();
+                  int size = buf.readVarInt();
+                  if (size < 1 || size > Upgrade.values().length) throw new DecoderException("Invalid upgrade plan size");
+                  var targets = new ArrayList<UpgradeTarget>(size);
+                  for (int i = 0; i < size; i++) targets.add(new UpgradeTarget(buf.readEnum(Upgrade.class), buf.readVarInt(), buf.readVarInt()));
+                  return new UpgradePlan(menu, session, sequence, node, revision, List.copyOf(targets));
+              });
+        @Override public Type<UpgradePlan> type() { return TYPE; }
+    }
+
     public record Edit(int menu, long session, long revision, int kind, String graph) implements CustomPacketPayload {
         static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
@@ -108,7 +143,7 @@ public final class LinePackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("25");
+        var registrar = event.registrar("26");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);
@@ -117,6 +152,11 @@ public final class LinePackets {
         registrar.playToClient(View.TYPE, View.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.acceptView(data.resolve(menu.view()));
+            }
+        });
+        registrar.playToServer(UpgradePlan.TYPE, UpgradePlan.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.applyUpgrades(context.player(), data);
             }
         });
         registrar.playToServer(Edit.TYPE, Edit.CODEC, (data, context) -> {

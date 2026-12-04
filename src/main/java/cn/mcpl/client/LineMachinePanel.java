@@ -4,6 +4,7 @@ import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.LineMenu;
+import cn.mcpl.game.UpgradeTarget;
 import cn.mcpl.integration.MekDevices;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,6 +25,7 @@ import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.capabilities.chemical.VariableCapacityChemicalTank;
 import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
 import mekanism.common.tile.component.config.DataType;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -58,6 +60,7 @@ final class LineMachinePanel {
     private final EnumMap<Upgrade, UpgradePlan> drafts = new EnumMap<>(Upgrade.class);
     private final EnumMap<Upgrade, MekanismButton> upgradeToggles = new EnumMap<>(Upgrade.class);
     private MekanismButton applyUpgrade, returnUpgrades;
+    private Component applyHelp;
 
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
@@ -81,8 +84,8 @@ final class LineMachinePanel {
         tier = tierPage = 0;
         drafts.clear();
         var upgrades = supportedUpgrades();
-        Upgrade pending = pendingUpgrade();
-        chooseUpgrade(pending != null && upgrades.contains(pending) ? pending : upgrades.stream().findFirst().orElse(null));
+        chooseUpgrade(upgrades.stream().filter(upgrade -> !target(upgrade).isEmpty()).findFirst()
+              .orElseGet(() -> upgrades.stream().findFirst().orElse(null)));
     }
 
     int targetNode() { return LineMenu.GRAPH_TARGET + graphNode.id(); }
@@ -180,6 +183,7 @@ final class LineMachinePanel {
             }
         }
         applyUpgrade = addButton(screen, addWidget, 182, 77, 24, Component.translatable("mcpl.pool.apply"), this::apply);
+        applyHelp = null;
         returnUpgrades = addButton(screen, addWidget, 209, 77, 25, Component.empty(), this::returnUpgrades);
         returnUpgrades.setTooltip(Tooltip.create(Component.translatable("mcpl.pool.return_help")));
         addButton(screen, addWidget, 119, 122, 25, Component.translatable("mcpl.pool.coverage_toggle"), () -> {
@@ -434,14 +438,7 @@ final class LineMachinePanel {
     private CompoundTag pool() { return state().getCompound("upgrade_pools").getCompound(type().key()); }
     private CompoundTag installer() { return state().getCompound("installers"); }
     private CompoundTag balance(Upgrade upgrade) { return pool().getCompound(upgrade.getSerializedName()); }
-    private CompoundTag target() { return pool().getCompound("target"); }
-
-    private Upgrade pendingUpgrade() {
-        var target = target();
-        if (!target.contains("upgrade", Tag.TAG_INT)) return null;
-        int kind = target.getInt("upgrade");
-        return kind >= 0 && kind < Upgrade.values().length ? Upgrade.values()[kind] : null;
-    }
+    private CompoundTag target(Upgrade upgrade) { return balance(upgrade).getCompound("target"); }
 
     private record UpgradePlan(int count, int level) {
         int required() { return count * level; }
@@ -456,8 +453,8 @@ final class LineMachinePanel {
     private UpgradePlan pendingPlan(Upgrade upgrade) {
         var draft = drafts.get(upgrade);
         if (draft != null) return new UpgradePlan(Math.min(draft.count(), stackInfo(ALL_TIERS, upgrade).count()), draft.level());
-        var target = target();
-        return upgrade == pendingUpgrade() ? new UpgradePlan(target.getInt("count"), target.getInt("level")) : null;
+        var target = target(upgrade);
+        return target.isEmpty() ? null : new UpgradePlan(target.getInt("count"), target.getInt("level"));
     }
 
     private int proposedLevel(Upgrade upgrade) {
@@ -489,9 +486,11 @@ final class LineMachinePanel {
     }
 
     private void apply() {
-        var plan = proposedPlan(stackInfo(ALL_TIERS));
-        send(LineMenu.STACK_ALLOCATE, targetNode(), plan.count(), selectedUpgrade.ordinal() << 4 | plan.level());
-        drafts.remove(selectedUpgrade);
+        var targets = new ArrayList<UpgradeTarget>(drafts.size());
+        int count = stackInfo(ALL_TIERS).count();
+        drafts.forEach((upgrade, plan) -> targets.add(new UpgradeTarget(upgrade, Math.min(count, plan.count()), plan.level())));
+        menu.requestUpgrades(targetNode(), targets);
+        drafts.clear();
         syncUpgradeButtons();
     }
 
@@ -503,16 +502,23 @@ final class LineMachinePanel {
     }
 
     private void syncUpgradeButtons() {
-        var stack = stackInfo(ALL_TIERS);
-        Upgrade pending = pendingUpgrade();
-        boolean edited = drafts.containsKey(selectedUpgrade);
-        boolean returning = pool().getBoolean("returning");
-        applyUpgrade.active = !returning && stack.count() > 0 && edited && (pending == null || pending == selectedUpgrade);
-        returnUpgrades.active = returning || pending != null || !drafts.isEmpty()
+        var pool = pool();
+        boolean returning = pool.getBoolean("returning");
+        applyUpgrade.active = !returning && stackInfo(ALL_TIERS).count() > 0 && !drafts.isEmpty();
+        returnUpgrades.active = returning || pool.contains("plan_status") || !drafts.isEmpty()
               || supportedUpgrades().stream().anyMatch(upgrade -> balance(upgrade).getInt("active") > 0);
         returnUpgrades.setMessage(Component.translatable(returning ? "mcpl.pool.undo_return" : "mcpl.pool.return"));
         upgradeToggles.forEach((upgrade, button) -> button.setMessage(Component.translatable(
               proposedLevel(upgrade) == 0 ? "mcpl.pool.disabled" : "mcpl.pool.enabled")));
+        var help = Component.translatable("mcpl.pool.apply_all_help");
+        for (Upgrade upgrade : supportedUpgrades()) {
+            int missing = missing(upgrade, pendingPlan(upgrade));
+            if (missing > 0) help.append("\n").append(Component.translatable("mcpl.pool.missing_kind", upgradeName(upgrade), missing));
+        }
+        if (!help.equals(applyHelp)) {
+            applyHelp = help;
+            applyUpgrade.setTooltip(Tooltip.create(help));
+        }
     }
 
     private static Component upgradeName(Upgrade upgrade) {
@@ -539,9 +545,24 @@ final class LineMachinePanel {
 
     private List<Component> stockTooltip(Upgrade upgrade) {
         var plan = pendingPlan(upgrade);
-        return List.of(upgradeName(upgrade), Component.translatable("mcpl.pool.slot_help"),
-              plan == null ? Component.translatable("mcpl.pool.no_plan")
-                    : Component.translatable("mcpl.pool.plan_summary", plan.count(), plan.level(), plan.required()));
+        var tooltip = new ArrayList<Component>();
+        tooltip.add(upgradeName(upgrade));
+        tooltip.add(Component.translatable("mcpl.pool.slot_help"));
+        if (plan == null) tooltip.add(Component.translatable("mcpl.pool.no_plan"));
+        else {
+            tooltip.add(Component.translatable("mcpl.pool.plan_summary", plan.count(), plan.level(), plan.required()));
+            int missing = missing(upgrade, plan);
+            if (missing > 0) tooltip.add(Component.translatable("mcpl.pool.missing_short", missing).withStyle(ChatFormatting.RED));
+        }
+        return tooltip;
+    }
+
+    private int missing(Upgrade upgrade, UpgradePlan plan) {
+        return plan == null ? 0 : Math.max(0, plan.required() - balance(upgrade).getInt("held"));
+    }
+
+    private long missingKinds() {
+        return supportedUpgrades().stream().filter(upgrade -> missing(upgrade, pendingPlan(upgrade)) > 0).count();
     }
 
     private void send(int action, int target, int count, int options) {
@@ -561,10 +582,10 @@ final class LineMachinePanel {
     void drawBackground(GuiGraphics graphics, int x, int y) {
         if (tab == Tab.UPGRADES && selectedUpgrade != null) {
             graphics.fill(x + 8, y + 40, x + 234, y + 73, 0xffbabeba);
-            graphics.fill(x + 8, y + 94, x + 234, y + 120, 0xffaeaeae);
+            graphics.fill(x + 8, y + 94, x + 234, y + 123, 0xffaeaeae);
             int selectedX = x + upgradeX(supportedUpgrades().indexOf(selectedUpgrade) % UPGRADES_PER_PAGE);
             graphics.fill(selectedX, y + 40, selectedX + 30, y + 73, 0xffa6b5ad);
-            graphics.fill(selectedX, y + 94, selectedX + 30, y + 120, 0xffa6b5ad);
+            graphics.fill(selectedX, y + 94, selectedX + 30, y + 123, 0xffa6b5ad);
         }
     }
 
@@ -646,6 +667,11 @@ final class LineMachinePanel {
             if (!upgradeToggles.containsKey(upgrade)) {
                 centered(graphics, font, Component.literal(Integer.toString(proposedLevel(upgrade))), x + 15, 79, 12);
             }
+            int missing = missing(upgrade, pendingPlan(upgrade));
+            if (missing > 0) {
+                String count = "−" + missing;
+                graphics.drawString(font, count, x + 15 - font.width(count) / 2, 115, 0xff8f2525, false);
+            }
         }
         label(graphics, font, Component.translatable("mcpl.pool.active_title"), 13, 51, 38);
         label(graphics, font, Component.translatable("mcpl.pool.per_machine"), 13, 79, 38);
@@ -664,19 +690,10 @@ final class LineMachinePanel {
 
     private Component planStatus(UpgradePlan plan, CompoundTag balance) {
         if (pool().getBoolean("returning")) return Component.translatable("mcpl.pool.wait_return");
-        Upgrade pending = pendingUpgrade();
-        if (pending != null && pending != selectedUpgrade) {
-            return Component.translatable("mcpl.pool.other_pending", upgradeName(pending));
-        }
-        if (pending != null && !drafts.containsKey(selectedUpgrade)) {
-            var target = target();
-            if (target.getInt("missing") > 0) return Component.translatable("mcpl.pool.missing_short", target.getInt("missing"));
-            String status = target.getString("status");
-            if (status.equals("mcpl.ok.queued")) return Component.translatable("mcpl.pool.wait_batch");
-            return Component.translatable(status.isEmpty() ? "mcpl.pool.wait_apply" : status);
-        }
-        int missing = plan.required() - balance.getInt("held");
-        if (missing > 0) return Component.translatable("mcpl.pool.missing_short", missing);
+        long missing = missingKinds();
+        if (missing > 0) return Component.translatable("mcpl.pool.missing_kinds", missing);
+        var pool = pool();
+        if (drafts.isEmpty() && pool.contains("plan_status")) return queuedStatus(pool.getString("plan_status"));
         int delta = plan.required() - balance.getInt("active");
         if (delta < 0) return Component.translatable("mcpl.pool.refund_preview", -delta);
         if (delta > 0) return Component.translatable("mcpl.pool.assign_preview", delta);
@@ -696,15 +713,17 @@ final class LineMachinePanel {
         String key = Integer.toString(graphNode.id());
         if (!key.equals(view.getString("result_node"))) result = "";
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
-        var target = target();
-        if (!target.isEmpty() && (tab != Tab.UPGRADES || pendingUpgrade() != selectedUpgrade || drafts.containsKey(selectedUpgrade))) {
-            Upgrade pending = pendingUpgrade();
-            Component label = pending == null ? Component.translatable("mcpl.machine.upgrades") : upgradeName(pending);
-            Component state = target.getInt("missing") > 0 ? Component.translatable("mcpl.pool.missing", target.getInt("missing"))
-                  : Component.translatable(target.getString("status").isEmpty() ? "mcpl.pool.wait_apply" : target.getString("status"));
-            return label.copy().append(" · ").append(state);
+        var pool = pool();
+        if (tab != Tab.UPGRADES && pool.contains("plan_status")) {
+            long missing = missingKinds();
+            return missing > 0 ? Component.translatable("mcpl.pool.missing_kinds", missing) : queuedStatus(pool.getString("plan_status"));
         }
         return result.isEmpty() || result.equals("mcpl.ok.queued") || result.equals("mcpl.error.pool_shortage") ? null : Component.translatable(result);
+    }
+
+    private static Component queuedStatus(String status) {
+        if (status.equals("mcpl.ok.queued")) return Component.translatable("mcpl.pool.wait_batch");
+        return Component.translatable(status.isEmpty() || status.equals("mcpl.error.pool_shortage") ? "mcpl.pool.wait_apply" : status);
     }
 
     private static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {

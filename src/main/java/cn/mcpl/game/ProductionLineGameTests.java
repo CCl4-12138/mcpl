@@ -3064,7 +3064,7 @@ public final class ProductionLineGameTests {
         line.battery.add(oldCapacity, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
-              && bay.groups.isEmpty() && bay.allocation(Type.PUMP) == null
+              && bay.groups.isEmpty() && !bay.upgradeMaintenancePending()
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
@@ -3184,13 +3184,13 @@ public final class ProductionLineGameTests {
         helper.assertTrue(sourceBay.allocated(Type.PUMP, Upgrade.FILTER) == 0
               && sourceBay.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 15)) == 15
               && sourceBay.planNodeAllocation(Type.PUMP, 20, Upgrade.FILTER, 1).equals("mcpl.error.pool_shortage")
-              && sourceBay.missing(Type.PUMP) == 4 && sourceBay.held(Type.PUMP, Upgrade.FILTER) == 16,
+              && sourceBay.missing(sourceBay.allocation(Upgrade.FILTER)) == 4 && sourceBay.held(Type.PUMP, Upgrade.FILTER) == 16,
               "A shortage did not preserve the pool and active configuration");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(original.saveCustomOnly(registries), registries);
         var pump = restored.graph.nodes.get(2);
         var bay = pump.devices();
-        helper.assertTrue(!restored.frozen() && bay.missing(Type.PUMP) == 4
+        helper.assertTrue(!restored.frozen() && bay.missing(bay.allocation(Upgrade.FILTER)) == 4
               && bay.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
               "Reload lost the shortage or could not fund the saved target");
         bay.finishMaintenance();
@@ -3205,14 +3205,14 @@ public final class ProductionLineGameTests {
               && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 21,
               "Staged upgrades must remain withdrawable while a batch is active");
         bay.withdraw(Type.PUMP, Upgrade.SPEED, 2);
-        helper.assertTrue(bay.missing(Type.PUMP) == 1 && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
+        helper.assertTrue(bay.missing(bay.allocation(Upgrade.SPEED)) == 1 && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
               "Withdrawing pending stock must refresh the shortage without changing active upgrades");
         bay.finishMaintenance();
         helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch.remaining() == 20, "Queued upgrades changed the current batch");
         filtered.batch.advance(20, 1);
         filtered.batch = null;
         bay.finishMaintenance();
-        helper.assertTrue(bay.allocation(Type.PUMP) != null && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
+        helper.assertTrue(bay.allocation(Upgrade.SPEED) != null && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
               "The plan applied without its missing stock");
         bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed));
         bay.finishMaintenance();
@@ -3242,12 +3242,14 @@ public final class ProductionLineGameTests {
               && bay.installShared(new ItemStack(type.item(2), 2), 2, type).equals("mcpl.ok.installed"),
               "Could not install mixed grades");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem(), 5));
-        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 2).equals("mcpl.error.pool_shortage") && bay.missing(type) == 1,
+        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 2).equals("mcpl.error.pool_shortage")
+              && bay.missing(bay.allocation(Upgrade.SPEED)) == 1,
               "A factory must count as one device for upgrade allocation");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         bay = restored.graph.nodes.get(2).devices();
-        helper.assertTrue(bay.allocation(type) != null && bay.missing(type) == 1, "The node-wide request was not restored");
+        helper.assertTrue(bay.allocation(Upgrade.SPEED) != null && bay.missing(bay.allocation(Upgrade.SPEED)) == 1,
+              "The node-wide request was not restored");
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = restored.getBlockPos().getCenter();
         player.setPos(center.x, center.y, center.z);
@@ -3255,13 +3257,15 @@ public final class ProductionLineGameTests {
         player.containerMenu = menu;
         menu.acceptView(menu.buildView());
         var pool = menu.view().getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
-        var pending = pool.getCompound("target");
-        helper.assertTrue(pending.getInt("upgrade") == Upgrade.SPEED.ordinal() && pending.getInt("count") == 3
+        var pending = pool.getCompound("speed").getCompound("target");
+        helper.assertTrue(pending.getInt("count") == 3
               && pending.getInt("level") == 2 && pending.getInt("missing") == 1
               && pool.getCompound("speed").getInt("active") == 0 && pool.getCompound("speed").getInt("free") == 5,
               "A reopened menu must synchronize the pending plan separately from the active allocation");
-        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.ENERGY, 1).equals("mcpl.error.pool_pending")
-              && bay.allocation(type).upgrade() == Upgrade.SPEED, "Another upgrade must not overwrite a pending plan");
+        helper.assertTrue(bay.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 2, 1),
+                    new UpgradeTarget(Upgrade.SPEED, 1, 2))).equals("mcpl.error.selection")
+              && bay.allocation(Upgrade.SPEED).equals(new UpgradeTarget(Upgrade.SPEED, 3, 2)),
+              "A request containing the same kind twice must leave the pending plan intact");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem()));
         bay.finishMaintenance();
         helper.assertTrue(bay.groups().size() == 2 && bay.groups().stream().allMatch(group -> group.spec().speed() == 2)
@@ -3273,9 +3277,79 @@ public final class ProductionLineGameTests {
         helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage"),
               "The return test must start with a pending change");
         menu.command(player, menu.request(LineMenu.POOL_RETURN, LineMenu.GRAPH_TARGET + 2, 0, 0));
-        helper.assertTrue(bay.allocation(type) == null && bay.allocated(type, Upgrade.SPEED) == 0
+        helper.assertTrue(!bay.upgradeMaintenancePending() && bay.allocated(type, Upgrade.SPEED) == 0
               && bay.withdrawable(type, Upgrade.SPEED) == 6 && menu.getCarried().isEmpty(),
               "Returning upgrades must clear the obsolete plan and refund the active stock to the node");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void upgradePlanAppliesEveryEditedKindTogether(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var type = Type.PUMP;
+        var node = line.graph.nodes.get(2);
+        var bay = node.devices();
+        var energy = MekanismItems.ENERGY_UPGRADE.asItem();
+        var speed = MekanismItems.SPEED_UPGRADE.asItem();
+        helper.assertTrue(bay.installShared(MekDevices.make(type.spec(0, 0, true, false), 4), 4, type).equals("mcpl.ok.installed")
+              && bay.planNodeAllocation(type, 4, Upgrade.FILTER, 1).equals("mcpl.ok.maintained"), "Could not install the filtered pumps");
+        bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 6));
+        bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy));
+        node.input().insert(4_000, false);
+        var active = bay.groups.firstEntry().getValue();
+        active.batch = Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 4, 1, 0);
+        helper.assertTrue(active.batch != null, "Could not start the running batch");
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var position = line.getBlockPos().getCenter();
+        player.setPos(position.x, position.y, position.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = LineMenu.GRAPH_TARGET + 2;
+        var request = menu.upgradeRequest(target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 2),
+              new UpgradeTarget(Upgrade.ENERGY, 3, 2), new UpgradeTarget(Upgrade.FILTER, 2, 1)));
+        var registries = helper.getLevel().registryAccess();
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
+        try {
+            LinePackets.UpgradePlan.CODEC.encode(buf, request);
+            var decoded = LinePackets.UpgradePlan.CODEC.decode(buf);
+            helper.assertTrue(decoded.equals(request), "The packet did not preserve every edit");
+            menu.applyUpgrades(player, decoded);
+        } finally {
+            buf.release();
+        }
+        var pool = menu.buildView().getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
+        helper.assertTrue(pool.getCompound("speed").getCompound("target").getInt("missing") == 2
+              && pool.getCompound("energy").getCompound("target").getInt("missing") == 5
+              && pool.getCompound("filter").getCompound("target").getInt("missing") == 0
+              && bay.allocated(type, Upgrade.FILTER) == 4 && bay.withdrawable(type, Upgrade.FILTER) == 0,
+              "The menu must report both shortages while leaving the funded refund untouched");
+        menu.applyUpgrades(player, menu.upgradeRequest(target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 1))));
+        bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 5));
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var reloaded = restored.graph.nodes.get(2);
+        var planned = reloaded.devices();
+        helper.assertTrue(!restored.frozen() && planned.allocation(Upgrade.SPEED).level() == 1
+              && planned.allocation(Upgrade.ENERGY).count() == 3 && planned.allocation(Upgrade.FILTER).count() == 2
+              && planned.allocationStatus().equals("mcpl.ok.queued"), "Editing one target or reloading lost the other targets or the running batch");
+        planned.finishMaintenance();
+        helper.assertTrue(planned.allocated(type, Upgrade.SPEED) == 0 && planned.allocated(type, Upgrade.FILTER) == 4,
+              "A funded plan changed the active batch");
+        var running = planned.groups.firstEntry().getValue();
+        running.batch.advance(4, 1);
+        running.batch = null;
+        planned.finishMaintenance();
+        helper.assertTrue(!planned.upgradeMaintenancePending() && reloaded.output().amount() == 4 && planned.count() == 4
+              && planned.allocated(type, Upgrade.SPEED) == 4 && planned.withdrawable(type, Upgrade.SPEED) == 2
+              && planned.allocated(type, Upgrade.ENERGY) == 6 && planned.withdrawable(type, Upgrade.ENERGY) == 0
+              && planned.allocated(type, Upgrade.FILTER) == 2 && planned.withdrawable(type, Upgrade.FILTER) == 2,
+              "The whole plan did not settle precisely after the active batch");
         helper.succeed();
     }
 
@@ -3318,9 +3392,9 @@ public final class ProductionLineGameTests {
               "Admission did not return surplus upgrades to pending stock");
         helper.assertTrue(bay.planNodeAllocation(type, 4, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage")
               && bay.installShared(surplus, 1, type).equals("mcpl.error.install_upgrade_shortage")
-              && bay.allocation(type).count() == 4, "An incompatible admission changed or bypassed the full-node plan");
+              && bay.allocation(Upgrade.SPEED).count() == 4, "An incompatible admission changed or bypassed the full-node plan");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(speed));
-        helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed") && bay.allocation(type).count() == 5,
+        helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed") && bay.allocation(Upgrade.SPEED).count() == 5,
               "A funded full-node plan did not expand to the new equipment");
         bay.finishMaintenance();
         helper.assertTrue(bay.allocated(type, Upgrade.SPEED) == 15 && bay.withdrawable(type, Upgrade.SPEED) == 0,
@@ -3543,13 +3617,13 @@ public final class ProductionLineGameTests {
         source.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 2));
         helper.assertTrue(source.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
               && source.planNodeAllocation(type, 6, Upgrade.ENERGY, 2).equals("mcpl.error.pool_shortage")
-              && source.missing(type) == 10, "Grade allocation did not calculate exact demand");
+              && source.missing(source.allocation(Upgrade.ENERGY)) == 10, "Grade allocation did not calculate exact demand");
 
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var machine = restored.graph.nodes.get(2);
         var bay = machine.devices();
-        helper.assertTrue(!restored.frozen() && bay.missing(type) == 10, "Grade allocation was lost on reload");
+        helper.assertTrue(!restored.frozen() && bay.missing(bay.allocation(Upgrade.ENERGY)) == 10, "Grade allocation was lost on reload");
         bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 10));
         bay.finishMaintenance();
         helper.assertTrue(bay.planNodeAllocation(type, 13, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
@@ -3562,7 +3636,7 @@ public final class ProductionLineGameTests {
         running.batch = Batch.start(Work.pair(machine.input(), 1, machine.output(), 1), running.count() * 3, 10, 1);
         helper.assertTrue(running.batch != null && bay.planNodeAllocation(type, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
               "Upgrade reassignment tried to change active machines");
-        bay.cancelAllocation(type);
+        bay.cancelAllocations();
         int retiredSpeed = 0;
         int retiredEnergy = 0;
         for (var group : bay.groups()) {
@@ -3575,7 +3649,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(bay.forceStack(type, 1, 15, cursor::set).equals("mcpl.ok.force_removed"),
               "Factory retrieval did not remove all configurations in the selected grade");
         var returned = cursor.get();
-        helper.assertTrue(bay.allocation(type) == null && returned.is(type.item(1)) && returned.getCount() == 15
+        helper.assertTrue(!bay.upgradeMaintenancePending() && returned.is(type.item(1)) && returned.getCount() == 15
               && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
               && bay.allocated(type, Upgrade.SPEED) == 8 - retiredSpeed && bay.withdrawable(type, Upgrade.ENERGY) == retiredEnergy
               && restored.battery.stored() == bay.capacity() && machine.output().reserved() == 0

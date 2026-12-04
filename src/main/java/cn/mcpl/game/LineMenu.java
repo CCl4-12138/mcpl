@@ -37,7 +37,6 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_CANCEL = 29;
     public static final int STACK_REMOVE = 31;
     public static final int REMOVE_HALF = 8;
-    public static final int STACK_ALLOCATE = 32;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
@@ -103,6 +102,26 @@ public final class LineMenu extends AbstractContainerMenu {
     }
     public LinePackets.Command request(int action, int target, int amount, long options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
+    }
+
+    LinePackets.UpgradePlan upgradeRequest(int node, java.util.List<UpgradeTarget> targets) {
+        return new LinePackets.UpgradePlan(containerId, view.getLong("session"), ++nextSequence, node, view.getLong("graph_revision"), targets);
+    }
+
+    public void requestUpgrades(int node, java.util.List<UpgradeTarget> targets) {
+        if (view.getLong("session") != 0 && !targets.isEmpty()) PacketDistributor.sendToServer(upgradeRequest(node, targets));
+    }
+
+    void applyUpgrades(Player player, LinePackets.UpgradePlan request) {
+        if (line == null || line.frozen() || !stillValid(player) || request.session() != session
+              || request.sequence() <= lastSequence || request.revision() != line.graphRevision()) return;
+        lastSequence = request.sequence();
+        int node = request.node();
+        Type type = nodeType(node);
+        resultNode = nodeKey(node);
+        result = type == null ? "mcpl.error.selection" : nodeBay(node).planNodeAllocations(type, request.targets());
+        updateDelay = 0;
+        broadcastChanges();
     }
 
     public void requestGraph(GraphDefinition graph, long revision) {
@@ -205,13 +224,6 @@ public final class LineMenu extends AbstractContainerMenu {
                 }
                 resultNode = nodeKey(target);
                 yield nodeBay(target).forceStack(type, tier, count, (settings & REMOVE_HALF) != 0, this::setCarried);
-            }
-            case STACK_ALLOCATE -> {
-                Type type = nodeType(target);
-                int kind = settings >> 4 & 15;
-                if (type == null || settings < 0 || settings > 255 || kind >= Upgrade.values().length) yield "mcpl.error.selection";
-                resultNode = nodeKey(target);
-                yield nodeBay(target).planNodeAllocation(type, count, Upgrade.values()[kind], settings & 15);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
@@ -550,25 +562,26 @@ public final class LineMenu extends AbstractContainerMenu {
         for (Type type : DeviceBay.NODE_TYPES) {
             if (!bay.accepts(type)) continue;
             CompoundTag pool = new CompoundTag();
+            boolean hasPlan = false;
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;
                 CompoundTag counts = new CompoundTag();
                 counts.putInt("held", bay.held(type, upgrade));
                 counts.putInt("free", bay.withdrawable(type, upgrade));
                 counts.putInt("active", bay.allocated(type, upgrade));
+                var target = bay.allocation(upgrade);
+                if (target != null) {
+                    hasPlan = true;
+                    var request = new CompoundTag();
+                    request.putInt("count", target.count());
+                    request.putInt("level", target.level());
+                    request.putInt("missing", bay.missing(target));
+                    counts.put("target", request);
+                }
                 pool.put(upgrade.getSerializedName(), counts);
             }
             if (bay.returningUpgrades()) pool.putBoolean("returning", true);
-            var target = bay.allocation(type);
-            if (target != null) {
-                CompoundTag request = new CompoundTag();
-                request.putInt("count", target.count());
-                request.putInt("upgrade", target.upgrade().ordinal());
-                request.putInt("level", target.level());
-                request.putInt("missing", bay.missing(type));
-                request.putString("status", bay.allocationStatus(type));
-                pool.put("target", request);
-            }
+            if (hasPlan) pool.putString("plan_status", bay.allocationStatus());
             pools.put(type.key(), pool);
         }
         view.put("upgrade_pools", pools);
