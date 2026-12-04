@@ -478,6 +478,8 @@ public final class LineMenu extends AbstractContainerMenu {
 
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
+        boolean enabled = view.getBoolean("enabled");
+        view.putLong("energy_used", enabled ? graph.totalEnergyUsed() : 0);
         view.putInt("device_count", line.deviceCount());
         view.putInt("device_limit", McplConfig.controllerDeviceLimit());
         view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
@@ -509,6 +511,7 @@ public final class LineMenu extends AbstractContainerMenu {
             if (node.installers() != null) putFactoryPreview(state, node.installers());
             if (node.processor() != null) state.putString("reason", node.processor().reason());
             if (node.towers() != null) state.put("towers", towerView(node.towers()));
+            if (node.definition().kind() == GraphDefinition.Kind.MACHINE) state.putLong("energy_used", enabled ? graph.energyUsed(id) : 0);
             states.put(Integer.toString(id), state);
         });
         view.put("graph_nodes", states);

@@ -19,6 +19,7 @@ import mekanism.client.gui.element.gauge.GuiChemicalGauge;
 import mekanism.client.gui.element.gauge.GuiFluidGauge;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
+import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.capabilities.chemical.VariableCapacityChemicalTank;
 import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
 import mekanism.common.tile.component.config.DataType;
@@ -87,6 +88,7 @@ final class LineMachinePanel {
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget) {
         tankUpdates.clear();
         displayedTanks = null;
+        addWidget.accept(new GuiEnergyTab(screen, () -> List.of(LineDashboard.energyUsage(state().getLong("energy_used")))));
         for (var page : Tab.values()) {
             var button = addButton(screen, addWidget, tabX(page), 24, tabWidth(page), Component.translatable("mcpl.machine.tab." + page.name()), () -> {
                 tab = page;
@@ -446,8 +448,14 @@ final class LineMachinePanel {
             case EQUIPMENT -> drawEquipment(graphics, font);
             case UPGRADES -> drawUpgrades(graphics, font);
         }
+        String power = LineDashboard.energyUsage(state().getLong("energy_used")).getString();
+        int powerX = WIDTH - 8 - font.width(power);
+        graphics.drawString(font, power, powerX, 225, 0xff333333, false);
         Component status = status();
-        if (status != null) centered(graphics, font, status, WIDTH / 2, 225, WIDTH - 16);
+        if (status != null) {
+            String message = font.plainSubstrByWidth(status.getString(), Math.max(0, powerX - 13));
+            graphics.drawString(font, message, 8, 225, 0xff333333, false);
+        }
     }
 
     private void drawMaterials(GuiGraphics graphics, Font font) {

@@ -16,6 +16,7 @@ import mekanism.client.gui.element.gauge.GaugeType;
 import mekanism.client.gui.element.gauge.GuiFluidGauge;
 import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.slot.SlotType;
+import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.gui.element.text.GuiTextField;
 import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import mekanism.client.gui.element.window.GuiConfirmationDialog.DialogType;
@@ -75,6 +76,7 @@ final class LineTowerPanel {
 
     void addWidgets(LineScreen screen, Consumer<GuiElement> addWidget, IntConsumer openRecovery) {
         rows.clear();
+        addWidget.accept(new GuiEnergyTab(screen, () -> List.of(LineDashboard.energyUsage(tankView().getLong("energy_used")))));
         addWidget.accept(gauge(screen, true, 14));
         addWidget.accept(gauge(screen, false, 133));
         addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.IN), 13, 91));
@@ -280,8 +282,9 @@ final class LineTowerPanel {
             centered(graphics, font, Component.literal(Math.round(current.getDouble("temperature")) + " K"), 87, 51, 90);
             centered(graphics, font, Component.translatable(current.getBoolean("heater") ? "mcpl.tower.supplied" : "mcpl.tower.no_heater",
                   current.getLong("supplied"), current.getLong("power")), 87, 84, 96);
-            centered(graphics, font, Component.translatable("mcpl.tower.produced", current.getLong("produced")), 87, 122, 156);
+            centered(graphics, font, Component.translatable("mcpl.tower.produced", current.getLong("produced")), 48, 122, 80);
         }
+        centered(graphics, font, LineDashboard.energyUsage(tankView().getLong("energy_used")), 126, 122, 82);
         centered(graphics, font, Component.translatable("mcpl.tower.count", entries.size(), TowerAssembly.MAX_PER_NODE), 205, 167, 72);
         String result = result();
         if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), 86, 133, 156);

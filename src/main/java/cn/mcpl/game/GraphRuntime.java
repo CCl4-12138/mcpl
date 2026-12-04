@@ -48,6 +48,8 @@ final class GraphRuntime {
     private final long[] average;
     private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
     private java.util.Set<Integer> powerLimited = java.util.Set.of();
+    private Map<Integer, Long> energyUsed = Map.of();
+    private long totalEnergyUsed;
     private boolean hadWork;
     private boolean hadOutput;
 
@@ -248,6 +250,8 @@ final class GraphRuntime {
         for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
         power.apply(host, energy);
         powerLimited = power.limitedNodes();
+        energyUsed = power.energyUsed();
+        totalEnergyUsed = power.totalEnergyUsed();
         for (var outlet : outlets.values()) {
             outlet.average = smooth(outlet.average, outlet.extracted);
             outlet.extracted = 0;
@@ -346,6 +350,8 @@ final class GraphRuntime {
 
     long extractionRate(int node) { return outlets.get(node).average; }
     boolean powerLimited(int node) { return powerLimited.contains(node); }
+    long energyUsed(int node) { return energyUsed.getOrDefault(node, 0L); }
+    long totalEnergyUsed() { return totalEnergyUsed; }
 
     long moved(int link) { return moved[link]; }
     long average(int link) { return average[link]; }

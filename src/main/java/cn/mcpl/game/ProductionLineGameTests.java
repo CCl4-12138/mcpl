@@ -665,6 +665,64 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void instantaneousPowerReportsActualDebitsPerNode(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var recipe = LineBlueprint.builtin("enrichment").graph();
+        var evaporation = LineBlueprint.builtin("fusion_fuel").graph().nodes().stream()
+              .filter(node -> node.id() == 5).findFirst().orElseThrow();
+        var nodes = new java.util.ArrayList<>(recipe.nodes());
+        nodes.add(evaporation);
+        line.replaceGraph(new GraphDefinition("Power metering", nodes, recipe.links()));
+        var graph = line.graph;
+        var enrichment = graph.nodes.get(2);
+        var model = Type.ENRICHER;
+        helper.assertTrue(enrichment.devices().installShared(new ItemStack(model.item()), 1, model).equals("mcpl.ok.installed")
+              && enrichment.devices().installShared(new ItemStack(model.item(1)), 1, model).equals("mcpl.ok.installed"),
+              "Could not install both enrichment groups");
+        enrichment.input().insert(12, false);
+        long machineUsage = enrichment.devices().groups().stream()
+              .mapToLong(group -> group.channels() * MekDevices.stepCost(model, group.spec())).sum();
+        var towers = graph.nodes.get(5).towers();
+        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
+        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, 10_000);
+        towers.towers.put(first.id, first);
+        towers.towers.put(second.id, second);
+        helper.assertTrue(towers.attach(first.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.attach(second.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.power(first.id, 1_000).equals("mcpl.ok.power") && towers.power(second.id, 2_000).equals("mcpl.ok.power"),
+              "Could not set up both tower heaters");
+
+        var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), line);
+        var previous = menu.buildView();
+        line.battery.add(1_000_000, false);
+        long before = line.battery.stored();
+        graph.tick(line, helper.getLevel());
+        var view = menu.buildView();
+        var meters = view.getCompound("graph_nodes");
+        long heaterUsage = first.supplied + second.supplied;
+        helper.assertTrue(heaterUsage == 3_000 && meters.getCompound("5").getLong("energy_used") == heaterUsage
+              && meters.getCompound("2").getLong("energy_used") == machineUsage
+              && view.getLong("energy_used") == machineUsage + heaterUsage && view.getLong("energy_used") == before - line.battery.stored(),
+              "The displayed total must equal actual battery debits grouped by node");
+        helper.assertTrue(LinePackets.View.update(1, previous, view).resolve(previous).equals(view),
+              "The menu update must synchronize both power readings");
+
+        line.togglePause();
+        var paused = menu.buildView();
+        helper.assertTrue(paused.getLong("energy_used") == 0 && paused.getCompound("graph_nodes").getCompound("2").getLong("energy_used") == 0,
+              "Pausing must immediately clear the displayed draw");
+        graph.tick(line, helper.getLevel());
+        line.togglePause();
+        line.battery.spend(line.battery.stored());
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.totalEnergyUsed() == 0 && graph.energyUsed(2) == 0 && graph.energyUsed(5) == 0,
+              "Power requests with an empty battery must produce a zero reading");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void flowDiagnosticsIdentifyTheBlockedByproductAndMissingSunlight(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "fusion_fuel");

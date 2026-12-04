@@ -148,6 +148,10 @@ final class LineDashboard {
         return EnergyDisplay.of(LinePort.ENERGY.amount(view), LinePort.ENERGY.capacity(view)).getTextComponent();
     }
 
+    static Component energyUsage(long joulesPerTick) {
+        return Component.translatable("mcpl.energy.usage", EnergyDisplay.of(joulesPerTick).getTextComponent());
+    }
+
     private static boolean active(CompoundTag view) {
         return view.getBoolean("enabled") && (view.getBoolean("processing") || view.getBoolean("output_active"));
     }
@@ -177,7 +181,10 @@ final class LineDashboard {
         drawLabels(graphics, font, inputs, GRAPH_INPUT_X);
         drawLabels(graphics, font, outputs, graphOutputStart());
         graphics.fill(9, 112, 13, 116, active(view) ? 0xff3e852f : 0xff846937);
-        String text = font.plainSubstrByWidth(Component.translatable(status(view)).getString(), 144);
+        String power = energyUsage(view.getLong("energy_used")).getString();
+        int powerX = WIDTH - 8 - font.width(power);
+        graphics.drawString(font, power, powerX, 110, TEXT, false);
+        String text = font.plainSubstrByWidth(Component.translatable(status(view)).getString(), Math.max(0, powerX - 22));
         graphics.drawString(font, text, 17, 110, TEXT, false);
     }
 

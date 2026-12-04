@@ -3,7 +3,9 @@ package cn.mcpl.game;
 import cn.mcpl.core.EnergyScheduler;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntConsumer;
 
 final class LinePower {
@@ -11,6 +13,8 @@ final class LinePower {
 
     private final List<Job> jobs = new ArrayList<>();
     private final java.util.Set<Integer> limitedNodes = new java.util.HashSet<>();
+    private final Map<Integer, Long> energyUsed = new HashMap<>();
+    private long totalEnergyUsed;
     private int remainingWork = 65_536;
 
     int limit(int requested) { return Math.min(requested, remainingWork); }
@@ -23,6 +27,8 @@ final class LinePower {
     }
 
     java.util.Set<Integer> limitedNodes() { return limitedNodes; }
+    Map<Integer, Long> energyUsed() { return energyUsed; }
+    long totalEnergyUsed() { return totalEnergyUsed; }
 
     void apply(LineBlockEntity host, EnergyScheduler scheduler) {
         jobs.sort(Comparator.comparingLong(job -> job.request().id()));
@@ -34,8 +40,17 @@ final class LinePower {
         for (int offset = 0; offset < jobs.size(); offset++) {
             int i = (start + offset) % jobs.size();
             var job = jobs.get(i);
-            if (grants[i] < job.request().maximum()) limitedNodes.add((int) (job.request().id() >>> 32));
-            if (grants[i] != 0) job.work().accept(grants[i]);
+            int node = (int) (job.request().id() >>> 32);
+            if (grants[i] < job.request().maximum()) limitedNodes.add(node);
+            if (grants[i] == 0) continue;
+            // A job may use fewer steps than it was granted if it runs out of material, space or work budget.
+            long before = host.battery.stored();
+            job.work().accept(grants[i]);
+            long used = before - host.battery.stored();
+            if (used > 0) {
+                energyUsed.merge(node, used, Long::sum);
+                totalEnergyUsed += used;
+            }
         }
         if (scheduler.cursor() != cursor || scheduler.waiting() != waiting) host.setChanged();
     }
