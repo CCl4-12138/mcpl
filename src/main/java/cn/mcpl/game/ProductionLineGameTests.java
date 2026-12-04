@@ -2,6 +2,7 @@ package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
+import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.RotaryMode;
 import cn.mcpl.game.GraphMaterial.Medium;
@@ -2377,6 +2378,19 @@ public final class ProductionLineGameTests {
 
     @GameTest(template = "internal_test")
     public static void nucleosynthesizerUsesRecipeDurationAndResumesAfterPowerLoss(GameTestHelper helper) {
+        verifyNucleosynthesis(helper, 0, 1);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void largeNucleosynthesizerRunsParallelSynthesisAndRestoresTheBatch(GameTestHelper helper) {
+        if (Type.NUCLEOSYNTHESIZER.available(DeviceGroup.LARGE_VARIANT)) {
+            verifyNucleosynthesis(helper, DeviceGroup.LARGE_VARIANT, 2);
+        }
+        helper.succeed();
+    }
+
+    private static void verifyNucleosynthesis(GameTestHelper helper, int tier, int operations) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
@@ -2394,7 +2408,7 @@ public final class ProductionLineGameTests {
         line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
         var node = line.graph.nodes.get(3);
         var type = machine.device();
-        helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+        helper.assertTrue(node.devices().installShared(new ItemStack(type.item(tier)), 1, type).equals("mcpl.ok.installed")
               && !type.supportsFactories() && !type.supports(Upgrade.SPEED) && !type.supports(Upgrade.ENERGY)
               && type.supports(Upgrade.MUFFLING), "The synthesis node must obey its native muffling-only upgrade support");
         var feed = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
@@ -2407,12 +2421,12 @@ public final class ProductionLineGameTests {
         helper.assertTrue(group.batch == null && node.input().amount() == 2
               && node.tanks().get(GraphRecipes.SECOND_IN).amount() == 8, "Power starvation must leave both inputs intact");
         long cost = MekDevices.stepCost(type, group.spec());
-        line.battery.add(cost * 4, false);
+        line.battery.add(cost * 4 * operations, false);
         for (int tick = 0; tick < 7; tick++) line.graph.tick(line, level);
         var batch = group.batch;
         helper.assertTrue(batch != null && batch.period() == 1_000 && batch.stepCost() == cost && line.battery.stored() == 0
-              && batch.state().buckets().equals(java.util.Map.of(4, 1)) && node.output().amount() == 0,
-              "One diamond batch must take the declared 1000 ticks and pause after exactly four paid steps");
+              && batch.state().buckets().equals(java.util.Map.of(4, operations)) && node.output().amount() == 0,
+              "The diamond batch must take the declared 1000 ticks and pause after exactly four paid steps per operation");
 
         var copy = new BlockPos(3, 1, 1);
         helper.setBlock(copy, McplMod.CONTROLLER.get());
@@ -2420,14 +2434,13 @@ public final class ProductionLineGameTests {
         restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
         helper.assertTrue(!restored.frozen(), "The interrupted synthesis must restore");
         var resumed = restored.graph.nodes.get(3);
-        restored.battery.add(cost * 996, false);
+        restored.battery.add(cost * 996 * operations, false);
         for (int tick = 0; tick < 996; tick++) restored.graph.tick(restored, level);
         restored.graph.tick(restored, level);
         var result = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
-        helper.assertTrue(result.is(Items.DIAMOND) && result.getCount() == 1 && resumed.input().amount() == 1
-              && resumed.tanks().get(GraphRecipes.SECOND_IN).amount() == 4 && restored.battery.stored() == 0,
-              "Only the resumed operation should complete, with exactly four mB antimatter and 1000 paid steps");
-        helper.succeed();
+        helper.assertTrue(result.is(Items.DIAMOND) && result.getCount() == operations && resumed.input().amount() == 2 - operations
+              && resumed.tanks().get(GraphRecipes.SECOND_IN).amount() == 8 - 4 * operations && restored.battery.stored() == 0,
+              "Only the resumed operations should complete, with exactly four mB antimatter and 1000 paid steps per operation");
     }
 
     @GameTest(template = "internal_test")
@@ -4032,6 +4045,128 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void largeEquipmentUsesNativeVariantsAndSharedControllerSlots(GameTestHelper helper) {
+        int large = DeviceGroup.LARGE_VARIANT;
+        boolean loaded = ModList.get().isLoaded("mekmm");
+        var variants = Set.of(Type.SEPARATOR, Type.ROTARY, Type.ACTIVATOR, Type.INFUSER, Type.PIGMENT_MIXER, Type.NUCLEOSYNTHESIZER);
+        for (Type type : Type.values()) {
+            helper.assertTrue(type.available(large) == (loaded && variants.contains(type)), "Incorrect large equipment availability: " + type);
+            if (type.available(large)) {
+                var admission = MekDevices.read(new ItemStack(type.item(large)));
+                helper.assertTrue(admission.type() == type && admission.spec().large() && !type.supportsFactories(),
+                      "Large equipment must use the existing node without adding factory grades: " + type);
+            }
+        }
+        if (loaded) {
+            var separator = Type.SEPARATOR.spec(0, 0, false, false).withTier(large);
+            helper.assertTrue(MekDevices.immediateOperations(separator) == 4
+                  && MekDevices.immediateOperations(Type.SEPARATOR.spec(2, 0, false, false).withTier(large)) == 32,
+                  "Large separator must follow its native Speed upgrade curve");
+            helper.assertTrue(Type.ACTIVATOR.supports(large, Upgrade.SPEED) && !Type.ACTIVATOR.supports(0, Upgrade.SPEED)
+                  && MekDevices.solarParallelism(Type.ACTIVATOR.spec(2, 0, false, false).withTier(large)) == 4
+                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withTier(large), 1_000) == 64,
+                  "The large activator and nucleosynthesizer must keep their native processing differences");
+            withDeviceLimits(3, 10, () -> verifyLargeEquipment(helper, large));
+        }
+        helper.succeed();
+    }
+
+    private static void verifyLargeEquipment(GameTestHelper helper, int large) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(3);
+        var bay = node.devices();
+        var type = Type.SEPARATOR;
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the standard separator");
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        menu.setCarried(new ItemStack(type.item(large), 3));
+        int target = LineMenu.GRAPH_TARGET + 3;
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        var view = menu.buildView();
+        helper.assertTrue(bay.count() == 3 && menu.getCarried().getCount() == 1 && view.getInt("device_count") == 3
+              && view.getInt("device_slots_used") == 9 && view.getInt("device_limit") == 10
+              && node.input().capacity() == 49_000_000, "Mixed devices must expose actual count, weighted slots and combined tank capacity");
+        var other = line.graph.nodes.get(4).devices();
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.error.node_device_limit")
+              && other.installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER).equals("mcpl.ok.installed")
+              && bay.installShared(menu.getCarried(), 1, type).equals("mcpl.error.device_limit"),
+              "The node ceiling counts devices and the controller ceiling counts weighted slots");
+        node.input().insert(200, false);
+        line.battery.add(line.battery.capacity(), false);
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(node.input().amount() == 182 && node.output().amount() == 18
+              && node.tanks().get(GraphRecipes.SECONDARY).amount() == 9,
+              "One standard and two large separators must jointly perform nine water operations in one tick");
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        helper.assertTrue(!restored.frozen() && restored.deviceCount() == 4 && restored.deviceSlotsUsed() == 10
+              && restored.graph.nodes.get(3).input().amount() == 182, "The large variant and weighted limits must survive reloading");
+        menu.setCarried(ItemStack.EMPTY);
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 2, large | LineMenu.REMOVE_HALF));
+        helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
+              && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 25_000_000,
+              "Taking half the large stack must return a large block and release exactly four controller slots");
+    }
+
+    @GameTest(template = "internal_test")
+    public static void largeSolarEquipmentWorksWithPartiallyCoveredPanels(GameTestHelper helper) {
+        int large = DeviceGroup.LARGE_VARIANT;
+        var type = Type.ACTIVATOR;
+        if (!type.available(large)) {
+            helper.succeed();
+            return;
+        }
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(8);
+        var bay = node.devices();
+        helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(type.item(large)), 1, type).equals("mcpl.ok.installed")
+              && bay.eligible(Upgrade.SPEED) == 1, "Only the large activator should receive Speed upgrades");
+        var level = helper.getLevel();
+        long time = level.getDayTime();
+        SolarConditions.VariantRates open;
+        try {
+            level.setDayTime(6000);
+            level.updateSkyBrightness();
+            open = SolarConditions.measureVariants(level, line.getBlockPos(), bay.groups());
+        } finally {
+            level.setDayTime(time);
+            level.updateSkyBrightness();
+        }
+        helper.setBlock(pos.above(3), Blocks.STONE);
+        helper.runAfterDelay(10, () -> {
+            long previous = level.getDayTime();
+            try {
+                level.setDayTime(6000);
+                level.updateSkyBrightness();
+                var covered = SolarConditions.measureVariants(level, line.getBlockPos(), bay.groups());
+                helper.assertTrue(open.standard() > 0 && covered.standard() == 0 && covered.large() > 0 && covered.large() < open.large(),
+                      "A roof over the center must stop the standard activator and slow the partly shaded large activator: " + open + " -> " + covered);
+                node.input().insert(1_000, false);
+                for (int tick = 0; tick < Work.ticks(covered.large()) + 1; tick++) line.graph.tick(line, level);
+                helper.assertTrue(node.output().amount() > 0 && line.graph.totalEnergyUsed() == 0,
+                      "The partly covered large activator must process with sunlight alone");
+            } finally {
+                level.setDayTime(previous);
+                level.updateSkyBrightness();
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryInstallationUsesAvailableControllerSlots(GameTestHelper helper) {
         withDeviceLimits(64, 67, () -> rotaryInstallationNearLimit(helper));
     }
@@ -4131,7 +4266,7 @@ public final class ProductionLineGameTests {
                 restored.loadWithComponents(saved, registries);
                 var reloaded = restored.graph.nodes.get(2);
                 helper.assertTrue(!restored.frozen() && restored.deviceCount() == 6 && reloaded.input().amount() == 17
-                      && reloaded.devices().deviceSlotsRemaining() == 0, "A lower limit must leave existing equipment and stock intact");
+                      && reloaded.devices().deviceSlotsRemaining(0) == 0, "A lower limit must leave existing equipment and stock intact");
                 var stack = new ItemStack(type.item());
                 helper.assertTrue(reloaded.devices().installShared(stack, 1, type).equals("mcpl.error.device_limit")
                       && reloaded.devices().forceStack(type, 0, 6, true, ignored -> {}).equals("mcpl.ok.force_removed")

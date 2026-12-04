@@ -153,7 +153,7 @@ final class ItemMachineRuntime {
             CompoundTag entry = (CompoundTag) raw;
             var group = devices.groups.get(entry.getInt("group"));
             if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid item processing batch group");
-            group.batch = BatchSaves.load(entry, input, output, group.count() * group.operationsPerDevice());
+            group.batch = BatchSaves.load(entry, input, output, group.operationsFor(group.count()));
         }
         installers.load(data.getCompound("installers"));
     }

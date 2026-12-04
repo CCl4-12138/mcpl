@@ -58,7 +58,8 @@ final class GraphCapacity {
                 sample(estimates, GraphDefinition.OUT, tower.output, false, operations, Math.max(1, operations), output);
             }
         } else {
-            double sunlight = definition.machine() == Machine.ACTIVATING ? SolarConditions.measure(level, host.getBlockPos()).rate() : 0;
+            var sunlight = definition.machine() == Machine.ACTIVATING
+                  ? SolarConditions.measureVariants(level, host.getBlockPos(), node.devices().groups()) : SolarConditions.VariantRates.ZERO;
             for (var group : node.devices().groups()) {
                 var spec = group.spec();
                 if (definition.machine() == Machine.PUMP && !spec.filter()) continue;
@@ -69,7 +70,7 @@ final class GraphCapacity {
                         period = MekDevices.pumpPeriod(spec);
                         operations = rated(group, 1, period);
                     }
-                    case ACTIVATING -> operations = variableRate(sunlight) * group.count();
+                    case ACTIVATING -> operations = variableRate(sunlight.forGroup(group)) * group.operationsFor(group.count());
                     case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = GraphMachine.immediateOperations(group);
                     default -> {
                         int base = GraphMachine.basePeriod(definition.machine(), operation);
@@ -77,7 +78,7 @@ final class GraphCapacity {
                         operations = rated(group, MekDevices.progressOperations(spec, base), period);
                     }
                 }
-                double batch = definition.machine() == Machine.ACTIVATING ? Math.max(group.count(), operations) : operations * period;
+                double batch = definition.machine() == Machine.ACTIVATING ? Math.max(group.operationsFor(group.count()), operations) : operations * period;
                 addRecipeRates(estimates, node, operation, group, period, operations, batch);
             }
         }

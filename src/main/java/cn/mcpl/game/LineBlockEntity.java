@@ -101,7 +101,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         return graph.deviceBays().stream().mapToInt(DeviceBay::count).sum();
     }
 
-    int deviceSlotsRemaining() { return Math.max(0, McplConfig.controllerDeviceLimit() - deviceCount()); }
+    int deviceSlotsUsed() { return graph.deviceBays().stream().mapToInt(DeviceBay::deviceSlotsUsed).sum(); }
+
+    int deviceSlotsRemaining() { return Math.max(0, McplConfig.controllerDeviceLimit() - deviceSlotsUsed()); }
 
     long deviceCapacity() { return deviceCapacity(graph); }
 
@@ -365,7 +367,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
               .getOrThrow(IllegalArgumentException::new);
         var restored = new GraphRuntime(this, definition, data);
         restored.load(data);
-        if (restored.deviceBays().stream().mapToInt(DeviceBay::count).sum() > McplConfig.HARD_CONTROLLER_DEVICE_LIMIT) {
+        if (restored.deviceBays().stream().mapToInt(DeviceBay::deviceSlotsUsed).sum() > McplConfig.HARD_CONTROLLER_DEVICE_LIMIT) {
             throw new IllegalArgumentException("Too many installed devices");
         }
         long capacity = Math.max(deviceCapacity(restored), stored);

@@ -34,7 +34,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_DEPOSIT = 26;
     public static final int FACTORY_WITHDRAW = 27;
     public static final int STACK_REMOVE = 31;
-    public static final int REMOVE_HALF = 8;
+    public static final int REMOVE_HALF = 16;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
@@ -217,7 +217,7 @@ public final class LineMenu extends AbstractContainerMenu {
             case STACK_REMOVE -> {
                 Type type = nodeType(target);
                 int tier = settings & ~REMOVE_HALF;
-                if (type == null || tier < 0 || tier >= type.tierCount() || !getCarried().isEmpty()) {
+                if (type == null || !type.available(tier) || !getCarried().isEmpty()) {
                     yield "mcpl.error.selection";
                 }
                 resultNode = nodeKey(target);
@@ -292,8 +292,9 @@ public final class LineMenu extends AbstractContainerMenu {
         Slot slot = source == -1 ? null : slots.get(source);
         ItemStack stack = slot == null ? getCarried() : slot.getItem();
         var bay = nodeBay(node);
-        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining()) : count;
-        if (count == 0 && !stack.isEmpty() && installed == 0) return bay.installLimit(1);
+        int tier = type.tierOf(stack);
+        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining(tier)) : count;
+        if (count == 0 && !stack.isEmpty() && installed == 0) return bay.installLimit(tier, 1);
         String status = bay.installShared(stack, installed, type);
         if (status.equals("mcpl.ok.installed")) {
             ItemStack remainder = stack.copyWithCount(stack.getCount() - installed);
@@ -478,6 +479,7 @@ public final class LineMenu extends AbstractContainerMenu {
         boolean enabled = view.getBoolean("enabled");
         view.putLong("energy_used", enabled ? graph.totalEnergyUsed() : 0);
         view.putInt("device_count", line.deviceCount());
+        view.putInt("device_slots_used", line.deviceSlotsUsed());
         view.putInt("device_limit", McplConfig.controllerDeviceLimit());
         view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
         view.put("graph", graph.definitionTag());

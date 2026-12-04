@@ -1,5 +1,6 @@
 package cn.mcpl.integration;
 
+import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -97,13 +98,21 @@ public final class MekDevices {
 
         public Item item(int tier) {
             if (tier == 0) return item();
-            Item factory = tier > 0 && tier <= MekAddonFactories.MAX_TIER ? factoryItem(tier) : Items.AIR;
-            if (factory == Items.AIR) throw new IllegalArgumentException("Unavailable factory tier");
-            return factory;
+            Item variant = variant(tier);
+            if (variant == Items.AIR) throw new IllegalArgumentException("Unavailable machine variant");
+            return variant;
         }
 
-        int tierOf(ItemStack stack) {
+        private Item variant(int tier) {
+            if (tier == DeviceGroup.LARGE_VARIANT) return MekLargeMachines.item(this);
+            return tier > 0 && tier <= MekAddonFactories.MAX_TIER ? factoryItem(tier) : Items.AIR;
+        }
+
+        public boolean available(int tier) { return tier == 0 || variant(tier) != Items.AIR; }
+
+        public int tierOf(ItemStack stack) {
             if (stack.is(item())) return 0;
+            if (!stack.isEmpty() && stack.is(MekLargeMachines.item(this))) return DeviceGroup.LARGE_VARIANT;
             for (int tier = 1; tier <= MekAddonFactories.MAX_TIER; tier++) {
                 Item factory = factoryItem(tier);
                 if (factory == Items.AIR) break;
@@ -119,7 +128,7 @@ public final class MekDevices {
         }
 
         public int channels(int tier) {
-            return 1 + tier * 2;
+            return tier == DeviceGroup.LARGE_VARIANT ? 1 : 1 + tier * 2;
         }
 
         public int installerSource(ItemStack stack) {
@@ -130,17 +139,28 @@ public final class MekDevices {
             return -1;
         }
         public boolean supports(Upgrade upgrade) {
+            return supports(0, upgrade) || supports(DeviceGroup.LARGE_VARIANT, upgrade)
+                  || isStackingUpgrade(upgrade) && supports(tierCount() - 1, upgrade);
+        }
+
+        private boolean standardSupports(Upgrade upgrade) {
             return switch (upgrade) {
                 case SPEED, ENERGY -> standard;
                 case CHEMICAL -> this == DISSOLUTION || this == PURIFIER || this == INJECTOR;
                 case FILTER -> filter;
                 case MUFFLING -> muffling;
-                default -> isStackingUpgrade(upgrade) && supports(tierCount() - 1, upgrade);
+                default -> false;
             };
         }
 
         public boolean supports(int tier, Upgrade upgrade) {
-            if (!isStackingUpgrade(upgrade)) return supports(upgrade);
+            if (tier == DeviceGroup.LARGE_VARIANT) {
+                if (!standardSupports(upgrade) && !(this == ACTIVATOR && (upgrade == Upgrade.SPEED || upgrade == Upgrade.MUFFLING))) return false;
+                if (!(variant(tier) instanceof BlockItem block)) return false;
+                var attributes = Attribute.get(block.getBlock(), AttributeUpgradeSupport.class);
+                return attributes != null && attributes.supportedUpgrades().contains(upgrade);
+            }
+            if (!isStackingUpgrade(upgrade)) return standardSupports(upgrade);
             // These two immediate factory classes only read Speed for their operations per tick.
             if (tier <= MekAddonFactories.STANDARD_COUNT || this == WASHER || this == CENTRIFUGE) return false;
             Item factory = factoryItem(tier);
@@ -150,12 +170,16 @@ public final class MekDevices {
         }
 
         public boolean valid(Spec spec) {
-            return path.equals(spec.type()) && (spec.tier() == 0 || factoryItem(spec.tier()) != Items.AIR) && (standard || spec.speed() == 0 && spec.energy() == 0)
-                  && spec.speed() <= upgradeLimit(Upgrade.SPEED) && spec.energy() <= upgradeLimit(Upgrade.ENERGY)
-                  && spec.chemical() <= upgradeLimit(Upgrade.CHEMICAL) && (supports(Upgrade.CHEMICAL) || spec.chemical() == 0)
-                  && (filter || !spec.filter()) && (muffling || !spec.muffling())
+            return path.equals(spec.type()) && available(spec.tier())
+                  && validLevel(spec.tier(), Upgrade.SPEED, spec.speed()) && validLevel(spec.tier(), Upgrade.ENERGY, spec.energy())
+                  && validLevel(spec.tier(), Upgrade.CHEMICAL, spec.chemical())
+                  && (!spec.filter() || supports(spec.tier(), Upgrade.FILTER)) && (!spec.muffling() || supports(spec.tier(), Upgrade.MUFFLING))
                   && (spec.stack() == 0 || stackingUpgrade() != null && spec.stack() <= upgradeLimit(stackingUpgrade())
                         && supports(spec.tier(), stackingUpgrade()));
+        }
+
+        private boolean validLevel(int tier, Upgrade upgrade, int level) {
+            return level == 0 || level <= upgradeLimit(upgrade) && supports(tier, upgrade);
         }
 
         public Spec spec(int speed, int energy, boolean filtering, boolean quiet) {
@@ -164,7 +188,8 @@ public final class MekDevices {
 
         public long capacity(Spec spec) {
             if (spec.tier() != 0) {
-                return checked(factoryEnergy(spec).getStorage() * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
+                var energy = variantEnergy(spec);
+                return energy == null ? 0 : checked(energy.getStorage() * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
             }
             long base = switch (this) {
                 case PUMP -> MekanismConfig.storage.electricPump.get();
@@ -195,7 +220,7 @@ public final class MekDevices {
             return checked(base * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
         }
 
-        private AttributeEnergy factoryEnergy(Spec spec) {
+        private AttributeEnergy variantEnergy(Spec spec) {
             var block = ((BlockItem) item(spec.tier())).getBlock();
             return Attribute.get(block, AttributeEnergy.class);
         }
@@ -269,7 +294,7 @@ public final class MekDevices {
               MekanismDataComponents.ATTACHED_ITEMS.get(), MekanismDataComponents.ATTACHED_FLUIDS.get(),
               MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
         for (var entry : stack.getComponentsPatch().entrySet()) {
-            if (tier > 0 && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
+            if (tier > 0 && tier != DeviceGroup.LARGE_VARIANT && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
             if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
         }
     }
@@ -372,12 +397,26 @@ public final class MekDevices {
 
     public static int progressOperations(Spec spec, int baseTicks) {
         double operationRate = Math.pow(multiplier(), fraction(spec.speed(), Upgrade.SPEED)) / baseTicks;
-        return (int) (Math.max(1, operationRate) * stackingOperations(spec));
+        return (int) (Math.max(1, operationRate) * timedBatchOperations(spec));
     }
 
     public static int stackingOperations(Spec spec) { return 1 << spec.stack(); }
 
-    public static int immediateOperations(Spec spec) { return (int) Math.scalb(1.0, spec.speed()); }
+    public static int timedBatchOperations(Spec spec) {
+        if (spec.large() && Type.NUCLEOSYNTHESIZER.key().equals(spec.type())) return 64;
+        return stackingOperations(spec);
+    }
+
+    public static int immediateOperations(Spec spec) {
+        double base = spec.large() ? 4.0 * Math.max(1, spec.speed()) : 1;
+        return (int) Math.scalb(base, spec.speed());
+    }
+
+    public static int solarParallelism(Spec spec) { return spec.large() ? (int) Math.scalb(1.0, spec.speed()) : 1; }
+
+    public static long largeTankCapacity(Type type, boolean input) { return MekLargeMachines.tankCapacity(type, input); }
+
+    public static int deviceWeight(int tier) { return tier == DeviceGroup.LARGE_VARIANT ? 4 : 1; }
 
     public static long chemicalCharge(Type type, Spec spec, long amount, int period, int baseTicks) {
         if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER || type == Type.PAINTER || type == Type.NUCLEOSYNTHESIZER) {
@@ -392,7 +431,8 @@ public final class MekDevices {
     }
 
     public static long stepCost(Type type, Spec spec, long recipeEnergy) {
-        long base = spec.tier() == 0 ? baseUsage(type) : type.factoryEnergy(spec).getUsage();
+        var energy = spec.tier() == 0 ? null : type.variantEnergy(spec);
+        long base = spec.tier() == 0 ? baseUsage(type) : energy == null ? 0 : energy.getUsage();
         return checked(Math.ceil(Math.addExact(base, recipeEnergy)
               * Math.pow(multiplier(), 2 * fraction(spec.speed(), Upgrade.SPEED) - fraction(spec.energy(), Upgrade.ENERGY))));
     }

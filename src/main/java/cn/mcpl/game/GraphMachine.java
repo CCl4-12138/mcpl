@@ -50,8 +50,8 @@ final class GraphMachine {
         return devices.groups().stream().anyMatch(group -> MekDevices.type(group.spec().type()) != Type.PUMP || group.spec().filter());
     }
 
-    long bufferCapacity(long perUnit) {
-        return towers == null ? devices.bufferCapacity(perUnit) : perUnit * Math.max(1, towers.towers.size());
+    long bufferCapacity(GraphDefinition.Port port, long perUnit) {
+        return towers == null ? devices.bufferCapacity(port, perUnit) : perUnit * Math.max(1, towers.towers.size());
     }
 
     String reason() { return reason; }
@@ -71,13 +71,14 @@ final class GraphMachine {
         if (!host.canRun()) return;
         Process process = operation == null ? null : process(node, operation, tanks);
         if (reason.equals("ready") && process != null) reason = processReason(process);
-        double sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING ? SolarConditions.measure(level, host.getBlockPos()).rate() : 0;
-        if (node.machine() == GraphDefinition.Machine.ACTIVATING && sunlight == 0 && reason.equals("ready")) reason = "sun";
+        var sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING
+              ? SolarConditions.measureVariants(level, host.getBlockPos(), devices.groups()) : SolarConditions.VariantRates.ZERO;
+        if (node.machine() == GraphDefinition.Machine.ACTIVATING && !sunlight.hasSunlight() && reason.equals("ready")) reason = "sun";
         for (var group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
             switch (node.machine()) {
                 case PUMP -> queuePump(node, group, process, power);
-                case ACTIVATING -> runActivation(group, process, sunlight, power);
+                case ACTIVATING -> runActivation(group, process, sunlight.forGroup(group), power);
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
@@ -187,9 +188,10 @@ final class GraphMachine {
         if (group.batch != null) {
             advance(group, power.limit(group.batch.remaining()), Work.ticks(rate), power);
         } else if (process != null) {
-            if (rate >= 1) execute(process, Work.operations(rate, group.count(), power.limit(Integer.MAX_VALUE)), 0, power);
+            int lanes = group.operationsFor(group.count());
+            if (rate >= 1) execute(process, Work.operations(rate, lanes, power.limit(Integer.MAX_VALUE)), 0, power);
             else {
-                int count = (int) process.limit(power.limit(group.count()));
+                int count = (int) process.limit(power.limit(lanes));
                 if (count == 0) return;
                 int period = Work.ticks(rate);
                 group.batch = Batch.start(process, count, period, 0);
@@ -332,7 +334,7 @@ final class GraphMachine {
                 var entry = (CompoundTag) raw;
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
-                int lanes = group.count() * group.operationsPerDevice();
+                int lanes = group.operationsFor(group.count());
                 group.batch = BatchSaves.load(entry, node, tanks, lanes);
             }
             var savedInstallers = state.getCompound("installers");

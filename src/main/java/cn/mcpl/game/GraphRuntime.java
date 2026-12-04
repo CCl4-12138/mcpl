@@ -109,7 +109,7 @@ final class GraphRuntime {
                 } else if (machine != null) tank = port.input() ? machine.input : machine.output;
                 else if (oldPort != null && oldPort.material().equals(port.material())) tank = old.tanks().get(port.id());
                 else if (processor.towers != null && !port.input()) tank = new TowerOutputs(processor.towers);
-                else tank = port.material().newTank(() -> processor.bufferCapacity(baseCapacity), Integer.MAX_VALUE);
+                else tank = port.material().newTank(() -> processor.bufferCapacity(port, baseCapacity), Integer.MAX_VALUE);
                 tanks.put(port.id(), tank);
             }
             nodes.put(node.id(), new NodeState(node, execution, tanks, machine, processor));

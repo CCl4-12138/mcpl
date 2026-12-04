@@ -14,7 +14,7 @@ public final class McplConfig {
         builder.push("devices");
         NODE_DEVICES = builder.comment("Maximum number of machines and factories installed in one production node.")
               .defineInRange("maxDevicesPerNode", 64, 1, HARD_NODE_DEVICE_LIMIT);
-        CONTROLLER_DEVICES = builder.comment("Maximum number of machines and factories installed across one controller.")
+        CONTROLLER_DEVICES = builder.comment("Maximum equipment slots used across one controller. Large machines use four slots each.")
               .defineInRange("maxDevicesPerController", 256, 1, HARD_CONTROLLER_DEVICE_LIMIT);
         builder.pop();
         SPEC = builder.build();

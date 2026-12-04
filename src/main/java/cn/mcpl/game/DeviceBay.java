@@ -41,7 +41,11 @@ final class DeviceBay {
         int id() { return device.id(); }
         int count() { return device.count(); }
         int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
-        int operationsPerDevice() { return channels() * MekDevices.stackingOperations(spec()); }
+        int operationsPerDevice() {
+            return Type.ACTIVATOR.key().equals(spec().type()) ? MekDevices.solarParallelism(spec())
+                  : channels() * MekDevices.timedBatchOperations(spec());
+        }
+        int operationsFor(int machines) { return (int) Math.min(Integer.MAX_VALUE, (long) machines * operationsPerDevice()); }
         int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), operationsPerDevice())); }
         Spec spec() { return device.spec(); }
     }
@@ -53,12 +57,12 @@ final class DeviceBay {
 
     boolean accepts(Type type) { return nodeDevice == type; }
 
-    int deviceSlotsRemaining() {
-        return Math.min(host.deviceSlotsRemaining(), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
+    int deviceSlotsRemaining(int tier) {
+        return Math.min(host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
     }
 
-    String installLimit(int count) {
-        if (count > host.deviceSlotsRemaining()) return "mcpl.error.device_limit";
+    String installLimit(int tier, int count) {
+        if (count > host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier)) return "mcpl.error.device_limit";
         return count > Math.max(0, McplConfig.nodeDeviceLimit() - count()) ? "mcpl.error.node_device_limit" : "";
     }
 
@@ -163,7 +167,6 @@ final class DeviceBay {
     }
 
     int eligible(Upgrade upgrade) {
-        if (!MekDevices.isStackingUpgrade(upgrade)) return count();
         return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)).mapToInt(Group::count).sum();
     }
 
@@ -269,7 +272,7 @@ final class DeviceBay {
             var admission = MekDevices.read(source);
             if (admission.type() != expected) return "mcpl.error.node_machine";
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
-            String limit = installLimit(count);
+            String limit = installLimit(target.tier(), count);
             if (!limit.isEmpty()) return limit;
             var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
@@ -357,7 +360,7 @@ final class DeviceBay {
         host.battery.setCapacity(capacity);
         removals.forEach((group, removed) -> {
             if (group.batch != null) {
-                group.batch.limitParticipants((group.count() - removed) * group.operationsPerDevice());
+                group.batch.limitParticipants(group.operationsFor(group.count() - removed));
                 if (group.batch.finished()) group.batch = null;
             }
             MekDevices.counts(group.spec()).forEach((kind, level) -> upgrades.change(type, kind, level * removed));
@@ -441,9 +444,23 @@ final class DeviceBay {
 
     int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
 
+    int deviceSlotsUsed() {
+        return groups.values().stream().mapToInt(group -> group.count() * MekDevices.deviceWeight(group.spec().tier())).sum();
+    }
+
     long bufferCapacity(long perChannel) {
         long operations = groups.values().stream().mapToLong(group -> (long) group.count() * group.operationsPerDevice()).sum();
         return perChannel * Math.max(1, operations);
+    }
+
+    long bufferCapacity(GraphDefinition.Port port, long perChannel) {
+        long capacity = 0;
+        for (Group group : groups.values()) {
+            long perDevice = group.spec().large() && port.material().medium() != GraphMaterial.Medium.ITEM
+                  ? MekDevices.largeTankCapacity(nodeDevice, port.input()) : perChannel * group.operationsPerDevice();
+            capacity += group.count() * perDevice;
+        }
+        return capacity > 0 ? capacity : perChannel;
     }
 
     long capacity() { return host.deviceCapacity(); }
