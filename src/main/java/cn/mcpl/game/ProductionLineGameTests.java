@@ -3049,14 +3049,15 @@ public final class ProductionLineGameTests {
         var bay = pump.devices();
         var filterPump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 2);
         helper.assertTrue(bay.installShared(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained"), "Could not install pumps");
-        var group = bay.groups().iterator().next();
+        var group = bay.groups().stream().filter(device -> device.spec().filter()).findFirst().orElseThrow();
         var input = pump.input();
         var output = pump.output();
         input.insert(300, false);
         output.insert(5, false);
         group.batch = Batch.start(Work.pair(input, 50, output, 1), 2, 10, 1);
-        helper.assertTrue(group.batch != null && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(group.batch != null && bay.groups().size() == 2,
               "Could not prepare a running grade with more than one configuration");
         group.batch.advance(1, 10);
         long oldCapacity = line.battery.capacity();
@@ -3201,14 +3202,19 @@ public final class ProductionLineGameTests {
         helper.assertTrue(filtered.batch != null
               && bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed, 21)) == 21
               && bay.planNodeAllocation(Type.PUMP, 20, Upgrade.SPEED, 1).equals("mcpl.ok.queued")
-              && bay.reserved(Type.PUMP, Upgrade.SPEED) == 20
-              && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 1,
-              "Busy machines did not reserve their upgrades");
-        bay.withdraw(Type.PUMP, Upgrade.SPEED, 1);
+              && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 21,
+              "Staged upgrades must remain withdrawable while a batch is active");
+        bay.withdraw(Type.PUMP, Upgrade.SPEED, 2);
+        helper.assertTrue(bay.missing(Type.PUMP) == 1 && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
+              "Withdrawing pending stock must refresh the shortage without changing active upgrades");
         bay.finishMaintenance();
         helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch.remaining() == 20, "Queued upgrades changed the current batch");
         filtered.batch.advance(20, 1);
         filtered.batch = null;
+        bay.finishMaintenance();
+        helper.assertTrue(bay.allocation(Type.PUMP) != null && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
+              "The plan applied without its missing stock");
+        bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed));
         bay.finishMaintenance();
         var active = bay.groups.firstEntry().getValue();
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
@@ -3265,10 +3271,101 @@ public final class ProductionLineGameTests {
               && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.SPEED) == 5,
               "Reducing node-wide coverage did not refund the unassigned upgrades");
         helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage"),
-              "The cancel test must start with a pending change");
-        menu.command(player, menu.request(LineMenu.POOL_CANCEL, LineMenu.GRAPH_TARGET + 2, 0, 0));
-        helper.assertTrue(bay.allocation(type) == null && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.SPEED) == 5,
-              "Cancel must clear only the plan and preserve the active upgrades");
+              "The return test must start with a pending change");
+        menu.command(player, menu.request(LineMenu.POOL_RETURN, LineMenu.GRAPH_TARGET + 2, 0, 0));
+        helper.assertTrue(bay.allocation(type) == null && bay.allocated(type, Upgrade.SPEED) == 0
+              && bay.withdrawable(type, Upgrade.SPEED) == 6 && menu.getCarried().isEmpty(),
+              "Returning upgrades must clear the obsolete plan and refund the active stock to the node");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void machineAdmissionBalancesInstalledAndPendingUpgrades(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var type = Type.ENRICHER;
+        var bay = line.graph.nodes.get(2).devices();
+        var speed = MekanismItems.SPEED_UPGRADE.asItem();
+        var first = MekDevices.make(type.spec(2, 0, false, false), 1);
+        helper.assertTrue(bay.installShared(first, 1, type).equals("mcpl.ok.installed")
+              && bay.planNodeAllocation(type, 1, Upgrade.SPEED, 2).equals("mcpl.ok.maintained"),
+              "Could not set up an upgrade covering the full node");
+        var basic = MekDevices.make(type.spec(1, 0, false, false).withTier(1), 2);
+        long before = line.battery.capacity();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = LineMenu.GRAPH_TARGET + 2;
+        menu.setCarried(basic.copy());
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        helper.assertTrue(menu.getCarried().getCount() == 2 && bay.count() == 1
+              && bay.held(type, Upgrade.SPEED) == 2 && line.battery.capacity() == before
+              && menu.buildView().getString("result").equals("mcpl.error.install_upgrade_shortage"),
+              "The shortfall consumed the player's stack or changed the node");
+        bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 2));
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        helper.assertTrue(menu.getCarried().isEmpty() && bay.count() == 3
+              && bay.allocated(type, Upgrade.SPEED) == 6 && bay.withdrawable(type, Upgrade.SPEED) == 0
+              && bay.groups().stream().anyMatch(group -> group.spec().tier() == 1 && group.count() == 2),
+              "Admission must supplement each factory with precisely its missing upgrade");
+        var surplus = MekDevices.make(type.spec(4, 0, false, false), 1);
+        helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed")
+              && bay.allocated(type, Upgrade.SPEED) == 8 && bay.withdrawable(type, Upgrade.SPEED) == 2,
+              "Admission did not return surplus upgrades to pending stock");
+        helper.assertTrue(bay.planNodeAllocation(type, 4, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage")
+              && bay.installShared(surplus, 1, type).equals("mcpl.error.install_upgrade_shortage")
+              && bay.allocation(type).count() == 4, "An incompatible admission changed or bypassed the full-node plan");
+        bay.deposit(type, Upgrade.SPEED, new ItemStack(speed));
+        helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed") && bay.allocation(type).count() == 5,
+              "A funded full-node plan did not expand to the new equipment");
+        bay.finishMaintenance();
+        helper.assertTrue(bay.allocated(type, Upgrade.SPEED) == 15 && bay.withdrawable(type, Upgrade.SPEED) == 0,
+              "Expanded allocation did not account for every carried upgrade");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void returningUpgradesWaitsForBatchesAndSurvivesSaving(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity original = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var type = Type.PUMP;
+        var node = original.graph.nodes.get(2);
+        var bay = node.devices();
+        var pump = MekDevices.make(type.spec(0, 1, true, false), 2);
+        helper.assertTrue(bay.installShared(pump, 2, type).equals("mcpl.ok.installed")
+              && bay.planNodeAllocation(type, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained")
+              && bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 1).equals("mcpl.ok.maintained"), "Could not power both filtered pumps");
+        node.input().insert(2_000, false);
+        var group = bay.groups.firstEntry().getValue();
+        group.batch = Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 2, 1, 0);
+        original.battery.add(original.battery.capacity(), false);
+        helper.assertTrue(group.batch != null && bay.returnUpgrades(false).equals("mcpl.ok.queued")
+              && bay.returnUpgrades(true).equals("mcpl.ok.cancelled") && bay.allocated(type, Upgrade.ENERGY) == 2
+              && bay.returnUpgrades(false).equals("mcpl.ok.queued"), "Taking upgrades changed an active batch or could not be withdrawn");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(original.saveCustomOnly(registries), registries);
+        var saved = restored.graph.nodes.get(2);
+        var pending = saved.devices();
+        helper.assertTrue(!restored.frozen() && pending.returningUpgrades() && pending.allocated(type, Upgrade.FILTER) == 2
+              && pending.withdrawable(type, Upgrade.ENERGY) == 0, "Waiting withdrawal was lost or applied during load");
+        var running = pending.groups.firstEntry().getValue();
+        running.batch.advance(2, 1);
+        running.batch = null;
+        long capacityBefore = restored.battery.capacity();
+        pending.finishMaintenance();
+        helper.assertTrue(!pending.returningUpgrades() && pending.count() == 2
+              && pending.allocated(type, Upgrade.FILTER) == 0 && pending.allocated(type, Upgrade.ENERGY) == 0
+              && pending.withdrawable(type, Upgrade.FILTER) == 2 && pending.withdrawable(type, Upgrade.ENERGY) == 2
+              && saved.output().amount() == 2 && capacityBefore > restored.battery.capacity()
+              && restored.battery.stored() == restored.battery.capacity(), "Return lost items, output, or energy that still fits");
         helper.succeed();
     }
 

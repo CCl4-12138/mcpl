@@ -73,7 +73,7 @@ final class FactoryInstallers {
     }
 
     String request(int count, int token) {
-        if (busy() || devices.allocation(type) != null) return "mcpl.error.maintenance";
+        if (busy() || devices.upgradeMaintenancePending()) return "mcpl.error.maintenance";
         if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.factory_preview";
         var selected = new ArrayList<Target>();
         int remaining = count;
@@ -142,7 +142,7 @@ final class FactoryInstallers {
             targets.add(target);
         }
         planned = List.copyOf(targets);
-        if (plannedCount() > stock || busy() && devices.allocation(type) != null) {
+        if (plannedCount() > stock || busy() && devices.upgradeMaintenancePending()) {
             throw new IllegalArgumentException("Invalid saved factory conversion reservation");
         }
         status = busy() ? "mcpl.ok.queued" : "";

@@ -30,7 +30,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FORCE_DISMANTLE = 19;
     public static final int POOL_DEPOSIT = 20;
     public static final int POOL_WITHDRAW = 21;
-    public static final int POOL_CANCEL = 23;
+    public static final int POOL_RETURN = 23;
     public static final int FACTORY_DEPOSIT = 26;
     public static final int FACTORY_WITHDRAW = 27;
     public static final int FACTORY_APPLY = 28;
@@ -227,11 +227,10 @@ public final class LineMenu extends AbstractContainerMenu {
                 resultNode = nodeKey(target);
                 yield installers.cancel() ? "mcpl.ok.cancelled" : "mcpl.error.selection";
             }
-            case POOL_CANCEL -> {
-                Type type = nodeType(target);
-                if (type == null) yield "mcpl.error.selection";
+            case POOL_RETURN -> {
+                if (nodeType(target) == null || settings < 0 || settings > 1) yield "mcpl.error.selection";
                 resultNode = nodeKey(target);
-                yield nodeBay(target).cancelAllocation(type) ? "mcpl.ok.cancelled" : "mcpl.error.selection";
+                yield nodeBay(target).returnUpgrades(settings == 1);
             }
             case ASSEMBLE -> {
                 TowerBay bay = towerBay(target);
@@ -557,9 +556,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 counts.putInt("held", bay.held(type, upgrade));
                 counts.putInt("free", bay.withdrawable(type, upgrade));
                 counts.putInt("active", bay.allocated(type, upgrade));
-                counts.putInt("reserved", bay.reserved(type, upgrade));
                 pool.put(upgrade.getSerializedName(), counts);
             }
+            if (bay.returningUpgrades()) pool.putBoolean("returning", true);
             var target = bay.allocation(type);
             if (target != null) {
                 CompoundTag request = new CompoundTag();
