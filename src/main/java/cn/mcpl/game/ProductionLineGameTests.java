@@ -391,9 +391,10 @@ public final class ProductionLineGameTests {
         for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
             nodes.add(new GraphDefinition.Node(id, machine.kind(), machine.ports(), machine.recipe(), "",
                   60 + (id - 7) % 3 * 62, 36 + (id - 7) / 3 * 29, machine.machine()));
-            links.add(new GraphDefinition.Link(1 + id % 3, id));
+            int priority = (id - 7) % 5 - 2;
+            links.add(new GraphDefinition.Link(1 + id % 3, id).withPriority(priority));
             links.add(new GraphDefinition.Link(id, 4 + id % 3));
-            if (id < 19) links.add(new GraphDefinition.Link(1 + (id + 1) % 3, id));
+            if (id < 19) links.add(new GraphDefinition.Link(1 + (id + 1) % 3, id).withPriority(-priority));
         }
         helper.assertTrue(nodes.size() == GraphDefinition.MAX_NODES && links.size() == GraphDefinition.MAX_LINKS, "Fixture does not reach graph limits");
         line.replaceGraph(new GraphDefinition("Full graph profile", nodes, links));
@@ -2822,6 +2823,38 @@ public final class ProductionLineGameTests {
             link.addProperty("priority", invalid);
             helper.assertTrue(GraphDefinition.CODEC.parse(JsonOps.INSTANCE, json).error().isPresent(), "Invalid priority decoded: " + invalid);
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void changingOnlyLinkPrioritiesKeepsStockAndInFlightWork(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var recipe = graph.nodes.get(2);
+        var type = Type.ENRICHER;
+        helper.assertTrue(recipe.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the test machine");
+        recipe.input().insert(10, false);
+        line.battery.add(line.battery.capacity(), false);
+        graph.tick(line, helper.getLevel());
+        var group = recipe.devices().groups().iterator().next();
+        var batch = group.batch;
+        long stock = recipe.input().amount();
+        long reservation = recipe.output().reserved();
+        helper.assertTrue(batch != null && reservation > 0, "The fixture must have reserved work");
+
+        var definition = graph.definition;
+        var links = List.of(definition.links().getFirst().withPriority(8), definition.links().getLast().withPriority(-5));
+        line.replaceGraph(new GraphDefinition(definition.name(), definition.nodes(), links, definition.energyFaces(), definition.inferredPorts()));
+        var retained = line.graph.nodes.get(2);
+        helper.assertTrue(line.graph.definition.links().equals(links) && retained.devices() == recipe.devices()
+              && group.batch == batch && retained.input().amount() == stock && retained.output().reserved() == reservation,
+              "Applying link priorities must keep the installed machine, input stock and reserved work");
+        var outlet = line.graph.nodes.get(3).input();
+        for (int tick = 0; tick <= batch.period(); tick++) line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(outlet.amount() == reservation, "The existing batch must settle through the updated link");
         helper.succeed();
     }
 
