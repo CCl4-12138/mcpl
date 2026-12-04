@@ -17,6 +17,7 @@ import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
 import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
+import mekanism.common.tile.machine.TileEntityCombiner;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
@@ -77,7 +78,7 @@ final class GraphMachine {
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
@@ -118,6 +119,7 @@ final class GraphMachine {
             case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
             case PURIFYING, INJECTING, COMPRESSING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
             case METALLURGIC_INFUSING -> TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED;
+            case COMBINING -> TileEntityCombiner.BASE_TICKS_REQUIRED;
             case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
             default -> operation.duration();
         };

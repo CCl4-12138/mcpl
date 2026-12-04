@@ -13,6 +13,7 @@ import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.recipes.ChemicalChemicalToChemicalRecipe;
 import mekanism.api.recipes.ChemicalDissolutionRecipe;
 import mekanism.api.recipes.ChemicalCrystallizerRecipe;
+import mekanism.api.recipes.CombinerRecipe;
 import mekanism.api.recipes.ChemicalToChemicalRecipe;
 import mekanism.api.recipes.ElectrolysisRecipe;
 import mekanism.api.recipes.FluidToFluidRecipe;
@@ -146,6 +147,7 @@ public final class GraphRecipes {
             case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING -> found instanceof ItemStackChemicalToItemStackRecipe recipe &&
                   recipe.getType() == recipeType(node.machine())
                   ? itemChemical(node, input, output, recipe) : null;
+            case COMBINING -> found instanceof CombinerRecipe recipe ? combine(node, input, output, recipe) : null;
             case WASHING -> found instanceof FluidChemicalToChemicalRecipe recipe && recipe.getType() == MekanismRecipeType.WASHING.get()
                   ? wash(node, input, output, recipe) : null;
             case CRYSTALLIZING -> found instanceof ChemicalCrystallizerRecipe recipe ? crystallize(input, output, recipe) : null;
@@ -221,6 +223,17 @@ public final class GraphRecipes {
         var result = recipe.getOutput(solid, reagent);
         return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, (long) solid.getCount(), SECOND_IN, reagent.getAmount()),
               Map.of(GraphDefinition.OUT, (long) result.getCount()), 1, recipe.perTickUsage(), 0, 0) : null;
+    }
+
+    private static Operation combine(Node node, Port input, Port output, CombinerRecipe recipe) {
+        var extra = node.port(SECOND_IN);
+        if (extra == null) return null;
+        var mainStack = item(input.material(), recipe.getMainInput());
+        var extraStack = item(extra.material(), recipe.getExtraInput());
+        if (mainStack.isEmpty() || extraStack.isEmpty() || !recipe.test(mainStack, extraStack)) return null;
+        var result = recipe.getOutput(mainStack, extraStack);
+        return matches(output, result) ? new Operation(Map.of(input.id(), (long) mainStack.getCount(), extra.id(), (long) extraStack.getCount()),
+              Map.of(output.id(), (long) result.getCount()), 1) : null;
     }
 
     private static Operation wash(Node node, Port input, Port output, FluidChemicalToChemicalRecipe recipe) {
@@ -366,6 +379,7 @@ public final class GraphRecipes {
             case INJECTING -> MekanismRecipeType.INJECTING.getRecipes(level);
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.getRecipes(level);
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.getRecipes(level);
+            case COMBINING -> MekanismRecipeType.COMBINING.getRecipes(level);
             case WASHING -> MekanismRecipeType.WASHING.getRecipes(level);
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.getRecipes(level);
             case SMELTING -> MekanismRecipeType.SMELTING.getRecipes(level);
@@ -396,6 +410,7 @@ public final class GraphRecipes {
             case INJECTING -> MekanismRecipeType.INJECTING.get();
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.get();
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.get();
+            case COMBINING -> MekanismRecipeType.COMBINING.get();
             case WASHING -> MekanismRecipeType.WASHING.get();
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.get();
             case SMELTING -> MekanismRecipeType.SMELTING.get();
@@ -408,6 +423,16 @@ public final class GraphRecipes {
         var id = holder.id().toString();
         switch (holder.value()) {
             case PressurizedReactionRecipe recipe -> reactionChoices(choices, machine, id, recipe);
+            case CombinerRecipe recipe -> {
+                for (var main : recipe.getMainInput().getRepresentations()) {
+                    for (var extra : recipe.getExtraInput().getRepresentations()) {
+                        if (choices.size() >= MAX_CHOICES) return;
+                        if (recipe.test(main, extra)) add(choices, machine, id,
+                              port(GraphDefinition.IN, true, main), port(SECOND_IN, true, extra),
+                              port(GraphDefinition.OUT, false, recipe.getOutput(main, extra)));
+                    }
+                }
+            }
             case ItemStackToItemStackRecipe recipe -> {
                 for (var in : recipe.getInput().getRepresentations())
                     add(choices, machine, id, port(GraphDefinition.IN, true, in), port(GraphDefinition.OUT, false, recipe.getOutput(in)));

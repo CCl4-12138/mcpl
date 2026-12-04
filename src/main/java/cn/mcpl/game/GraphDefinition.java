@@ -58,7 +58,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
         CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
         INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER),
-        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER);
+        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
@@ -363,6 +363,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             boolean washing = node.machine() == Machine.WASHING;
             return node.ports().size() == 3 && in == (washing ? Medium.CHEMICAL : Medium.ITEM)
                   && out == (washing ? Medium.CHEMICAL : Medium.ITEM) && matchesPort(reagent, true, washing ? Medium.FLUID : Medium.CHEMICAL);
+        }
+        if (node.machine() == Machine.COMBINING) {
+            return node.ports().size() == 3 && in == Medium.ITEM && out == Medium.ITEM
+                  && matchesPort(node.port(GraphRecipes.SECOND_IN), true, Medium.ITEM);
         }
         if (node.ports().size() != 2) return false;
         return switch (node.machine()) {

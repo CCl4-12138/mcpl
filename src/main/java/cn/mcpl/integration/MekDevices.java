@@ -43,7 +43,8 @@ public final class MekDevices {
         CRYSTALLIZER("chemical_crystallizer", true, false, true),
         SMELTER("energized_smelter", true, false, true),
         COMPRESSOR("osmium_compressor", true, false, true),
-        METALLURGIC_INFUSER("metallurgic_infuser", true, false, true);
+        METALLURGIC_INFUSER("metallurgic_infuser", true, false, true),
+        COMBINER("combiner", true, false, true);
 
         private final String path;
         private final boolean standard;
@@ -68,6 +69,7 @@ public final class MekDevices {
                 case SMELTER -> FactoryType.SMELTING;
                 case COMPRESSOR -> FactoryType.COMPRESSING;
                 case METALLURGIC_INFUSER -> FactoryType.INFUSING;
+                case COMBINER -> FactoryType.COMBINING;
                 default -> null;
             };
         }
@@ -132,6 +134,7 @@ public final class MekDevices {
                 case SMELTER -> MekanismConfig.storage.energizedSmelter.get();
                 case COMPRESSOR -> MekanismConfig.storage.osmiumCompressor.get();
                 case METALLURGIC_INFUSER -> MekanismConfig.storage.metallurgicInfuser.get();
+                case COMBINER -> MekanismConfig.storage.combiner.get();
                 default -> 0;
             };
             if (spec.tier() != 0) {
@@ -317,6 +320,7 @@ public final class MekDevices {
             case SMELTER -> MekanismConfig.usage.energizedSmelter.get();
             case COMPRESSOR -> MekanismConfig.usage.osmiumCompressor.get();
             case METALLURGIC_INFUSER -> MekanismConfig.usage.metallurgicInfuser.get();
+            case COMBINER -> MekanismConfig.usage.combiner.get();
             default -> 0;
         };
     }

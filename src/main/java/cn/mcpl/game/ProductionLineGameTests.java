@@ -1525,6 +1525,69 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void combinerKeepsBothItemInputsIndependent(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var main = material(Medium.ITEM, "minecraft:flint");
+        var extra = material(Medium.ITEM, "minecraft:cobblestone");
+        var machine = GraphDefinition.Machine.COMBINING;
+        var nodes = List.of(external(1, true, main, "left", 10, 45), external(2, true, extra, "left", 10, 90),
+              draftNode(3, GraphDefinition.Kind.MACHINE, machine),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 225, 45));
+        var wires = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 4));
+        var graph = GraphDraft.compile(level, "Combiner", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(4), Set.of());
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        var state = line.graph.nodes.get(3);
+        var type = machine.device();
+        helper.assertTrue(state.devices().installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+              "Could not install a native combining factory");
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        var mainSlot = state.definition().port(GraphDefinition.IN);
+        var extraSlot = state.definition().port(GraphRecipes.SECOND_IN);
+        var mainStore = state.tanks().get(mainSlot.id());
+        var extraStore = state.tanks().get(extraSlot.id());
+        menu.setCarried(new ItemStack(Items.FLINT, 3));
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(extraSlot), 0, 0));
+        helper.assertTrue(menu.getCarried().getCount() == 3 && extraStore.amount() == 0,
+              "The extra slot must reject the main slot's item");
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(mainSlot), 0, 0));
+        helper.assertTrue(menu.getCarried().isEmpty() && mainStore.amount() == 3 && extraStore.amount() == 0,
+              "The main slot must fill only its own buffer");
+        line.battery.add(line.battery.capacity(), false);
+        line.graph.tick(line, level);
+        var group = state.devices().groups().iterator().next();
+        helper.assertTrue(group.batch == null && mainStore.amount() == 3, "A combiner must wait for its second ingredient");
+        var intake = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var cobble = new ItemStack(Items.COBBLESTONE, 3);
+        int target = java.util.stream.IntStream.range(0, intake.getSlots()).filter(slot -> intake.isItemValid(slot, cobble)).findFirst().orElseThrow();
+        helper.assertTrue(intake.insertItem(target, cobble, false).isEmpty(), "The shared face must accept the second ingredient");
+        line.graph.tick(line, level);
+        helper.assertTrue(group.batch != null && group.batch.participants() == 3
+              && group.batch.process().inputs().keySet().equals(Set.of(mainStore, extraStore)),
+              "All three lanes must reserve from both independent buffers");
+
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(!restored.frozen(), "The two-port batch must load from saved data");
+        for (int tick = 0; tick <= group.batch.period(); tick++) restored.graph.tick(restored, level);
+        var result = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
+        helper.assertTrue(result.is(Items.GRAVEL) && result.getCount() == 3 && mainStore != extraStore,
+              "Both restored ingredient reservations must produce exactly three gravel");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);
