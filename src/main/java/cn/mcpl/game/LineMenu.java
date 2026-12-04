@@ -292,7 +292,8 @@ public final class LineMenu extends AbstractContainerMenu {
         resultNode = nodeKey(node);
         Slot slot = source == -1 ? null : slots.get(source);
         ItemStack stack = slot == null ? getCarried() : slot.getItem();
-        int installed = count == 0 ? stack.getCount() : count;
+        int installed = count == 0 ? Math.min(stack.getCount(), line.deviceSlotsRemaining()) : count;
+        if (count == 0 && !stack.isEmpty() && installed == 0) return "mcpl.error.device_limit";
         String status = nodeBay(node).installShared(stack, installed, type);
         if (status.equals("mcpl.ok.installed")) {
             ItemStack remainder = stack.copyWithCount(stack.getCount() - installed);
@@ -474,6 +475,8 @@ public final class LineMenu extends AbstractContainerMenu {
 
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
+        view.putInt("device_count", line.deviceCount());
+        view.putInt("device_limit", DeviceBay.MAX_DEVICES);
         view.put("graph", graph.definitionTag());
         var knownMaterials = graph.knownMaterials();
         var states = new CompoundTag();

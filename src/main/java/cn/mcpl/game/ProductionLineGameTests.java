@@ -3461,6 +3461,49 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void rotaryInstallationUsesAvailableControllerSlots(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var pumps = line.graph.nodes.get(2).devices();
+        int remaining = 3;
+        for (int pending = DeviceBay.MAX_DEVICES - remaining; pending > 0; ) {
+            int count = Math.min(pending, new ItemStack(Type.PUMP.item()).getMaxStackSize());
+            helper.assertTrue(pumps.installShared(new ItemStack(Type.PUMP.item(), count), count, Type.PUMP).equals("mcpl.ok.installed"),
+                  "Could not fill the controller with pump stacks");
+            pending -= count;
+        }
+        var rotary = line.graph.nodes.get(7).devices();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = LineMenu.GRAPH_TARGET + 7;
+        var stack = new ItemStack(Type.ROTARY.item(), 8);
+        var slot = menu.slots.get(0);
+        slot.setByPlayer(stack.copy());
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, 0));
+        var view = menu.buildView();
+        helper.assertTrue(rotary.count() == remaining && slot.getItem().getCount() == 5
+              && view.getInt("device_count") == DeviceBay.MAX_DEVICES && view.getInt("device_limit") == DeviceBay.MAX_DEVICES,
+              "Shift-install must fill the available device slots and preserve the remainder");
+
+        menu.setCarried(stack.copy());
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 8
+              && menu.buildView().getString("result").equals("mcpl.error.device_limit"),
+              "A full controller must reject installation with the specific device limit message");
+        helper.assertTrue(rotary.forceStack(Type.ROTARY, 0, remaining, ignored -> {}).equals("mcpl.ok.force_removed"),
+              "Could not reopen three device slots for the cursor test");
+        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 5
+              && slot.getItem().getCount() == 5, "Cursor installation must consume only the installed machines");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void largeGradeRetrievalKeepsRemainingProgress(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);

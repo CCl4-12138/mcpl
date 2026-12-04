@@ -215,7 +215,8 @@ final class DeviceBay {
             if (admission.type() != expected) return "mcpl.error.node_machine";
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             Group destination = find(target);
-            if (!canAdd(count, destination)) return "mcpl.error.limit";
+            if (count > host.deviceSlotsRemaining()) return "mcpl.error.device_limit";
+            if (destination == null && (groups.size() >= MAX_GROUPS || nextId == Integer.MAX_VALUE)) return "mcpl.error.limit";
             var imported = MekDevices.counts(admission.spec());
             for (var entry : imported.entrySet()) {
                 if (entry.getValue() * count > UpgradePool.MAX_HELD - held(expected, entry.getKey())) return "mcpl.error.pool_full";
@@ -328,11 +329,6 @@ final class DeviceBay {
     private Group find(Spec spec) {
         for (Group group : groups()) if (group.spec().equals(spec)) return group;
         return null;
-    }
-
-    private boolean canAdd(int count, Group destination) {
-        return count <= MAX_DEVICES - host.deviceCount()
-              && (destination != null || groups.size() < MAX_GROUPS);
     }
 
     private void add(Spec spec, int count, Group existing) {

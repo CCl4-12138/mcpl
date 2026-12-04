@@ -481,6 +481,9 @@ final class LineMachinePanel {
                         .append(Component.translatable("mcpl.factory.from_to", tierLabel(from), tierLabel(from + 1)));
             centered(graphics, font, label, 90, 116, 114);
         }
+        var view = menu.view();
+        centered(graphics, font, Component.translatable("mcpl.machine.controller_device_count",
+              view.getInt("device_count"), view.getInt("device_limit")), WIDTH / 2, 129, WIDTH - 16);
     }
 
     private void drawUpgrades(GuiGraphics graphics, Font font) {

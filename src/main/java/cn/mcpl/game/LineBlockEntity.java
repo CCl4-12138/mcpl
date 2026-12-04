@@ -101,6 +101,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         return graph.deviceBays().stream().mapToInt(DeviceBay::count).sum();
     }
 
+    int deviceSlotsRemaining() { return DeviceBay.MAX_DEVICES - deviceCount(); }
+
     long deviceCapacity() { return deviceCapacity(graph); }
 
     private static long deviceCapacity(GraphRuntime runtime) {
