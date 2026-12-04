@@ -37,8 +37,8 @@ final class GraphCapacity {
             var recipe = node.machine().recipe(level);
             if (recipe != null) for (var group : node.devices().groups()) {
                 var spec = group.spec();
-                long lanes = (long) group.count() * group.channels() * MekDevices.enrichmentOperations(spec);
-                double operations = (double) lanes / MekDevices.enrichmentPeriod(spec);
+                long lanes = (long) group.count() * group.channels() * MekDevices.itemProcessingOperations(spec);
+                double operations = (double) lanes / MekDevices.itemProcessingPeriod(spec);
                 sample(estimates, GraphDefinition.IN, node.input(), true, operations, lanes, recipe.inputs().get(node.input()));
                 sample(estimates, GraphDefinition.OUT, node.output(), false, operations, lanes, recipe.outputs().get(node.output()));
             }

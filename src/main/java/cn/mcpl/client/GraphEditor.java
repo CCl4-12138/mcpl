@@ -79,7 +79,7 @@ final class GraphEditor {
         inferredPorts.clear();
         inferredPorts.addAll(graph.inferredPorts());
         reconsider.clear();
-        previewAutoInput = graph.autoOreInput();
+        previewAutoInput = graph.automaticItemInput();
         blockedWire = null;
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
@@ -99,9 +99,9 @@ final class GraphEditor {
         nameField.setText(name);
         nameField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.name")));
         add.accept(nameField);
-        add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> addNode(Kind.INPUT, Machine.ENRICHING)));
+        add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> addNode(Kind.INPUT, null)));
         add.accept(button(147, 8, 44, "mcpl.graph.kind.MACHINE", this::chooseMachine));
-        add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> addNode(Kind.OUTPUT, Machine.ENRICHING)));
+        add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> addNode(Kind.OUTPUT, null)));
         add.accept(button(238, 8, 33, "mcpl.graph.apply", this::apply));
         add.accept(button(274, 8, 37, "mcpl.graph.back", back));
         configureButton = button(7, 218, 54, "mcpl.graph.action_material", this::configure);
@@ -530,7 +530,7 @@ final class GraphEditor {
             var planned = draft();
             nodes.clear();
             nodes.addAll(planned.nodes());
-            previewAutoInput = planned.autoOreInput();
+            previewAutoInput = planned.automaticItemInput();
             reconsider.clear();
         } catch (GraphDraft.Problem problem) {
             var preview = GraphDraft.preview(Minecraft.getInstance().level, nodes, links, inferredPorts, reconsider);

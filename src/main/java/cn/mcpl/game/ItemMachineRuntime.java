@@ -9,7 +9,6 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
-import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.tier.FactoryTier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -27,6 +26,7 @@ final class ItemMachineRuntime {
     final DeviceBay devices;
     private final LineBlockEntity host;
     private final int node;
+    private final Machine machine;
     private final Type type;
     private final ResourceLocation recipeId;
     private final ItemStack inputItem;
@@ -34,57 +34,42 @@ final class ItemMachineRuntime {
 
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
-    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
-          ItemStack inputItem, ItemStack outputItem) {
-        this(host, devices, node, type, recipeId, inputItem, outputItem, null, false);
-    }
-
-    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Type type, ResourceLocation recipeId,
+    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, ResourceLocation recipeId,
           ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous, boolean sameStores) {
         this.host = host;
         this.devices = devices;
         this.node = node;
-        this.type = type;
+        this.machine = machine;
+        type = machine.device();
         this.recipeId = recipeId;
         this.inputItem = inputItem;
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
         long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
-        input = sameStores && previous != null ? previous.input : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
-        output = sameStores && previous != null ? previous.output : node == 0 ? new Tank(BUFFER_CAPACITY) : new Tank(capacity, maximum);
+        input = sameStores && previous != null ? previous.input : new Tank(capacity, maximum);
+        output = sameStores && previous != null ? previous.output : new Tank(capacity, maximum);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
     }
 
-    private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Type type) {
-        var machine = switch (type) {
-            case CRUSHER -> Machine.CRUSHING;
-            case SMELTER -> Machine.SMELTING;
-            default -> Machine.ENRICHING;
-        };
+    private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Machine machine) {
         var holder = GraphRecipes.holder(level, machine, id);
         var actual = holder == null ? null : holder.value();
-        var expected = switch (machine) {
-            case CRUSHING -> MekanismRecipeType.CRUSHING;
-            case SMELTING -> MekanismRecipeType.SMELTING;
-            default -> MekanismRecipeType.ENRICHING;
-        };
-        return actual instanceof ItemStackToItemStackRecipe recipe && recipe.getType() == expected.get() ? recipe : null;
+        return actual instanceof ItemStackToItemStackRecipe recipe && recipe.getType() == GraphRecipes.recipeType(machine) ? recipe : null;
     }
 
-    static ItemStack recipeOutput(Level level, ResourceLocation id, Type type, ItemStack raw) {
-        var recipe = recipe(level, id, type);
+    static ItemStack recipeOutput(Level level, ResourceLocation id, Machine machine, ItemStack ingredient) {
+        var recipe = recipe(level, id, machine);
         if (recipe == null) return ItemStack.EMPTY;
-        long needed = recipe.getInput().getNeededAmount(raw);
-        return needed <= 0 || needed > raw.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(raw.copyWithCount((int) needed));
+        long needed = recipe.getInput().getNeededAmount(ingredient);
+        return needed <= 0 || needed > ingredient.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(ingredient.copyWithCount((int) needed));
     }
 
     Process recipe(Level level) {
-        var recipe = recipe(level, recipeId, type);
+        var recipe = recipe(level, recipeId, machine);
         if (recipe == null) return null;
-        ItemStack raw = inputItem;
-        long needed = recipe.getInput().getNeededAmount(raw);
-        if (needed <= 0 || needed > raw.getMaxStackSize()) return null;
-        ItemStack result = recipe.getOutput(raw.copyWithCount((int) needed));
+        long needed = recipe.getInput().getNeededAmount(inputItem);
+        if (needed <= 0 || needed > inputItem.getMaxStackSize()) return null;
+        ItemStack result = recipe.getOutput(inputItem.copyWithCount((int) needed));
         return result.isEmpty() || !ItemStack.isSameItemSameComponents(outputItem, result) ? null
               : Work.pair(input, needed, output, result.getCount());
     }
@@ -117,8 +102,8 @@ final class ItemMachineRuntime {
         }
         if (recipe == null) return null;
         int lanes = group.count() * group.channels();
-        int period = MekDevices.enrichmentPeriod(group.spec());
-        int operations = MekDevices.enrichmentOperations(group.spec());
+        int period = MekDevices.itemProcessingPeriod(group.spec());
+        int operations = MekDevices.itemProcessingOperations(group.spec());
         int maximum = (int) recipe.limit((long) lanes * operations);
         return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.stepCost(type, group.spec()), maximum, period == 1);
     }
@@ -171,7 +156,7 @@ final class ItemMachineRuntime {
         for (Tag raw : data.getList("batches", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             var group = devices.groups.get(entry.getInt("group"));
-            if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid enrichment batch group");
+            if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid item processing batch group");
             group.batch = BatchSaves.load(entry, input, output, group.count() * group.channels());
         }
         installers.load(data.getCompound("installers"));

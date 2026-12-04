@@ -296,7 +296,7 @@ final class DeviceBay {
                 Group source = groups.get(entry.group());
                 if (source == null || !source.spec().type().equals(type.key()) || source.spec().tier() != from
                       || entry.count() <= 0 || entry.count() > source.count()) {
-                    return "mcpl.error.pilot_preview";
+                    return "mcpl.error.factory_preview";
                 }
                 if (source.idle() < entry.count()) return "mcpl.ok.queued";
                 Spec destination = source.spec().withTier(from + 1);

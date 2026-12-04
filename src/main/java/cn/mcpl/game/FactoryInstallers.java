@@ -74,7 +74,7 @@ final class FactoryInstallers {
 
     String request(int count, int token) {
         if (busy() || devices.allocation(type) != null) return "mcpl.error.maintenance";
-        if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.pilot_preview";
+        if (count <= 0 || count > stock || token != previewToken()) return "mcpl.error.factory_preview";
         var selected = new ArrayList<Target>();
         int remaining = count;
         for (var entry : candidates()) {
@@ -83,7 +83,7 @@ final class FactoryInstallers {
             remaining -= picked;
             if (remaining == 0) break;
         }
-        if (remaining != 0) return "mcpl.error.pilot_preview";
+        if (remaining != 0) return "mcpl.error.factory_preview";
         planned = List.copyOf(selected);
         host.setChanged();
         finish();

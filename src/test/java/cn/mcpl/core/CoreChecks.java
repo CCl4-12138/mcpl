@@ -87,7 +87,7 @@ public final class CoreChecks {
         Tank water = new Tank(100);
         Tank pump = new Tank(100);
         Tank tower = new Tank(100);
-        var routes = new WaterRouter();
+        var routes = new TankDistributor();
         water.insert(1, false);
         routes.distribute(water, List.of(pump, tower), 1);
         water.insert(1, false);

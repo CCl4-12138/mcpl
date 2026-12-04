@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Equal shares among destinations with room, including a rotated remainder on low flow. */
-public final class WaterRouter {
+public final class TankDistributor {
     private int cursor;
 
     public int cursor() { return cursor; }

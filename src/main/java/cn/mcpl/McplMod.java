@@ -49,7 +49,7 @@ public final class McplMod {
         event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,
               LINE_ENTITY.get(), LineBlockEntity::energyPort);
         event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,
-              LINE_ENTITY.get(), LineBlockEntity::waterPort);
+              LINE_ENTITY.get(), LineBlockEntity::fluidPort);
         event.registerBlockEntity(mekanism.common.capabilities.Capabilities.CHEMICAL.block(),
               LINE_ENTITY.get(), LineBlockEntity::chemicalPort);
         event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,

@@ -36,8 +36,8 @@ final class LineFactoryInstallWindow extends GuiWindow {
         addChild(new GuiSlot(SlotType.NORMAL, screen, relativeX + 14, relativeY + 28)
               .stored(this::icon)
               .setRenderHover(true)
-              .hover(slot -> List.of(Component.translatable("mcpl.pilot.installer_help"),
-                    Component.translatable("mcpl.pilot.installer_stock", preview().getInt("stock"), preview().getInt("reserved"))))
+              .hover(slot -> List.of(Component.translatable("mcpl.factory.installer_help"),
+                    Component.translatable("mcpl.factory.installer_stock", preview().getInt("stock"), preview().getInt("reserved"))))
               .click((element, x, y) -> {
                   if (menu.getCarried().isEmpty()) send(LineMenu.FACTORY_WITHDRAW, 0, Screen.hasShiftDown() ? 1 : 0);
                   else send(LineMenu.FACTORY_DEPOSIT, 0, -1);
@@ -45,7 +45,7 @@ final class LineFactoryInstallWindow extends GuiWindow {
               }));
         button(screen, 11, 70, 21, Component.literal("−"), () -> change(-1)).setTooltip(LineScreen.adjustmentTooltip());
         button(screen, 140, 70, 21, Component.literal("+"), () -> change(1)).setTooltip(LineScreen.adjustmentTooltip());
-        button(screen, 11, 91, 69, Component.translatable("mcpl.pilot.confirm_button"), () -> confirm(screen));
+        button(screen, 11, 91, 69, Component.translatable("mcpl.factory.confirm_button"), () -> confirm(screen));
         button(screen, 87, 91, 74, Component.translatable("mcpl.pool.cancel"), () -> {
             if (preview().getInt("reserved") > 0) send(LineMenu.FACTORY_CANCEL, 0, 0);
         });
@@ -79,9 +79,9 @@ final class LineFactoryInstallWindow extends GuiWindow {
         int count = count();
         if (count == 0 || preview.getInt("reserved") > 0 || screen.getWindows().size() != 1) return;
         int from = preview.getInt("from"), token = preview.getInt("token");
-        Component summary = Component.translatable("mcpl.pilot.confirm",
+        Component summary = Component.translatable("mcpl.factory.confirm",
               LineMachinePanel.tierLabel(from), LineMachinePanel.tierLabel(from + 1), count)
-              .append("\n").append(Component.translatable("mcpl.pilot.preview_counts",
+              .append("\n").append(Component.translatable("mcpl.factory.preview_counts",
                     tierCount(from) - count, tierCount(from + 1) + count));
         GuiConfirmationDialog.show(screen, summary,
               () -> send(LineMenu.FACTORY_APPLY, count, token), DialogType.NORMAL);
@@ -111,20 +111,20 @@ final class LineFactoryInstallWindow extends GuiWindow {
         super.renderForeground(graphics, mouseX, mouseY);
         var preview = preview();
         int from = preview.getInt("from");
-        centered(graphics, Component.translatable("mcpl.pilot.installer"), WIDTH / 2, 8, 148);
+        centered(graphics, Component.translatable("mcpl.factory.installer"), WIDTH / 2, 8, 148);
         if (preview.getInt("stock") == 0) {
-            centered(graphics, Component.translatable("mcpl.pilot.insert_installer"), 102, 33, 122);
+            centered(graphics, Component.translatable("mcpl.factory.insert_installer"), 102, 33, 122);
         } else {
-            centered(graphics, Component.translatable("mcpl.pilot.from_to", LineMachinePanel.tierLabel(from),
+            centered(graphics, Component.translatable("mcpl.factory.from_to", LineMachinePanel.tierLabel(from),
                   LineMachinePanel.tierLabel(from + 1)), 102, 30, 124);
-            centered(graphics, Component.translatable("mcpl.pilot.installer_stock", preview.getInt("stock"),
+            centered(graphics, Component.translatable("mcpl.factory.installer_stock", preview.getInt("stock"),
                   preview.getInt("reserved")), 102, 44, 124);
         }
         int count = preview.getInt("reserved") > 0 ? preview.getInt("reserved") : count();
         centered(graphics, Component.translatable("mcpl.pool.device_count", count), WIDTH / 2, 74, 108);
         String result = menu.view().getString("result");
         String status = result.startsWith("mcpl.error.") ? result : preview.getString("status");
-        if (status.isEmpty() && preview.getInt("stock") > 0 && count == 0) status = "mcpl.pilot.no_candidates";
+        if (status.isEmpty() && preview.getInt("stock") > 0 && count == 0) status = "mcpl.factory.no_candidates";
         if (!status.isEmpty()) centered(graphics, Component.translatable(status), WIDTH / 2, 113, 156);
     }
 

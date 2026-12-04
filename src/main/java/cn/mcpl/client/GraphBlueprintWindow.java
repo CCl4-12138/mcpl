@@ -1,5 +1,6 @@
 package cn.mcpl.client;
 
+import cn.mcpl.game.LineBlueprint;
 import java.util.function.Consumer;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.window.GuiWindow;
@@ -10,7 +11,9 @@ import net.minecraft.network.chat.Component;
 
 final class GraphBlueprintWindow extends GuiWindow {
     private static final int WIDTH = 176;
-    private static final int HEIGHT = 151;
+    private static final int EXAMPLE_ROW_HEIGHT = 21;
+    private static final int CLEAR_Y = 43 + Math.ceilDiv(LineBlueprint.EXAMPLES.size(), 2) * EXAMPLE_ROW_HEIGHT;
+    private static final int HEIGHT = CLEAR_Y + 24;
 
     GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample, boolean canClear, Runnable clear) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - HEIGHT) / 2, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
@@ -18,15 +21,12 @@ final class GraphBlueprintWindow extends GuiWindow {
         boolean empty = screen.getMenu().graphDefinition().nodes().isEmpty();
         addAction(screen, 8, 22, "mcpl.blueprint.copy", true, copy);
         addAction(screen, 90, 22, "mcpl.blueprint.paste", empty, paste);
-        addAction(screen, 8, 43, "mcpl.blueprint.iron", empty, () -> loadExample.accept("enrichment"));
-        addAction(screen, 90, 43, "mcpl.blueprint.fusion", empty, () -> loadExample.accept("fusion_fuel"));
-        addAction(screen, 8, 64, "mcpl.blueprint.fissile", empty, () -> loadExample.accept("fissile_fuel"));
-        addAction(screen, 90, 64, "mcpl.blueprint.ethene", empty, () -> loadExample.accept("ethene"));
-        addAction(screen, 8, 85, "mcpl.blueprint.hdpe", empty, () -> loadExample.accept("hdpe_pellets"));
-        addAction(screen, 90, 85, "mcpl.blueprint.ore_3x", empty, () -> loadExample.accept("ore_3x"));
-        addAction(screen, 8, 106, "mcpl.blueprint.ore_4x", empty, () -> loadExample.accept("ore_4x"));
-        addAction(screen, 90, 106, "mcpl.blueprint.ore_5x", empty, () -> loadExample.accept("ore_5x"));
-        addAction(screen, 49, 127, "mcpl.blueprint.clear", canClear, clear);
+        for (int i = 0; i < LineBlueprint.EXAMPLES.size(); i++) {
+            var example = LineBlueprint.EXAMPLES.get(i);
+            addAction(screen, 8 + i % 2 * 82, 43 + i / 2 * EXAMPLE_ROW_HEIGHT, example.labelKey(), empty,
+                  () -> loadExample.accept(example.id()));
+        }
+        addAction(screen, 49, CLEAR_Y, "mcpl.blueprint.clear", canClear, clear);
     }
 
     private void addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {

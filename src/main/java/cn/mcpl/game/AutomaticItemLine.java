@@ -14,13 +14,13 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
-/** The solid/slurry path changes with the ore. Reagent ports retain their configured materials. */
-final class OreLine {
+/** Resolves new input items along the primary processing path, keeping separately bound reagents. */
+final class AutomaticItemLine {
     private final GraphDefinition definition;
     private final List<Node> path;
     private final Map<Item, Optional<GraphDefinition>> variants = new HashMap<>();
 
-    OreLine(GraphDefinition definition) {
+    AutomaticItemLine(GraphDefinition definition) {
         this.definition = definition;
         path = definition.automaticItemPath();
     }
@@ -45,14 +45,14 @@ final class OreLine {
               new GraphMaterial(Medium.ITEM, BuiltInRegistries.ITEM.getKey(item))))).orElse(null);
     }
 
-    private GraphDefinition build(Level level, GraphMaterial ore) {
+    private GraphDefinition build(Level level, GraphMaterial input) {
         var replaced = new HashMap<Integer, Node>();
         var inlet = path.getFirst();
-        replaced.put(inlet.id(), material(inlet, GraphDefinition.OUT, ore));
-        if (!walk(level, 1, ore, replaced)) return null;
+        replaced.put(inlet.id(), material(inlet, GraphDefinition.OUT, input));
+        if (!walk(level, 1, input, replaced)) return null;
         try {
             return new GraphDefinition(definition.name(), definition.nodes().stream().map(node -> replaced.getOrDefault(node.id(), node)).toList(),
-                  definition.links(), definition.energyFaces(), definition.autoOreInput(), definition.inferredPorts());
+                  definition.links(), definition.energyFaces(), definition.automaticItemInput(), definition.inferredPorts());
         } catch (IllegalArgumentException invalidLayout) {
             return null;
         }

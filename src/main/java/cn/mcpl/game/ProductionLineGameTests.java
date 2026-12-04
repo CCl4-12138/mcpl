@@ -8,6 +8,7 @@ import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.authlib.GameProfile;
 import com.mojang.serialization.JsonOps;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import mekanism.api.Action;
 import mekanism.api.RelativeSide;
@@ -46,14 +47,48 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
-public final class FusionGameTests {
+public final class ProductionLineGameTests {
     private static final String RAW_IRON_ENRICHMENT = "mekanism:processing/iron/dust/from_raw_ore";
-    private FusionGameTests() {}
+    private ProductionLineGameTests() {}
 
     private static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
         line.importBlueprint(LineBlueprint.builtin(blueprint));
+    }
+
+    @GameTest(template = "internal_test")
+    public static void automaticItemLineSwitchesBetweenNonOreInputs(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var nodes = List.of(
+              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:cobblestone", "", "left", 8, 40),
+              new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:cobblestone", "minecraft:gravel", "", "", 86, 40,
+                    GraphDefinition.Machine.CRUSHING),
+              new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "minecraft:gravel", "", "", "right", 162, 40));
+        var graph = new GraphDefinition("Automatic stone crushing", nodes, List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3)),
+              Set.of(RelativeSide.BACK), 1);
+        var blueprint = LineBlueprint.decode(new LineBlueprint(graph).encode());
+        helper.assertTrue(blueprint.graph().equals(graph) && blueprint.graph().nodes().getFirst().machine() == null,
+              "Automatic inlet or port node type changed across blueprint encoding");
+        line.importBlueprint(blueprint);
+        var crusher = line.graph.nodes.get(2).devices();
+        helper.assertTrue(crusher.installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER).equals("mcpl.ok.installed"),
+              "Could not install the crusher");
+
+        var inlet = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var outlet = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.GRAVEL), false).isEmpty(),
+              "The automatic inlet rejected gravel on a cobblestone configuration");
+        int period = MekDevices.itemProcessingPeriod(Type.CRUSHER.spec(0, 0, false, false));
+        line.battery.add(line.battery.capacity(), false);
+        for (int tick = 0; tick <= period; tick++) line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(outlet.extractItem(0, 64, false).is(Items.SAND), "Gravel should produce sand at the same outlet");
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.COBBLESTONE), false).isEmpty()
+              && line.graph.nodes.get(3).definition().inputItem().is(Items.GRAVEL)
+              && line.graph.nodes.get(2).devices() == crusher, "Switching back should preserve the installed crusher and rebind the outlet");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")
@@ -287,8 +322,8 @@ public final class FusionGameTests {
         graph.tick(line, helper.getLevel());
         var view = GraphDiagnostics.snapshot(line);
         var machine = view.getCompound("2");
-        long inputRate = Math.round(300.0 * 3 / MekDevices.enrichmentPeriod(spec));
-        long outputRate = Math.round(300.0 * 4 / MekDevices.enrichmentPeriod(spec));
+        long inputRate = Math.round(300.0 * 3 / MekDevices.itemProcessingPeriod(spec));
+        long outputRate = Math.round(300.0 * 4 / MekDevices.itemProcessingPeriod(spec));
         helper.assertTrue(machine.getString("reason").equals("input")
               && machine.getCompound("ports").getCompound("input").getLong("nominal") == inputRate
               && machine.getCompound("ports").getCompound("output").getLong("nominal") == outputRate
@@ -387,7 +422,7 @@ public final class FusionGameTests {
         var registries = helper.getLevel().registryAccess();
         var current = empty.saveCustomOnly(registries);
         var outdated = current.copy();
-        outdated.getCompound("mcpl_state").putInt("version", 7);
+        outdated.getCompound("mcpl_state").putInt("version", 8);
         restored.loadWithComponents(outdated, registries);
         helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive(),
               "An outdated controller snapshot should be inactive");
@@ -398,7 +433,7 @@ public final class FusionGameTests {
 
         try {
             LineBlueprint.decode("""
-                  {"version":1,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
+                  {"version":2,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
                   """);
             helper.fail("Obsolete blueprint version was accepted");
         } catch (IllegalArgumentException expected) {
@@ -406,7 +441,7 @@ public final class FusionGameTests {
         }
         try {
             LineBlueprint.decode("""
-                  {"version":2,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
+                  {"version":3,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
                   """);
             helper.fail("Obsolete power binding was accepted");
         } catch (IllegalArgumentException expected) {
@@ -497,7 +532,7 @@ public final class FusionGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         var original = line.graph.definition;
         var oldSide = RelativeSide.LEFT.getDirection(line.facing());
-        var oldWater = line.waterPort(oldSide);
+        var oldWater = line.fluidPort(oldSide);
         var separator = line.graph.nodes.get(3);
         helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed"),
               "Could not install separator");
@@ -516,7 +551,7 @@ public final class FusionGameTests {
             default -> node;
         }).toList();
         line.replaceGraph(new GraphDefinition(original.name(), nodes, original.links(), original.energyFaces()));
-        helper.assertTrue(line.waterPort(oldSide) == null && line.waterPort(RelativeSide.RIGHT.getDirection(line.facing())) != null
+        helper.assertTrue(line.fluidPort(oldSide) == null && line.fluidPort(RelativeSide.RIGHT.getDirection(line.facing())) != null
               && oldWater.fill(new FluidStack(Fluids.WATER, 1000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0,
               "An old water capability remained writable after rebinding");
         long beforeOxygen = oxygen.amount();
@@ -538,11 +573,11 @@ public final class FusionGameTests {
         var nodes = java.util.List.of(
               new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.LEFT.getSerializedName(), 8, 40),
               new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    RAW_IRON_ENRICHMENT, "", 83, 40),
+                    RAW_IRON_ENRICHMENT, "", 83, 40, GraphDefinition.Machine.ENRICHING),
               new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.RIGHT.getSerializedName(), 162, 40),
               new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", RelativeSide.TOP.getSerializedName(), 8, 86),
               new GraphDefinition.Node(5, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "mekanism:dust_iron",
-                    RAW_IRON_ENRICHMENT, "", 83, 86),
+                    RAW_IRON_ENRICHMENT, "", 83, 86, GraphDefinition.Machine.ENRICHING),
               new GraphDefinition.Node(6, GraphDefinition.Kind.OUTPUT, "mekanism:dust_iron", "", "", RelativeSide.BOTTOM.getSerializedName(), 162, 86));
         var definition = new GraphDefinition("Parallel test", nodes, java.util.List.of(
               new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
@@ -625,7 +660,7 @@ public final class FusionGameTests {
         helper.assertTrue(otherMenu.stillValid(second), "Different controllers must allow simultaneous use");
         otherMenu.removed(second);
         second.containerMenu = second.inventoryMenu;
-        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var water = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 500),
               net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 500,
               "An open menu must not block pipe input");
@@ -662,7 +697,7 @@ public final class FusionGameTests {
         var water = original.nodes.get(1).output();
         water.insert(500, false);
         var left = RelativeSide.LEFT.getDirection(line.facing());
-        var originalInlet = line.waterPort(left);
+        var originalInlet = line.fluidPort(left);
         var nodes = original.definition.nodes().stream().map(node -> node.id() == 1
               ? node.withPorts(node.ports(), RelativeSide.TOP.getSerializedName()) : node).toList();
         var edited = new GraphDefinition("Edited ethylene", nodes, original.definition.links(), original.definition.energyFaces());
@@ -678,9 +713,9 @@ public final class FusionGameTests {
         }
         line.replaceGraph(GraphDefinition.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow());
         var top = RelativeSide.TOP.getDirection(line.facing());
-        var currentInlet = line.waterPort(top);
+        var currentInlet = line.fluidPort(top);
         helper.assertTrue(line.graphRevision() == revision + 1 && line.graph.definition.equals(edited)
-              && line.graph.nodes.get(1).output() == water && line.waterPort(left) == null
+              && line.graph.nodes.get(1).output() == water && line.fluidPort(left) == null
               && currentInlet != null && currentInlet.getFluidInTank(0).getAmount() == 500,
               "A valid side change must move the fluid capability and retain the port's inventory");
         var incoming = new FluidStack(Fluids.WATER, 250);
@@ -709,8 +744,8 @@ public final class FusionGameTests {
         var repeated = new java.util.ArrayList<>(blueprint.links());
         repeated.add(repeated.getFirst());
         expectInvalidGraph(helper, blueprint.nodes(), repeated, "Invalid link");
-        var first = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 8, 40);
-        var second = new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 85, 40);
+        var first = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 8, 40, GraphDefinition.Machine.ENRICHING);
+        var second = new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:raw_iron", "minecraft:raw_iron", "", "", 85, 40, GraphDefinition.Machine.ENRICHING);
         expectInvalidGraph(helper, List.of(first, second), List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 1)),
               "Production graph contains a cycle");
         helper.succeed();
@@ -745,14 +780,14 @@ public final class FusionGameTests {
         line.replaceGraph(definition);
         var left = RelativeSide.LEFT.getDirection(line.facing());
         var right = RelativeSide.RIGHT.getDirection(line.facing());
-        var fluidIn = line.waterPort(left);
+        var fluidIn = line.fluidPort(left);
         var chemicalIn = line.chemicalPort(left);
         var fluidAction = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1_250), fluidAction) == 1_250
               && chemicalIn.insertChemical(0, new mekanism.api.chemical.ChemicalStack(MekanismChemicals.OXYGEN, 40), Action.EXECUTE).isEmpty(),
               "Two media could not enter the same face");
         line.graph.tick(line, helper.getLevel());
-        helper.assertTrue(line.waterPort(right).drain(2_000, fluidAction).getAmount() == 1_250
+        helper.assertTrue(line.fluidPort(right).drain(2_000, fluidAction).getAmount() == 1_250
               && line.chemicalPort(right).extractChemical(0, 80, Action.EXECUTE).getAmount() == 40,
               "Typed graph did not expose each output to its matching capability");
         try {
@@ -1167,7 +1202,7 @@ public final class FusionGameTests {
         var nodes = List.of(external(1, true, rawIron, "left", 10, 40),
               draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ENRICHING),
               draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.SMELTING),
-              draftNode(4, GraphDefinition.Kind.OUTPUT, GraphDefinition.Machine.ENRICHING));
+              draftNode(4, GraphDefinition.Kind.OUTPUT, null));
         var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 4));
         var resolved = GraphDraft.resolve(helper.getLevel(), nodes, links);
         var graph = new GraphDefinition("Automatic iron processing", resolved, links);
@@ -1195,7 +1230,7 @@ public final class FusionGameTests {
 
     @GameTest(template = "internal_test")
     public static void draftWiresReportAmbiguousAndIncompatibleMaterials(GameTestHelper helper) {
-        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, GraphDefinition.Machine.ENRICHING);
+        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, null);
         var machine = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ENRICHING);
         var links = List.of(new GraphDefinition.Link(1, 2));
         expectDraftProblem(helper, List.of(inlet, machine), links, "mcpl.graph.draft_need_material");
@@ -1216,9 +1251,9 @@ public final class FusionGameTests {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
         var lithium = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:lithium"));
-        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, GraphDefinition.Machine.ENRICHING);
+        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, null);
         var tower = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING);
-        var outlet = draftNode(3, GraphDefinition.Kind.OUTPUT, GraphDefinition.Machine.ENRICHING);
+        var outlet = draftNode(3, GraphDefinition.Kind.OUTPUT, null);
         var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
         var level = helper.getLevel();
         try {
@@ -1296,10 +1331,10 @@ public final class FusionGameTests {
         helper.assertTrue(graph.nodes().stream().anyMatch(node -> node.external() && node.externalPort().material().fluid() == Fluids.WATER),
               "An inferred water inlet should use ordinary source water");
         var disconnected = new GraphDefinition(graph.name(), graph.nodes(), preset.links().stream().filter(link -> link.to() != 14).toList(),
-              preset.energyFaces(), preset.autoOreInput());
-        helper.assertTrue(disconnected.autoOreInput() == 0 && disconnected.nodes().equals(graph.nodes()),
+              preset.energyFaces(), preset.automaticItemInput());
+        helper.assertTrue(disconnected.automaticItemInput() == 0 && disconnected.nodes().equals(graph.nodes()),
               "An inactive automatic binding should preserve its typed graph and allow editing");
-        var line = oreLine(helper, new LineBlueprint(graph));
+        var line = loadTestBlueprint(helper, new LineBlueprint(graph));
         var inletFace = graph.nodes().stream().filter(node -> node.id() == 1).findFirst().orElseThrow().side().getDirection(line.facing());
         var outletFace = graph.nodes().stream().filter(node -> node.id() == 14).findFirst().orElseThrow().side().getDirection(line.facing());
         var inlet = line.itemPort(inletFace);
@@ -1326,7 +1361,7 @@ public final class FusionGameTests {
 
     @GameTest(template = "internal_test")
     public static void fixedOreEditsMatchRecipesAndPreserveWireAndEquipment(GameTestHelper helper) {
-        var line = oreLine(helper, "ore_3x");
+        var line = loadTestBlueprint(helper, "ore_3x");
         var original = line.graph.definition;
         var purifier = line.graph.nodes.get(10).devices();
         var originalLinks = original.links();
@@ -1340,7 +1375,7 @@ public final class FusionGameTests {
                   "The mismatch should identify the original inlet wire and first unavailable machine");
         }
         var forcedGold = constrainOre(helper, original, goldOre);
-        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.autoOreInput() == 0
+        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticItemInput() == 0
               && forcedGold.nodes().getLast().inputItem().is(Items.GOLD_INGOT), "A fixed material should recompile along the existing wires");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty(), "Could not load the current ore");
         try {
@@ -1363,7 +1398,7 @@ public final class FusionGameTests {
         var fixedOutput = GraphDraft.compile(helper.getLevel(), original.name(), forcedGold.nodes(), originalLinks, original.energyFaces(),
               java.util.Set.of(1), java.util.Set.of(1));
         line.replaceGraph(fixedOutput);
-        helper.assertTrue(fixedOutput.autoOreInput() == 1 && !fixedOutput.automaticItemPort(14)
+        helper.assertTrue(fixedOutput.automaticItemInput() == 1 && !fixedOutput.automaticItemPort(14)
               && !oreIn(line).isItemValid(0, new ItemStack(Blocks.IRON_ORE)) && oreIn(line).isItemValid(0, new ItemStack(Blocks.GOLD_ORE)),
               "An automatic inlet must honor a fixed output");
         var inferredOutput = GraphDraft.compile(helper.getLevel(), fixedOutput.name(), fixedOutput.nodes(), fixedOutput.links(),
@@ -1388,7 +1423,7 @@ public final class FusionGameTests {
 
     @GameTest(template = "internal_test", timeoutTicks = 220)
     public static void oreTriplingSelectsOreAndHonorsRecipeLocks(GameTestHelper helper) {
-        var line = oreLine(helper, "ore_3x");
+        var line = loadTestBlueprint(helper, "ore_3x");
         var initial = line.graph;
         var purifier = initial.nodes.get(10);
         var bay = purifier.devices();
@@ -1410,7 +1445,7 @@ public final class FusionGameTests {
         var graph = line.graph.definition;
         var selected = line.graph.nodes.get(10).execution().recipe();
         line.replaceGraph(new GraphDefinition(graph.name(), graph.nodes().stream().map(node -> node.id() == 10 ? node.withRecipe(selected) : node).toList(),
-              graph.links(), graph.energyFaces(), graph.autoOreInput()));
+              graph.links(), graph.energyFaces(), graph.automaticItemInput()));
         helper.assertTrue(!oreIn(line).insertItem(0, copper, false).isEmpty(), "An incompatible locked recipe must reject a material switch");
         line.replaceGraph(graph);
         helper.assertTrue(oreIn(line).insertItem(0, copper, false).isEmpty(), "Unlocking the recipe did not permit a new ore");
@@ -1421,7 +1456,7 @@ public final class FusionGameTests {
 
     @GameTest(template = "internal_test")
     public static void oreQuadruplingResolvesRawOreYield(GameTestHelper helper) {
-        var line = oreLine(helper, "ore_4x");
+        var line = loadTestBlueprint(helper, "ore_4x");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.DEEPSLATE_IRON_ORE), false).isEmpty(), "Could not accept a tagged deep ore");
         runOre(helper, line, 4);
         assertIngots(helper, line, Items.IRON_INGOT, 4);
@@ -1433,7 +1468,7 @@ public final class FusionGameTests {
 
     @GameTest(template = "internal_test")
     public static void oreQuintuplingRetunesSlurryAndSurvivesReload(GameTestHelper helper) {
-        var line = oreLine(helper, "ore_5x");
+        var line = loadTestBlueprint(helper, "ore_5x");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.GOLD_ORE), false).isEmpty(), "Could not bind gold ore and its slurry");
         var dissolver = line.graph.nodes.get(6);
         var group = dissolver.devices().groups().iterator().next();
@@ -1457,11 +1492,11 @@ public final class FusionGameTests {
         helper.succeed();
     }
 
-    private static LineBlockEntity oreLine(GameTestHelper helper, String blueprint) {
-        return oreLine(helper, LineBlueprint.builtin(blueprint));
+    private static LineBlockEntity loadTestBlueprint(GameTestHelper helper, String blueprint) {
+        return loadTestBlueprint(helper, LineBlueprint.builtin(blueprint));
     }
 
-    private static LineBlockEntity oreLine(GameTestHelper helper, LineBlueprint blueprint) {
+    private static LineBlockEntity loadTestBlueprint(GameTestHelper helper, LineBlueprint blueprint) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -1478,7 +1513,7 @@ public final class FusionGameTests {
                 var handler = line.chemicalPort(port.face().getDirection(line.facing()));
                 helper.assertTrue(handler.insertChemical(0, chemical, Action.EXECUTE).isEmpty(), "Could not fill " + port.key());
             } else if (port.medium() == TransmissionType.FLUID) {
-                var handler = line.waterPort(port.face().getDirection(line.facing()));
+                var handler = line.fluidPort(port.face().getDirection(line.facing()));
                 helper.assertTrue(handler.fill(new FluidStack(Fluids.WATER, 30_000),
                       net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 30_000, "Could not fill wash water");
             }
@@ -1598,7 +1633,7 @@ public final class FusionGameTests {
                   choice.ports().equals(node.ports().stream().map(port -> new GraphDefinition.Port(port.id(), port.input(), port.material())).toList())),
                   "Could not select " + node.recipe());
         }
-        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var water = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         var items = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
         helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 2_000),
               net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 2_000
@@ -1649,7 +1684,7 @@ public final class FusionGameTests {
             var item = graph.nodes.get(id).definition().externalPort().material().item();
             helper.assertTrue(feed.insertItem(slot, item, false).isEmpty(), "Shared input rejected " + item);
         }
-        var water = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var water = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         helper.assertTrue(water.fill(new FluidStack(Fluids.WATER, 2_000), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 2_000,
               "Water inlet rejected ordinary water");
         var dissolution = graph.nodes.get(9);
@@ -1705,7 +1740,7 @@ public final class FusionGameTests {
         var level = helper.getLevel();
         line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
         var original = line.graph.definition;
-        var oldWater = line.waterPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var oldWater = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         var nodes = new java.util.ArrayList<>(original.nodes());
         var d = original.nodes().stream().filter(node -> node.id() == 3).findFirst().orElseThrow().port(GraphDefinition.OUT).material();
         nodes.add(external(11, false, d, "left", 85, 109));
@@ -1719,8 +1754,8 @@ public final class FusionGameTests {
         helper.assertTrue(oldWater.fill(new FluidStack(Fluids.WATER, 50), net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 0,
               "A stale fluid capability kept access after an edit");
         for (var state : line.graph.nodes.values()) {
-            var device = state.definition().machine().device();
             if (state.devices() == null) continue;
+            var device = state.definition().machine().device();
             var stack = device == Type.PUMP ? MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1) : new ItemStack(device.item());
             helper.assertTrue(state.devices().installShared(stack, 1, device).equals("mcpl.ok.installed"), "Could not install " + device);
             if (device == Type.PUMP) state.devices().planNodeAllocation(device, 1, Upgrade.FILTER, 1);
@@ -2041,7 +2076,7 @@ public final class FusionGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(copy);
         var registries = helper.getLevel().registryAccess();
-        var ids = List.of("enrichment", "fusion_fuel", "fissile_fuel", "ethene", "hdpe_pellets", "ore_3x", "ore_4x", "ore_5x");
+        var ids = LineBlueprint.EXAMPLES.stream().map(LineBlueprint.Example::id).toList();
         for (String id : ids) {
             var builtin = LineBlueprint.builtin(id).graph();
             var exported = new LineBlueprint(builtin).encode();
@@ -2054,7 +2089,7 @@ public final class FusionGameTests {
             helper.assertTrue(builtin.nodes().stream().flatMap(node -> node.ports().stream()).noneMatch(port -> port.discard() || port.overflow()),
                   "The built-in blueprint must keep byproducts: " + id);
             if (id.startsWith("ore_")) {
-                helper.assertTrue(builtin.automaticItemPort(builtin.autoOreInput()) && builtin.automaticItemPort(builtin.automaticItemOutput()),
+                helper.assertTrue(builtin.automaticItemPort(builtin.automaticItemInput()) && builtin.automaticItemPort(builtin.automaticItemOutput()),
                       "The ore input and output must still support automatic switching: " + id);
             }
             line.replaceGraph(GraphDefinition.EMPTY);
@@ -2172,7 +2207,7 @@ public final class FusionGameTests {
         var factory = bay.groups.lastEntry().getValue();
         helper.assertTrue(bay.groups.firstEntry().getValue().batch.participants() == 1
               && factory.batch.participants() == 3 && factory.idle() == 0 && node.output().reserved() == 16
-              && line.battery.stored() == 1_000_000 - 4 * MekDevices.enrichmentCost(basic),
+              && line.battery.stored() == 1_000_000 - 4 * MekDevices.stepCost(Type.ENRICHER, basic),
               "Enrichment did not start 1 ordinary and 3 factory lanes");
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
         helper.assertTrue(packed.is(McplMod.CONTROLLER_ITEM.get()), "Enrichment did not pack into the common controller item");
@@ -2180,7 +2215,7 @@ public final class FusionGameTests {
         var resumed = restored.graph.nodes.get(2);
         helper.assertTrue(!restored.frozen() && resumed.output().reserved() == 16
               && resumed.devices().groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
-        int period = MekDevices.enrichmentPeriod(basic);
+        int period = MekDevices.itemProcessingPeriod(basic);
         for (int tick = 0; tick < period; tick++) restored.graph.tick(restored, level);
         var outputs = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
         ItemStack dust = outputs.extractItem(0, 64, false);
@@ -2211,7 +2246,7 @@ public final class FusionGameTests {
               "Could not split the two ordinary devices");
         var bay = node.installers();
         helper.assertTrue(bay.deposit(new ItemStack(MekDevices.factoryInstaller(2))) == 1
-              && bay.request(1, bay.previewToken()).equals("mcpl.error.pilot_preview") && bay.stock() == 1,
+              && bay.request(1, bay.previewToken()).equals("mcpl.error.factory_preview") && bay.stock() == 1,
               "An installer for which there was no prerequisite grade was consumed");
         bay.withdraw(1);
         node.input().insert(3, false);

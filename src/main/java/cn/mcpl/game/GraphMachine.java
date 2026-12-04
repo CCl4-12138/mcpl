@@ -4,7 +4,7 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.TowerHeat;
-import cn.mcpl.core.WaterRouter;
+import cn.mcpl.core.TankDistributor;
 import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
@@ -29,7 +29,7 @@ final class GraphMachine {
     final DeviceBay devices;
     final TowerBay towers;
     final FactoryInstallers installers;
-    private final WaterRouter towerFeed = new WaterRouter();
+    private final TankDistributor towerFeed = new TankDistributor();
     private String reason = "machine";
 
     GraphMachine(LineBlockEntity host, Node node) {

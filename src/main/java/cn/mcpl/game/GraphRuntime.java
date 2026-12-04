@@ -31,7 +31,7 @@ final class GraphRuntime {
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
     final List<LinePort> ports;
     final List<LinePort> energyPorts;
-    final OreLine oreLine;
+    final AutomaticItemLine automaticItemLine;
     final Object itemPortLayout;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
@@ -60,14 +60,14 @@ final class GraphRuntime {
         this(host, definition, previous, false);
     }
 
-    GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean oreSwitch) {
-        this(host, definition, previous, oreSwitch, null);
+    GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange) {
+        this(host, definition, previous, automaticMaterialChange, null);
     }
 
-    private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean oreSwitch, CompoundTag saved) {
+    private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange, CompoundTag saved) {
         this.definition = definition;
-        oreLine = definition.autoOreInput() == 0 ? null : new OreLine(definition);
-        itemPortLayout = oreSwitch ? previous.itemPortLayout : new Object();
+        automaticItemLine = definition.automaticItemInput() == 0 ? null : new AutomaticItemLine(definition);
+        itemPortLayout = automaticMaterialChange ? previous.itemPortLayout : new Object();
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved == null ? GraphRecipes.executionNode(host.getLevel(), node) : restoreRecipe(node, saved);
@@ -77,11 +77,10 @@ final class GraphRuntime {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
-            if (retain && !oreSwitch) requireRetuneReady(old, node, sameStores);
-            var type = node.machine().device();
-            boolean itemMachine = node.kind() == Kind.MACHINE && node.machine().itemProcessor();
-            var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, type),
-                  node.id(), type, ResourceLocation.parse(execution.recipe()), node.inputItem(), node.outputItem(),
+            if (retain && !automaticMaterialChange) requireRetuneReady(old, node, sameStores);
+            boolean itemMachine = !node.external() && node.machine().itemProcessor();
+            var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, node.machine().device()),
+                  node.id(), node.machine(), ResourceLocation.parse(execution.recipe()), node.inputItem(), node.outputItem(),
                   retain ? old.machine() : null, sameStores) : null;
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();

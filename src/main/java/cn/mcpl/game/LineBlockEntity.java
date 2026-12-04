@@ -40,7 +40,7 @@ import org.jetbrains.annotations.Nullable;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
-    private static final int STATE_VERSION = 8;
+    private static final int STATE_VERSION = 9;
     final Battery battery = new Battery(BASE_CAPACITY);
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
@@ -196,7 +196,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         return accepted;
     }
 
-    public IFluidHandler waterPort(Direction side) {
+    public IFluidHandler fluidPort(Direction side) {
         var port = externalPort(TransmissionType.FLUID, side);
         if (port == null) return null;
         Tank storage = tank(port);
@@ -390,8 +390,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
                 var port = activePort(slot);
                 if (!accepts(port, stack)) {
-                    int id = autoOrePort(port);
-                    return id == 0 ? stack : stack.copyWithCount(stack.getCount() - insertOre(id, stack, simulate));
+                    int id = automaticItemInputId(port);
+                    return id == 0 ? stack : stack.copyWithCount(stack.getCount() - insertAutomaticItem(id, stack, simulate));
                 }
                 int inserted = (int) tank(port).insert(stack.getCount(), simulate);
                 if (!simulate && inserted != 0) setChanged();
@@ -408,8 +408,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
             @Override public boolean isItemValid(int slot, ItemStack stack) {
                 var port = activePort(slot);
-                int ore = autoOrePort(port);
-                return accepts(port, stack) || ore != 0 && chooseOre(ore, stack) != null;
+                int automaticInput = automaticItemInputId(port);
+                return accepts(port, stack) || automaticInput != 0 && matchAutomaticItem(automaticInput, stack) != null;
             }
         };
     }
@@ -419,21 +419,21 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         setChanged();
     }
 
-    boolean isAutoOreInput(int id) { return graph.definition.autoOreInput() == id && id != 0; }
+    boolean isAutomaticItemInput(int id) { return graph.definition.automaticItemInput() == id && id != 0; }
 
-    private int autoOrePort(LinePort port) {
+    private int automaticItemInputId(LinePort port) {
         if (port == null || !port.input()) return 0;
-        int id = graph.definition.autoOreInput();
+        int id = graph.definition.automaticItemInput();
         return id != 0 && port.key().equals(Integer.toString(id)) ? id : 0;
     }
 
-    private GraphDefinition chooseOre(int id, ItemStack stack) {
-        if (!isAutoOreInput(id) || level == null || level.isClientSide || !graph.oreLine.idle(graph)) return null;
-        return graph.oreLine.variant(level, stack);
+    private GraphDefinition matchAutomaticItem(int id, ItemStack stack) {
+        if (!isAutomaticItemInput(id) || level == null || level.isClientSide || !graph.automaticItemLine.idle(graph)) return null;
+        return graph.automaticItemLine.variant(level, stack);
     }
 
-    int insertOre(int id, ItemStack stack, boolean simulate) {
-        var target = chooseOre(id, stack);
+    int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {
+        var target = matchAutomaticItem(id, stack);
         if (target == null) return 0;
         int inserted = Math.min(stack.getCount(), ItemMachineRuntime.BUFFER_CAPACITY);
         if (simulate || inserted == 0) return inserted;

@@ -230,15 +230,15 @@ final class LineMachinePanel {
                       relativeX + 1, relativeY + 1, 1, stock == 1 ? null : Integer.toString(stock));
             }
         }
-              .hover(slot -> List.of(Component.translatable("mcpl.pilot.installer_help"),
-                    Component.translatable("mcpl.pilot.installer_stock", installer().getInt("stock"), installer().getInt("reserved"))))
+              .hover(slot -> List.of(Component.translatable("mcpl.factory.installer_help"),
+                    Component.translatable("mcpl.factory.installer_stock", installer().getInt("stock"), installer().getInt("reserved"))))
               .setRenderHover(true)
               .click((element, mx, my) -> {
                   boolean empty = menu.getCarried().isEmpty();
                   send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
                   return true;
               }));
-        addButton(screen, addWidget, 152, 114, 76, Component.translatable("mcpl.pilot.confirm_button"), () -> {
+        addButton(screen, addWidget, 152, 114, 76, Component.translatable("mcpl.factory.confirm_button"), () -> {
             if (screen.getWindows().isEmpty()) screen.addWindow(new LineFactoryInstallWindow(screen, targetNode(), type(), this::state));
         });
     }
@@ -308,7 +308,7 @@ final class LineMachinePanel {
     private static int upgradeX(int index) { return 12 + 55 * index; }
 
     static Component tierLabel(int tier) {
-        return tier < 5 ? Component.translatable("mcpl.pilot.tier." + tier) : Component.translatable("mcpl.machine.extra_tier", tier);
+        return tier < 5 ? Component.translatable("mcpl.factory.tier." + tier) : Component.translatable("mcpl.machine.extra_tier", tier);
     }
 
     private record StackInfo(int count, int idle, int upgraded, int minLevel, int maxLevel) {}
@@ -445,9 +445,9 @@ final class LineMachinePanel {
         if (type().supportsFactories()) {
             var preview = installer();
             int from = preview.getInt("from");
-            Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.pilot.insert_installer")
-                  : Component.translatable("mcpl.pilot.installer").append(" · ")
-                        .append(Component.translatable("mcpl.pilot.from_to", tierLabel(from), tierLabel(from + 1)));
+            Component label = preview.getInt("stock") == 0 ? Component.translatable("mcpl.factory.insert_installer")
+                  : Component.translatable("mcpl.factory.installer").append(" · ")
+                        .append(Component.translatable("mcpl.factory.from_to", tierLabel(from), tierLabel(from + 1)));
             centered(graphics, font, label, 90, 116, 114);
         }
     }

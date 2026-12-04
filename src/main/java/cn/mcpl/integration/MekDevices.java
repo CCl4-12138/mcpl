@@ -8,6 +8,7 @@ import mekanism.api.Upgrade;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.component.UpgradeAware;
 import mekanism.common.config.MekanismConfig;
+import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.content.blocktype.FactoryType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismDataComponents;
@@ -251,8 +252,8 @@ public final class MekDevices {
         return Math.max(1, (int) (19 * Math.pow(multiplier(), -spec.speed() / 8.0)));
     }
 
-    public static int enrichmentPeriod(Spec spec) {
-        return Math.max(1, (int) (200 * Math.pow(multiplier(), -spec.speed() / 8.0)));
+    public static int itemProcessingPeriod(Spec spec) {
+        return progressPeriod(spec, TileEntityElectricMachine.BASE_TICKS_REQUIRED);
     }
 
     public static Item factoryInstaller(int fromTier) {
@@ -265,8 +266,8 @@ public final class MekDevices {
         };
     }
 
-    public static int enrichmentOperations(Spec spec) {
-        return Math.max(1, (int) (Math.pow(multiplier(), spec.speed() / 8.0) / 200));
+    public static int itemProcessingOperations(Spec spec) {
+        return progressOperations(spec, TileEntityElectricMachine.BASE_TICKS_REQUIRED);
     }
 
     public static int progressPeriod(Spec spec, int baseTicks) {
@@ -280,10 +281,6 @@ public final class MekDevices {
     public static long chemicalCharge(Spec spec, long amount, int period) {
         double mean = Math.pow(multiplier(), (2 * spec.speed() - spec.chemical()) / 8.0);
         return checked(Math.max(1, Math.ceil(amount * (double) period * mean)));
-    }
-
-    public static long enrichmentCost(Spec spec) {
-        return stepCost(Type.ENRICHER, spec);
     }
 
     public static long stepCost(Type type, Spec spec) {

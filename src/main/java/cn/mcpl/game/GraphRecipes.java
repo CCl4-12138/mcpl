@@ -65,7 +65,7 @@ public final class GraphRecipes {
         boolean valid = false;
         if (!resolved.recipe().isEmpty()) {
             if (resolved.machine().itemProcessor()) {
-                var result = ItemMachineRuntime.recipeOutput(level, ResourceLocation.parse(resolved.recipe()), resolved.machine().device(), resolved.inputItem());
+                var result = ItemMachineRuntime.recipeOutput(level, ResourceLocation.parse(resolved.recipe()), resolved.machine(), resolved.inputItem());
                 valid = !result.isEmpty() && ItemStack.isSameItemSameComponents(result, resolved.outputItem());
             } else valid = resolve(level, resolved) != null;
         }
@@ -355,8 +355,8 @@ public final class GraphRecipes {
         return choices.stream().distinct().toList();
     }
 
-    private static void collectChoices(List<Choice> choices, Machine machine, RecipeHolder<?> holder) {
-        RecipeType<?> expected = switch (machine) {
+    static RecipeType<?> recipeType(Machine machine) {
+        return switch (machine) {
             case ENRICHING -> MekanismRecipeType.ENRICHING.get();
             case CRUSHING -> MekanismRecipeType.CRUSHING.get();
             case REACTING -> MekanismRecipeType.REACTION.get();
@@ -375,7 +375,10 @@ public final class GraphRecipes {
             case SMELTING -> MekanismRecipeType.SMELTING.get();
             case PUMP -> null;
         };
-        if (holder.value().getType() != expected || usesSpentWaste(holder.value())) return;
+    }
+
+    private static void collectChoices(List<Choice> choices, Machine machine, RecipeHolder<?> holder) {
+        if (holder.value().getType() != recipeType(machine) || usesSpentWaste(holder.value())) return;
         var id = holder.id().toString();
         switch (holder.value()) {
             case PressurizedReactionRecipe recipe -> reactionChoices(choices, machine, id, recipe);

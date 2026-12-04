@@ -322,9 +322,9 @@ public final class LineMenu extends AbstractContainerMenu {
             line.graph.recordExtraction(id, count);
             setCarried(prototype.copyWithCount(count));
         } else {
-            if (!first && line.isAutoOreInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
-                int count = line.insertOre(id, carried, false);
-                if (count == 0) return "mcpl.error.ore_change";
+            if (!first && line.isAutomaticItemInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
+                int count = line.insertAutomaticItem(id, carried, false);
+                if (count == 0) return "mcpl.error.automatic_item_change";
                 setCarried(carried.copyWithCount(carried.getCount() - count));
                 return "";
             }
@@ -347,7 +347,7 @@ public final class LineMenu extends AbstractContainerMenu {
             Slot slot = options == -1 ? null : slots.get(options);
             ItemStack stack = slot == null ? getCarried() : slot.getItem();
             int inserted = bay.deposit(stack);
-            if (inserted == 0) return "mcpl.error.pilot_installer";
+            if (inserted == 0) return "mcpl.error.factory_installer";
             ItemStack remainder = stack.copyWithCount(stack.getCount() - inserted);
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
@@ -457,7 +457,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.put("graph", graph.definitionTag());
-        view.putBoolean("auto_items_idle", graph.oreLine != null && graph.oreLine.idle(graph));
+        view.putBoolean("auto_items_idle", graph.automaticItemLine != null && graph.automaticItemLine.idle(graph));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
