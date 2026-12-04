@@ -343,5 +343,17 @@
   "mcpl.graph.jei_unsupported": "这个配方无法绑定到产线节点",
   "mcpl.graph.recipe_bound": "已绑定配方，点击应用保存",
   "mcpl.graph.drag_material_hint": "点击配置，或从 JEI 拖入物料",
-  "mcpl.graph.material_bound": "已绑定物料，点击应用保存"
+  "mcpl.graph.material_bound": "已绑定物料，点击应用保存",
+  "mcpl.graph.search_medium": "搜索端口类型",
+  "mcpl.graph.typed_inlet": "%s入口",
+  "mcpl.graph.typed_outlet": "%s出口",
+  "mcpl.graph.add_inlet": "选择入口类型",
+  "mcpl.graph.add_outlet": "选择出口类型",
+  "mcpl.rotary.configure": "转换模式",
+  "mcpl.rotary.EVAPORATING": "气化",
+  "mcpl.rotary.CONDENSING": "冷凝",
+  "mcpl.rotary.switch": "点击切换为%s",
+  "mcpl.rotary.inactive": "此连线在当前转换模式下停用",
+  "mcpl.error.rotary_busy": "请先取空转换节点内的原料和产物，并等待加工完成。",
+  "mcpl.error.rotary_connections": "该方向的配方或连线无法匹配，请检查流程图。"
 }

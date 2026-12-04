@@ -117,7 +117,7 @@ final class LineDashboard {
                 };
                 addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.ITEM) {
-                screen.addGraphSlot(addWidget, node, node.kind() == GraphDefinition.Kind.OUTPUT, x, 52);
+                screen.addGraphSlot(addWidget, node, node.externalPort(), x, 52);
             }
         }
     }

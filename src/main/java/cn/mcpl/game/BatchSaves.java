@@ -72,7 +72,7 @@ final class BatchSaves {
     static Batch load(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, int maximum) {
         var inputs = readMaterials(data.getCompound("inputs"), node, tanks, true);
         var outputs = readMaterials(data.getCompound("outputs"), node, tanks, false);
-        if (inputs.size() != node.ports().stream().filter(GraphDefinition.Port::input).count()) {
+        if (inputs.size() != node.ports().stream().filter(port -> port.input() && node.portEnabled(port.id())).count()) {
             throw new IllegalArgumentException("Batch is missing inputs");
         }
         return load(data, new Process(inputs, outputs), maximum);
@@ -82,7 +82,7 @@ final class BatchSaves {
         var materials = new HashMap<Tank, Long>();
         for (String key : data.getAllKeys()) {
             var port = node.port(key);
-            if (port == null || port.input() != input || !data.contains(key, Tag.TAG_LONG)) {
+            if (port == null || !node.portEnabled(key) || port.input() != input || !data.contains(key, Tag.TAG_LONG)) {
                 throw new IllegalArgumentException("Invalid batch material port " + key);
             }
             materials.put(tanks.get(key), data.getLong(key));

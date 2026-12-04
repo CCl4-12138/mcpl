@@ -41,7 +41,7 @@ import org.jetbrains.annotations.Nullable;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
-    private static final int STATE_VERSION = 10;
+    private static final int STATE_VERSION = 11;
     final Battery battery = new Battery(BASE_CAPACITY);
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
@@ -69,6 +69,21 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         graphRevision++;
         setChanged();
         level.invalidateCapabilities(worldPosition);
+    }
+
+    String setRotaryMode(int id, int selection) {
+        var node = graph.nodes.get(id);
+        var modes = GraphDefinition.RotaryMode.values();
+        if (node == null || node.definition().rotaryMode() == null || selection < 0 || selection >= modes.length) return "mcpl.error.selection";
+        if (node.definition().rotaryMode() == modes[selection]) return "";
+        try {
+            replaceGraph(GraphDraft.changeRotaryMode(level, graph.definition, id, modes[selection]));
+            return "";
+        } catch (GraphDraft.Problem issue) {
+            return issue.key().equals("mcpl.graph.retune_busy") ? "mcpl.error.rotary_busy" : "mcpl.error.rotary_connections";
+        } catch (IllegalArgumentException issue) {
+            return "mcpl.error.rotary_connections";
+        }
     }
 
     void importBlueprint(LineBlueprint blueprint) {

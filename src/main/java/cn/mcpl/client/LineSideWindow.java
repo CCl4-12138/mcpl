@@ -49,7 +49,7 @@ final class LineSideWindow extends GuiWindow {
                              Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
         boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
         boolean hasEnergy(RelativeSide face) { return energyFaces.contains(face); }
-        boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalPort().material(), binding); }
+        boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalMedium(), node.ports().isEmpty() ? null : node.externalPort().material(), binding); }
     }
 
     LineSideWindow(LineScreen screen, TransmissionType medium, Consumer<TransmissionType> onSelect) {
@@ -214,14 +214,14 @@ final class LineSideWindow extends GuiWindow {
     }
 
     private static Component nodeLabel(Node node, boolean automaticPort) {
-        if (automaticPort && !node.ports().isEmpty()) {
-            var medium = node.externalPort().material().medium();
+        if (automaticPort || node.ports().isEmpty()) {
+            var medium = node.externalMedium();
             if (medium == cn.mcpl.game.GraphMaterial.Medium.ITEM) {
                 return Component.translatable(node.kind() == Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
             }
             return Component.translatable(node.kind() == Kind.INPUT ? "mcpl.graph.auto_inlet" : "mcpl.graph.auto_outlet", medium.nameLabel());
         }
-        return Component.translatable("mcpl.graph.kind." + node.kind().name()).append(" · ").append(node.externalPort().material().name());
+        return GraphPanel.externalTitle(node.kind(), node.externalMedium()).append(" · ").append(node.externalPort().material().name());
     }
 
     private static net.minecraft.network.chat.MutableComponent faceName(RelativeSide face) {

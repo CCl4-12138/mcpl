@@ -40,6 +40,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
+    public static final int ROTARY_MODE = 37;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -247,7 +248,11 @@ public final class LineMenu extends AbstractContainerMenu {
                     default -> bay.power(id, settings);
                 };
             }
-            case GRAPH_ITEM -> moveGraphItem(target, settings == 0);
+            case GRAPH_ITEM -> moveGraphItem(target);
+            case ROTARY_MODE -> {
+                resultNode = nodeKey(target);
+                yield line.setRotaryMode(target - GRAPH_TARGET, settings);
+            }
             case GRAPH_DRAIN -> LineRecovery.graphDrain(line, target, count, getCarried(), this::setCarried);
             case GRAPH_DUMP -> LineRecovery.graphDump(line, target, count, settings);
             case PACK -> line.pack(player);
@@ -308,13 +313,16 @@ public final class LineMenu extends AbstractContainerMenu {
         return node == null ? null : node.installers();
     }
 
-    private String moveGraphItem(int id, boolean first) {
+    private String moveGraphItem(int selection) {
+        int id = selection >>> 4;
+        int index = selection & 15;
         var node = line.graph.nodes.get(id);
-        if (node == null) return "mcpl.error.selection";
+        if (node == null || index >= node.definition().ports().size()) return "mcpl.error.selection";
+        var port = node.definition().ports().get(index);
+        if (!node.definition().portEnabled(port.id()) || port.material().medium() != GraphMaterial.Medium.ITEM) return "mcpl.error.selection";
         resultNode = Integer.toString(id);
-        var tank = first ? node.input() : node.output();
-        var prototype = first ? node.definition().inputItem() : node.definition().outputItem();
-        if (tank == null || prototype.isEmpty()) return "mcpl.error.selection";
+        var tank = node.tanks().get(port.id());
+        var prototype = port.material().item();
         var carried = getCarried();
         if (carried.isEmpty()) {
             int count = (int) tank.extract(prototype.getMaxStackSize(), false);
@@ -322,13 +330,13 @@ public final class LineMenu extends AbstractContainerMenu {
             line.graph.recordExtraction(id, count);
             setCarried(prototype.copyWithCount(count));
         } else {
-            if (!first && line.isAutomaticInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
+            if (node.definition().kind() == GraphDefinition.Kind.INPUT && line.isAutomaticInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
                 int count = line.insertAutomaticItem(id, carried, false);
                 if (count == 0) return "mcpl.error.automatic_item_change";
                 setCarried(carried.copyWithCount(carried.getCount() - count));
                 return "";
             }
-            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !first && node.definition().kind() == GraphDefinition.Kind.MACHINE
+            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !port.input() && node.definition().kind() == GraphDefinition.Kind.MACHINE
                   || !ItemStack.isSameItemSameComponents(prototype, carried)) return "mcpl.error.container";
             int count = (int) tank.insert(carried.getCount(), false);
             if (count == 0) return "mcpl.error.limit";

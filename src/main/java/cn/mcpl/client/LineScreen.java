@@ -136,19 +136,18 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
     }
 
-    void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, boolean input, int x, int y) {
-        var port = node.port(input ? GraphDefinition.IN : GraphDefinition.OUT);
-        final var item = input ? node.inputItem() : node.outputItem();
+    void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, GraphDefinition.Port port, int x, int y) {
+        final var item = port.material().item();
         if (item.isEmpty()) return;
         boolean automatic = node.external() && menu.graphDefinition().automaticPort(node.id());
         addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
             @Override protected void drawContents(GuiGraphics graphics) {
-                long count = graphCount(node, input);
+                long count = graphCount(node, port.id());
                 if (count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
                 gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
             }
         }.hover(slot -> {
-            var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, input), 4096);
+            var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
             if (automatic) {
                 var title = Component.translatable(node.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
                 var face = LineDashboard.faceLabel(node.face());
@@ -159,13 +158,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                   : List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
         })
           .setRenderHover(true).click((element, mx, my) -> {
-              send(LineMenu.GRAPH_ITEM, node.id(), 0, input ? 0 : 1);
+              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, 0);
               return true;
           }));
     }
 
-    private long graphCount(GraphDefinition.Node node, boolean input) {
-        return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(input ? "input" : "output");
+    private long graphCount(GraphDefinition.Node node, String key) {
+        return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(key);
     }
 
     void openGraphTanks(GraphDefinition.Node node, int tower) {

@@ -343,5 +343,17 @@
   "mcpl.graph.jei_unsupported": "This recipe cannot be bound to a production node.",
   "mcpl.graph.recipe_bound": "Recipe bound. Apply to save.",
   "mcpl.graph.drag_material_hint": "Configure or drag a material from JEI.",
-  "mcpl.graph.material_bound": "Material bound. Apply to save."
+  "mcpl.graph.material_bound": "Material bound. Apply to save.",
+  "mcpl.graph.search_medium": "Search port types",
+  "mcpl.graph.typed_inlet": "%s inlet",
+  "mcpl.graph.typed_outlet": "%s outlet",
+  "mcpl.graph.add_inlet": "Select inlet type",
+  "mcpl.graph.add_outlet": "Select outlet type",
+  "mcpl.rotary.configure": "Rotary mode",
+  "mcpl.rotary.EVAPORATING": "Vaporize",
+  "mcpl.rotary.CONDENSING": "Condense",
+  "mcpl.rotary.switch": "Click to switch to %s",
+  "mcpl.rotary.inactive": "This connection is inactive in the current rotary mode",
+  "mcpl.error.rotary_busy": "Empty the rotary node and wait for work to finish before changing mode.",
+  "mcpl.error.rotary_connections": "This direction needs a compatible recipe and connections. Check the flow diagram."
 }

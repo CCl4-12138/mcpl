@@ -30,7 +30,7 @@ final class GraphDiagnostics {
             view.put(Integer.toString(node.definition().id()), diagnostics);
         }
         for (var link : graph.definition.links()) {
-            if (graph.nodes.get(link.to()).definition().kind() != Kind.MACHINE) continue;
+            if (!graph.definition.linkEnabled(link) || graph.nodes.get(link.to()).definition().kind() != Kind.MACHINE) continue;
             var from = port(view, link.from(), link.fromPort());
             var to = port(view, link.to(), link.toPort());
             long nominal = to.getLong("nominal");

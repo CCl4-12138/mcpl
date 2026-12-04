@@ -282,8 +282,7 @@ final class GraphMachine {
             ListTag batches = new ListTag();
             for (var group : devices.groups()) {
                 if (group.batch == null) continue;
-                var batch = tanks.containsKey(GraphRecipes.FLUID_IN) ? BatchSaves.save(group.batch, tanks)
-                      : BatchSaves.save(group.batch, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT));
+                var batch = BatchSaves.save(group.batch, tanks);
                 batch.putInt("group", group.id());
                 batches.add(batch);
             }
@@ -314,8 +313,7 @@ final class GraphMachine {
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
                 int lanes = group.count() * group.channels();
-                group.batch = node.machine() == Machine.REACTING ? BatchSaves.load(entry, node, tanks, lanes)
-                      : BatchSaves.load(entry, tanks.get(GraphDefinition.IN), tanks.get(GraphRecipes.SECOND_IN), tanks.get(GraphDefinition.OUT), lanes);
+                group.batch = BatchSaves.load(entry, node, tanks, lanes);
             }
             if (installers != null) installers.load(state.getCompound("installers"));
         }

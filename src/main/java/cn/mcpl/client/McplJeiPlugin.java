@@ -47,6 +47,7 @@ import org.jetbrains.annotations.Nullable;
 @JeiPlugin
 public final class McplJeiPlugin implements IModPlugin {
     private final EnumMap<Machine, List<RecipeType<?>>> categories = new EnumMap<>(Machine.class);
+    private final EnumMap<Medium, List<RecipeType<?>>> rotaryCategories = new EnumMap<>(Medium.class);
     private IJeiRuntime runtime;
 
     @Override public ResourceLocation getPluginUid() {
@@ -59,6 +60,7 @@ public final class McplJeiPlugin implements IModPlugin {
 
     @Override public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
         categories.clear();
+        rotaryCategories.clear();
         register(registration, Machine.ENRICHING, RecipeViewerRecipeType.ENRICHING, null);
         register(registration, Machine.CRUSHING, RecipeViewerRecipeType.CRUSHING, null);
         register(registration, Machine.REACTING, RecipeViewerRecipeType.REACTION, null);
@@ -81,7 +83,8 @@ public final class McplJeiPlugin implements IModPlugin {
     private <R extends Recipe<?>> void register(IRecipeTransferRegistration registration, Machine machine,
           IRecipeViewerRecipeType<R> category, @Nullable Medium rotaryInput) {
         RecipeType<RecipeHolder<R>> type = MekanismJEI.holderRecipeType(category);
-        categories.computeIfAbsent(machine, key -> new java.util.ArrayList<>()).add(type);
+        if (rotaryInput == null) categories.computeIfAbsent(machine, key -> new java.util.ArrayList<>()).add(type);
+        else rotaryCategories.put(rotaryInput, List.of(type));
         registration.addRecipeTransferHandler(new Transfer<>(type, machine, rotaryInput, registration.getTransferHelper()), type);
     }
 
@@ -96,7 +99,8 @@ public final class McplJeiPlugin implements IModPlugin {
     }
 
     private boolean showRecipes(LineScreen screen, Node node) {
-        var types = categories.get(node.machine());
+        List<RecipeType<?>> types = node.rotaryMode() == null ? categories.get(node.machine())
+              : rotaryCategories.get(node.rotaryMode().inputMedium);
         if (runtime == null || types == null || types.isEmpty() || screen.graphEditor() == null) return false;
         runtime.getRecipesGui().showTypes(types);
         return true;
@@ -110,6 +114,7 @@ public final class McplJeiPlugin implements IModPlugin {
             if (material == null) return List.of();
             List<Target<I>> targets = new ArrayList<>();
             for (Node node : editor.externalNodes()) {
+                if (node.externalMedium() != material.medium()) continue;
                 var card = GraphPanel.visibleCard(node);
                 if (card == null) continue;
                 var area = new Rect2i(screen.getGuiLeft() + card.left(), screen.getGuiTop() + card.top(), card.width(), card.height());
@@ -164,6 +169,9 @@ public final class McplJeiPlugin implements IModPlugin {
             var node = editor == null ? null : editor.selectedNode();
             if (node == null || node.external() || node.machine() != machine) {
                 return errors.createUserErrorWithTooltip(Component.translatable("mcpl.graph.jei_select_machine"));
+            }
+            if (rotaryInput != null && rotaryInput != node.rotaryMode().inputMedium) {
+                return errors.createUserErrorWithTooltip(Component.translatable("mcpl.error.rotary_connections"));
             }
             var inputs = displayed(slots, RecipeIngredientRole.INPUT);
             var outputs = displayed(slots, RecipeIngredientRole.OUTPUT);

@@ -25,7 +25,7 @@ final class LineTankWindow extends GuiWindow {
         super(screen, (screen.getXSize() - WIDTH) / 2, 16, WIDTH, 102, WindowType.UNSPECIFIED);
         this.screen = screen;
         this.towerId = towerId;
-        stores = node.ports().stream().filter(port -> port.material().medium() != Medium.ITEM)
+        stores = node.ports().stream().filter(port -> node.portEnabled(port.id()) && port.material().medium() != Medium.ITEM)
               .map(GraphDefinition.Port::id).toList();
         if (portId != null) selected = Math.max(0, stores.indexOf(portId));
         this.node = node;
@@ -42,7 +42,7 @@ final class LineTankWindow extends GuiWindow {
     }
 
     private int selection() {
-        return node.id() << 4 | node.ports().indexOf(node.port(stores.get(selected)));
+        return node.portSelection(node.port(stores.get(selected)));
     }
 
     private long amount() {

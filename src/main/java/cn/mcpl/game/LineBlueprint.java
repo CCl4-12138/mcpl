@@ -12,7 +12,7 @@ import java.util.List;
 /** A shareable configuration. Running equipment, stock and batches are stored in the controller snapshot. */
 public record LineBlueprint(GraphDefinition graph) {
     public static final int MAX_TEXT = 32_768;
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final Codec<LineBlueprint> CODEC = RecordCodecBuilder.create(builder -> builder.group(
           Codec.intRange(VERSION, VERSION).fieldOf("version").forGetter(blueprint -> VERSION),
           GraphDefinition.CODEC.fieldOf("graph").forGetter(LineBlueprint::graph)

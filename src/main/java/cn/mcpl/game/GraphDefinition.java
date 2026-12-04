@@ -32,6 +32,26 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     public enum Kind { INPUT, MACHINE, OUTPUT }
 
+    public enum RotaryMode {
+        EVAPORATING("fluid_input", Medium.FLUID, "chemical_output", Medium.CHEMICAL),
+        CONDENSING("chemical_input", Medium.CHEMICAL, "fluid_output", Medium.FLUID);
+
+        public final String input;
+        public final Medium inputMedium;
+        public final String output;
+        public final Medium outputMedium;
+
+        RotaryMode(String input, Medium inputMedium, String output, Medium outputMedium) {
+            this.input = input;
+            this.inputMedium = inputMedium;
+            this.output = output;
+            this.outputMedium = outputMedium;
+        }
+
+        public RotaryMode opposite() { return this == EVAPORATING ? CONDENSING : EVAPORATING; }
+        public boolean owns(String port) { return input.equals(port) || output.equals(port); }
+    }
+
     public enum Machine {
         ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
         ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
@@ -67,7 +87,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
     }
 
-    public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine) {
+    public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine,
+                       @Nullable Medium externalMedium, @Nullable RotaryMode rotaryMode) {
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("id").forGetter(Node::id),
               Codec.STRING.xmap(Kind::valueOf, Kind::name).fieldOf("kind").forGetter(Node::kind),
@@ -76,13 +97,30 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
               Codec.STRING.optionalFieldOf("face", "").forGetter(Node::face),
               Codec.intRange(0, 4096).fieldOf("x").forGetter(Node::x),
               Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y),
-              Codec.STRING.xmap(Machine::valueOf, Machine::name).optionalFieldOf("machine").forGetter(node -> Optional.ofNullable(node.machine()))
-        ).apply(builder, (id, kind, ports, recipe, face, x, y, machine) ->
-              new Node(id, kind, ports, recipe, face, x, y, machine.orElse(null))));
+              Codec.STRING.xmap(Machine::valueOf, Machine::name).optionalFieldOf("machine").forGetter(node -> Optional.ofNullable(node.machine())),
+              Codec.STRING.xmap(Medium::valueOf, Medium::name).optionalFieldOf("medium").forGetter(node -> Optional.ofNullable(node.externalMedium())),
+              Codec.STRING.xmap(RotaryMode::valueOf, RotaryMode::name).optionalFieldOf("rotary_mode").forGetter(node -> Optional.ofNullable(node.rotaryMode()))
+        ).apply(builder, (id, kind, ports, recipe, face, x, y, machine, medium, mode) ->
+              new Node(id, kind, ports, recipe, face, x, y, machine.orElse(null), medium.orElse(null), mode.orElse(null))));
 
         public Node {
             if ((kind == Kind.MACHINE) != (machine != null)) throw new IllegalArgumentException("Select a machine type only for machine nodes");
+            if ((kind != Kind.MACHINE) != (externalMedium != null)) throw new IllegalArgumentException("Select a medium for external nodes");
+            if ((machine == Machine.ROTARY) != (rotaryMode != null)) throw new IllegalArgumentException("Select a direction for rotary nodes");
             ports = List.copyOf(ports);
+            if (externalMedium != null && ports.stream().anyMatch(port -> port.material().medium() != externalMedium)) {
+                throw new IllegalArgumentException("The material must use the external port's medium");
+            }
+        }
+
+        public static Node external(int id, Kind kind, Medium medium, String face, int x, int y) {
+            return new Node(id, kind, List.of(), "", face, x, y, null, medium, null);
+        }
+
+        public Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine) {
+            this(id, kind, ports, recipe, face, x, y, machine,
+                  kind == Kind.MACHINE ? null : ports.isEmpty() ? Medium.ITEM : ports.getFirst().material().medium(),
+                  machine == Machine.ROTARY ? RotaryMode.EVAPORATING : null);
         }
 
         public Node(int id, Kind kind, String input, String output, String recipe, String face, int x, int y) {
@@ -110,8 +148,14 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public ItemStack inputItem() { return item(IN); }
         public ItemStack outputItem() { return item(OUT); }
 
-        public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine); }
-        public Node withPorts(List<Port> ports, String face) { return new Node(id, kind, ports, recipe, face, x, y, machine); }
+        public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine, externalMedium, rotaryMode); }
+        public Node withPorts(List<Port> ports, String face) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode); }
+        public Node withPosition(int x, int y) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode); }
+        public Node withRotaryMode(RotaryMode mode) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, mode); }
+        public boolean portEnabled(String key) { return rotaryMode == null || rotaryMode.owns(key); }
+        public String processingInput() { return rotaryMode == null ? IN : rotaryMode.input; }
+        public String processingOutput() { return rotaryMode == null ? OUT : rotaryMode.output; }
+        public int portSelection(Port port) { return id << 4 | ports.indexOf(port); }
         private ItemStack item(String key) { Port port = port(key); return port == null ? ItemStack.EMPTY : port.material().item(); }
         RelativeSide side() {
             return relativeSide(face);
@@ -175,6 +219,11 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         return inferredPorts.contains(id) && downstream(links, automaticInputs()).contains(id);
     }
 
+    public boolean linkEnabled(Link link) {
+        return nodes.stream().allMatch(node -> (node.id() != link.from() || node.portEnabled(link.fromPort()))
+              && (node.id() != link.to() || node.portEnabled(link.toPort())));
+    }
+
     public static Set<Integer> downstream(List<Link> links, Set<Integer> roots) {
         var affected = new HashSet<>(roots);
         var pending = new ArrayDeque<>(roots);
@@ -197,7 +246,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                 external++;
                 var bindings = faces.computeIfAbsent(node.side(), side -> new ArrayList<>());
                 var material = node.externalPort().material();
-                if (bindings.stream().anyMatch(other -> !canShareFace(node.kind(), material, other))) {
+                if (bindings.stream().anyMatch(other -> !canShareFace(node.kind(), node.externalMedium(), material, other))) {
                     throw new IllegalArgumentException("Conflicting " + material.medium() + " ports on " + node.face());
                 }
                 bindings.add(node);
@@ -207,14 +256,20 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         var seen = new HashSet<Link>();
         for (Link link : links) {
             Node from = byId.get(link.from()), to = byId.get(link.to());
-            Port out = from == null ? null : from.port(link.fromPort());
-            Port in = to == null ? null : to.port(link.toPort());
-            if (from == to || !seen.add(link) || out == null || in == null || out.input() || !in.input()
-                  || !out.material().equals(in.material())) {
+            if (from == null || to == null || from == to || !seen.add(link) || !validLink(from, to, link)) {
                 throw new IllegalArgumentException("Invalid link " + link.from() + "/" + link.fromPort() + " → " + link.to() + "/" + link.toPort());
             }
         }
         topologicalOrder(nodes, links);
+    }
+
+    private static boolean validLink(Node from, Node to, Link link) {
+        Port out = from.port(link.fromPort()), in = to.port(link.toPort());
+        if (out != null && in != null && !out.input() && in.input() && out.material().equals(in.material())) return true;
+        if (from.portEnabled(link.fromPort()) && to.portEnabled(link.toPort())) return false;
+        return GraphDraft.pins(from).stream().anyMatch(source -> !source.input() && source.id().equals(link.fromPort())
+              && GraphDraft.pins(to).stream().anyMatch(target -> target.input() && target.id().equals(link.toPort())
+                    && source.media().stream().anyMatch(target.media()::contains)));
     }
 
     static List<Node> topologicalOrder(List<Node> nodes, List<Link> links) {
@@ -240,10 +295,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         return order;
     }
 
-    public static boolean canShareFace(Kind kind, GraphMaterial material, Node binding) {
-        var other = binding.externalPort().material();
-        return material.medium() != other.medium()
-              || (material.medium() == Medium.ITEM && kind == binding.kind() && !material.equals(other));
+    public static boolean canShareFace(Kind kind, Medium medium, @Nullable GraphMaterial material, Node binding) {
+        return medium != binding.externalMedium()
+              || (medium == Medium.ITEM && kind == binding.kind() && material != null && !binding.ports().isEmpty()
+                    && !material.equals(binding.externalPort().material()));
     }
 
     private static void validatePorts(Node node) {
@@ -263,6 +318,15 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     }
 
     private static boolean validMachinePorts(Node node) {
+        if (node.rotaryMode() != null) {
+            var mode = node.rotaryMode();
+            return matchesPort(node.port(mode.input), true, mode.inputMedium)
+                  && matchesPort(node.port(mode.output), false, mode.outputMedium)
+                  && node.ports().stream().allMatch(port -> !port.discard() && !port.overflow()
+                        && java.util.Arrays.stream(RotaryMode.values()).anyMatch(direction ->
+                              port.input() ? port.id().equals(direction.input) && port.material().medium() == direction.inputMedium
+                                    : port.id().equals(direction.output) && port.material().medium() == direction.outputMedium));
+        }
         Port input = node.port(IN), output = node.port(OUT);
         if (node.machine() == Machine.REACTING) {
             var fluid = node.port(GraphRecipes.FLUID_IN);
@@ -305,7 +369,6 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             case OXIDIZING -> in == Medium.ITEM && out == Medium.CHEMICAL;
             case PUMP, EVAPORATING -> in == Medium.FLUID && out == Medium.FLUID;
             case ACTIVATING, CENTRIFUGING -> in == Medium.CHEMICAL && out == Medium.CHEMICAL;
-            case ROTARY -> in != Medium.ITEM && out != Medium.ITEM && in != out;
             default -> false;
         };
     }

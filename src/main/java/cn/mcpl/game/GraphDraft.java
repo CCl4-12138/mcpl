@@ -5,6 +5,7 @@ import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDefinition.RotaryMode;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -56,6 +57,11 @@ public final class GraphDraft {
     public record Preview(List<Node> nodes, Set<Integer> automaticInputs) {}
 
     public static List<Pin> pins(Node node) {
+        if (node.external()) return node.kind() == Kind.INPUT ? List.of(pin(OUT, false, node.externalMedium()))
+              : List.of(pin(IN, true, node.externalMedium()));
+        if (node.rotaryMode() != null) return List.of(
+              pin(RotaryMode.EVAPORATING.input, true, FLUID), pin(RotaryMode.CONDENSING.input, true, CHEMICAL),
+              pin(RotaryMode.CONDENSING.output, false, FLUID), pin(RotaryMode.EVAPORATING.output, false, CHEMICAL));
         if (!node.ports().isEmpty()) {
             return node.ports().stream().map(port -> new Pin(port.id(), port.input(), Set.of(port.material().medium()))).toList();
         }
@@ -70,7 +76,7 @@ public final class GraphDraft {
             case OXIDIZING -> pair(ITEM, CHEMICAL);
             case CRYSTALLIZING -> pair(CHEMICAL, ITEM);
             case SEPARATING -> List.of(pin(IN, true, FLUID), pin(OUT, false, CHEMICAL), pin(SECONDARY, false, CHEMICAL));
-            case ROTARY -> List.of(pin(IN, true, FLUID, CHEMICAL), pin(OUT, false, FLUID, CHEMICAL));
+            case ROTARY -> throw new IllegalStateException("Missing rotary mode");
             case INFUSING -> pairWithReagent(CHEMICAL, CHEMICAL, CHEMICAL);
             case DISSOLVING -> pairWithReagent(ITEM, CHEMICAL, CHEMICAL);
             case PURIFYING, INJECTING -> pairWithReagent(ITEM, CHEMICAL, ITEM);
@@ -114,6 +120,13 @@ public final class GraphDraft {
     static GraphDefinition changeInput(Level level, GraphDefinition graph, int id, GraphMaterial material) {
         var nodes = graph.nodes().stream().map(node -> node.id() == id
               ? node.withPorts(List.of(new Port(OUT, false, material)), node.face()) : node).toList();
+        var changed = GraphDefinition.downstream(graph.links(), Set.of(id));
+        var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve(false).requireComplete();
+        return new GraphDefinition(graph.name(), resolved, graph.links(), graph.energyFaces(), graph.inferredPorts());
+    }
+
+    static GraphDefinition changeRotaryMode(Level level, GraphDefinition graph, int id, RotaryMode mode) {
+        var nodes = graph.nodes().stream().map(node -> node.id() == id ? node.withRotaryMode(mode) : node).toList();
         var changed = GraphDefinition.downstream(graph.links(), Set.of(id));
         var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve(false).requireComplete();
         return new GraphDefinition(graph.name(), resolved, graph.links(), graph.energyFaces(), graph.inferredPorts());
@@ -189,7 +202,7 @@ public final class GraphDraft {
             var first = wires.stream().filter(wire -> !definitions.get(wire.to()).external()).findFirst().orElse(null);
             if (first == null) return List.of();
             var target = definitions.get(first.to());
-            var media = java.util.EnumSet.allOf(Medium.class);
+            var media = java.util.EnumSet.of(root.externalMedium());
             for (var wire : wires) {
                 if (definitions.get(wire.to()).external()) continue;
                 var accepted = pins(definitions.get(wire.to())).stream()
@@ -247,28 +260,68 @@ public final class GraphDraft {
             }
             if (!validateFixedOutputs && node.kind() == Kind.OUTPUT && !adjustable(node)) return node;
             var materials = new HashMap<String, GraphMaterial>();
+            var enabledInputs = new HashSet<String>();
+            for (var link : inputLinks) if (linkEnabled(link)) enabledInputs.add(link.toPort());
             for (var link : inputLinks) {
+                boolean enabled = linkEnabled(link);
+                if (!enabled && enabledInputs.contains(link.toPort())) continue;
                 var source = resolved.get(link.from());
-                if (source == null) throw new Problem("mcpl.graph.draft_need_material", node.id(), link);
+                if (source == null) {
+                    if (!enabled) continue;
+                    throw new Problem("mcpl.graph.draft_need_material", node.id(), link);
+                }
                 var port = source.port(link.fromPort());
+                if (!enabled && (port == null || !adjustable(node))) continue;
                 if (port == null || port.input()) throw conflict(node, link);
                 var existing = materials.putIfAbsent(link.toPort(), port.material());
-                if (existing != null && !existing.equals(port.material())) throw conflict(node, link);
+                if (existing != null && !existing.equals(port.material())) {
+                    if (!enabled) continue;
+                    throw conflict(node, link);
+                }
                 if (!adjustable(node) && !matches(node.port(link.toPort()), port.material())) throw conflict(node, link);
             }
             if (!adjustable(node)) return node;
             if (node.kind() == Kind.OUTPUT) {
                 var material = materials.get(IN);
                 if (material == null) throw unresolved(node);
-                if (runtime && node.externalPort().material().medium() != material.medium()) throw conflict(node, relatedWire(node.id(), links));
+                if (node.externalMedium() != material.medium()) throw conflict(node, relatedWire(node.id(), links));
                 return node.withPorts(List.of(new Port(IN, true, material)), node.face());
             }
-            return machine(node, materials, inputLinks);
+            if (node.rotaryMode() != null) return rotary(node, materials, inputLinks);
+            return node.withPorts(matchingPorts(node, choices(node), materials, inputLinks), "");
         }
 
-        private Node machine(Node node, Map<String, GraphMaterial> materials, List<Link> inputLinks) {
-            var matching = choices(node);
+        private boolean linkEnabled(Link link) {
+            return definitions.get(link.from()).portEnabled(link.fromPort()) && definitions.get(link.to()).portEnabled(link.toPort());
+        }
+
+        private Node rotary(Node node, Map<String, GraphMaterial> materials, List<Link> inputLinks) {
+            var active = node.rotaryMode();
+            var ports = new ArrayList<>(rotaryPorts(node, active, materials, inputLinks));
+            var inactive = active.opposite();
+            if (inputLinks.stream().anyMatch(link -> inactive.owns(link.toPort()))
+                  || outgoing.getOrDefault(node.id(), List.of()).stream().anyMatch(link -> inactive.owns(link.fromPort()))) {
+                ports.addAll(rotaryPorts(node.withRecipe(""), inactive, materials, inputLinks));
+            }
+            return node.withPorts(ports, "");
+        }
+
+        private List<Port> rotaryPorts(Node original, RotaryMode mode, Map<String, GraphMaterial> materials, List<Link> inputLinks) {
+            var node = original.withRotaryMode(mode);
+            var options = choices(node).stream().filter(choice -> choice.ports().getFirst().id().equals(mode.input)).toList();
+            var wires = inputLinks.stream().filter(link -> mode.owns(link.toPort()) && materials.containsKey(link.toPort())).toList();
+            if (materials.containsKey(mode.input)) return matchingPorts(node, options, materials, wires);
+            // A disconnected direction still has a tank layout. It cannot receive material from a graph edge.
+            var known = node.port(mode.input);
+            var previousOutput = node.port(mode.opposite().output);
+            var preferred = known == null ? previousOutput : known;
+            return options.stream().filter(choice -> preferred != null && matches(choice.ports().getFirst(), preferred.material())).findFirst()
+                  .or(() -> options.stream().findFirst()).orElseThrow(() -> unresolved(node)).ports();
+        }
+
+        private List<Port> matchingPorts(Node node, List<GraphRecipes.Choice> matching, Map<String, GraphMaterial> materials, List<Link> inputLinks) {
             for (var link : inputLinks) {
+                if (!materials.containsKey(link.toPort())) continue;
                 matching = matching.stream().filter(choice -> matches(find(choice.ports(), link.toPort()), materials.get(link.toPort()))).toList();
                 if (matching.isEmpty()) throw conflict(node, link);
             }
@@ -286,7 +339,7 @@ public final class GraphDraft {
                 if (layouts.size() > 1) throw new Problem("mcpl.graph.draft_ambiguous_recipe", node.id(), relatedWire(node.id(), links));
             }
             if (selected == null) throw conflict(node, relatedWire(node.id(), links));
-            return node.withPorts(selected.stream().map(port -> preservePolicy(node, port)).toList(), "");
+            return selected.stream().map(port -> preservePolicy(node, port)).toList();
         }
 
         private List<GraphRecipes.Choice> choices(Node node) {
@@ -337,6 +390,6 @@ public final class GraphDraft {
 
     private static boolean faceAvailable(Node node, GraphMaterial material, List<Node> assigned, String face) {
         return assigned.stream().filter(other -> face.equals(other.face()))
-              .allMatch(other -> GraphDefinition.canShareFace(node.kind(), material, other));
+              .allMatch(other -> GraphDefinition.canShareFace(node.kind(), node.externalMedium(), material, other));
     }
 }

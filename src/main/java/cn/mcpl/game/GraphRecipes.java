@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDefinition.RotaryMode;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,7 +62,7 @@ public final class GraphRecipes {
         if (node.recipe().isEmpty()) {
             Node selected = null;
             Object operation = null;
-            for (var choice : matching(level, node, node.port(GraphDefinition.IN).material(), true)) {
+            for (var choice : matching(level, node)) {
                 var candidate = node.withRecipe(choice.id());
                 var next = operationIdentity(level, candidate);
                 if (next == null) continue;
@@ -76,17 +77,16 @@ public final class GraphRecipes {
         throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
     }
 
-    static List<Choice> matching(Level level, Node node, GraphMaterial input, boolean keepOutput) {
+    private static List<Choice> matching(Level level, Node node) {
         Machine machine = node.machine();
         var holders = node.recipe().isEmpty() ? recipes(level, machine) : java.util.Optional.ofNullable(holder(level, machine,
               ResourceLocation.parse(node.recipe()))).stream().toList();
         var candidates = machine == Machine.PUMP ? choices(level, machine).stream()
               : holders.stream().flatMap(holder -> choices(machine, holder).stream());
-        return candidates.filter(choice -> choice.ports().size() == node.ports().size() && choice.ports().stream().allMatch(port -> {
+        long activePorts = node.ports().stream().filter(port -> node.portEnabled(port.id())).count();
+        return candidates.filter(choice -> choice.ports().size() == activePorts && choice.ports().stream().allMatch(port -> {
             var original = node.port(port.id());
-            if (original == null || port.input() != original.input() || port.material().medium() != original.material().medium()) return false;
-            if (GraphDefinition.IN.equals(port.id())) return port.material().equals(input);
-            return !keepOutput && GraphDefinition.OUT.equals(port.id()) || port.material().equals(original.material());
+            return node.portEnabled(port.id()) && original != null && port.input() == original.input() && port.material().equals(original.material());
         })).sorted(java.util.Comparator.comparing(Choice::id)).distinct().limit(MAX_CHOICES).toList();
     }
 
@@ -116,7 +116,7 @@ public final class GraphRecipes {
             var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
             return found instanceof PressurizedReactionRecipe recipe && !usesSpentWaste(recipe) ? react(node, recipe) : null;
         }
-        Port input = node.port(GraphDefinition.IN), output = node.port(GraphDefinition.OUT);
+        Port input = node.port(node.processingInput()), output = node.port(node.processingOutput());
         if (input == null || output == null || !input.input() || output.input()
               || output.discard() && node.machine() != Machine.SEPARATING) return null;
         ResourceLocation id = ResourceLocation.parse(node.recipe());
@@ -132,7 +132,7 @@ public final class GraphRecipes {
                   && recipe.getType() == MekanismRecipeType.EVAPORATING.get() ? evaporate(input, output, recipe) : null;
             case SEPARATING -> found instanceof ElectrolysisRecipe recipe && recipe.getType() == MekanismRecipeType.SEPARATING.get()
                   ? separate(node, input, output, recipe) : null;
-            case ROTARY -> node.ports().size() == 2 && found instanceof RotaryRecipe recipe
+            case ROTARY -> found instanceof RotaryRecipe recipe
                   && recipe.getType() == MekanismRecipeType.ROTARY.get() ? rotate(input, output, recipe) : null;
             case ACTIVATING -> node.ports().size() == 2 && found instanceof ChemicalToChemicalRecipe recipe
                   && recipe.getType() == MekanismRecipeType.ACTIVATING.get() ? chemicalToChemical(input, output, recipe) : null;
@@ -157,7 +157,7 @@ public final class GraphRecipes {
         FluidStack source = fluid(input.material(), recipe.getInput());
         if (source.isEmpty()) return null;
         FluidStack result = recipe.getOutput(source);
-        return matches(output, result) ? pair(source.getAmount(), result.getAmount()) : null;
+        return matches(output, result) ? pair(input, output, source.getAmount(), result.getAmount()) : null;
     }
 
     private static Operation separate(Node node, Port input, Port output, ElectrolysisRecipe recipe) {
@@ -176,13 +176,13 @@ public final class GraphRecipes {
             ChemicalStack source = chemical(input.material(), recipe.getChemicalInput());
             if (source.isEmpty()) return null;
             FluidStack result = recipe.getFluidOutput(source);
-            return matches(output, result) ? pair(source.getAmount(), result.getAmount()) : null;
+            return matches(output, result) ? pair(input, output, source.getAmount(), result.getAmount()) : null;
         }
         if (input.material().medium() == Medium.FLUID && recipe.hasFluidToChemical()) {
             FluidStack source = fluid(input.material(), recipe.getFluidInput());
             if (source.isEmpty()) return null;
             ChemicalStack result = recipe.getChemicalOutput(source);
-            return matches(output, result) ? pair(source.getAmount(), result.getAmount()) : null;
+            return matches(output, result) ? pair(input, output, source.getAmount(), result.getAmount()) : null;
         }
         return null;
     }
@@ -191,7 +191,7 @@ public final class GraphRecipes {
         ChemicalStack source = chemical(input.material(), recipe.getInput());
         if (source.isEmpty()) return null;
         ChemicalStack result = recipe.getOutput(source);
-        return matches(output, result) ? pair(source.getAmount(), result.getAmount()) : null;
+        return matches(output, result) ? pair(input, output, source.getAmount(), result.getAmount()) : null;
     }
 
     private static Operation oxidize(Port input, Port output, ItemStackToChemicalRecipe recipe) {
@@ -272,6 +272,10 @@ public final class GraphRecipes {
         ChemicalStack result = recipe.getOutput(left, right);
         return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, left.getAmount(), SECOND_IN, right.getAmount()),
               Map.of(GraphDefinition.OUT, result.getAmount()), 1) : null;
+    }
+
+    private static Operation pair(Port input, Port output, long consumed, long produced) {
+        return new Operation(Map.of(input.id(), consumed), Map.of(output.id(), produced), 1);
     }
 
     private static Operation pair(long input, long output) {
@@ -452,9 +456,11 @@ public final class GraphRecipes {
             }
             case RotaryRecipe recipe -> {
                 if (recipe.hasFluidToChemical()) for (var in : recipe.getFluidInput().getRepresentations())
-                    add(choices, machine, id, port(GraphDefinition.IN, true, in), port(GraphDefinition.OUT, false, recipe.getChemicalOutput(in)));
+                    add(choices, machine, id, port(RotaryMode.EVAPORATING.input, true, in),
+                          port(RotaryMode.EVAPORATING.output, false, recipe.getChemicalOutput(in)));
                 if (recipe.hasChemicalToFluid()) for (var in : recipe.getChemicalInput().getRepresentations())
-                    add(choices, machine, id, port(GraphDefinition.IN, true, in), port(GraphDefinition.OUT, false, recipe.getFluidOutput(in)));
+                    add(choices, machine, id, port(RotaryMode.CONDENSING.input, true, in),
+                          port(RotaryMode.CONDENSING.output, false, recipe.getFluidOutput(in)));
             }
             case ChemicalToChemicalRecipe recipe -> {
                 for (var in : recipe.getInput().getRepresentations())

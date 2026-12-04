@@ -6,6 +6,8 @@ import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDefinition.RotaryMode;
+import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.GraphMaterial;
 import cn.mcpl.game.GraphRecipes;
@@ -99,9 +101,9 @@ final class GraphEditor {
         nameField.setText(name);
         nameField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.name")));
         add.accept(nameField);
-        add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> addNode(Kind.INPUT, null)));
+        add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> chooseExternal(Kind.INPUT)));
         add.accept(button(147, 8, 44, "mcpl.graph.kind.MACHINE", this::chooseMachine));
-        add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> addNode(Kind.OUTPUT, null)));
+        add.accept(button(194, 8, 41, "mcpl.graph.kind.OUTPUT", () -> chooseExternal(Kind.OUTPUT)));
         add.accept(button(238, 8, 33, "mcpl.graph.apply", this::apply));
         add.accept(button(274, 8, 37, "mcpl.graph.back", back));
         configureButton = button(7, 218, 54, "mcpl.graph.action_material", this::configure);
@@ -120,13 +122,20 @@ final class GraphEditor {
               (element, mx, my) -> { action.run(); return true; });
     }
 
+    private void chooseExternal(Kind kind) {
+        var options = java.util.Arrays.stream(Medium.values()).map(medium ->
+              new GraphPickerWindow.Option<>(medium, GraphPanel.externalTitle(kind, medium), medium.name())).toList();
+        showPicker(kind == Kind.INPUT ? "mcpl.graph.add_inlet" : "mcpl.graph.add_outlet",
+              "mcpl.graph.search_medium", options, medium -> addNode(kind, null, medium));
+    }
+
     private void chooseMachine() {
         var choices = java.util.Arrays.stream(Machine.values()).map(type ->
               new GraphPickerWindow.Option<>(type, machineTitle(type), type.name())).toList();
-        showPicker("mcpl.graph.machine_type", "mcpl.graph.search_machine", choices, type -> addNode(Kind.MACHINE, type));
+        showPicker("mcpl.graph.machine_type", "mcpl.graph.search_machine", choices, type -> addNode(Kind.MACHINE, type, null));
     }
 
-    private void addNode(Kind kind, Machine type) {
+    private void addNode(Kind kind, Machine type, Medium medium) {
         if (nodes.size() >= GraphDefinition.MAX_NODES) { message("mcpl.error.limit"); return; }
         if (kind != Kind.MACHINE && nodes.stream().filter(Node::external).count() >= GraphDefinition.MAX_PORTS) {
             message("mcpl.graph.port_limit");
@@ -135,7 +144,8 @@ final class GraphEditor {
         int id = 1;
         while (find(id) != null) id++;
         int[] position = freePosition();
-        var node = new Node(id, kind, List.of(), "", "", position[0], position[1], type);
+        var node = kind == Kind.MACHINE ? new Node(id, kind, List.of(), "", "", position[0], position[1], type)
+              : Node.external(id, kind, medium, "", position[0], position[1]);
         nodes.add(node);
         if (node.external()) inferredPorts.add(id);
         select(node, null);
@@ -164,11 +174,12 @@ final class GraphEditor {
         var node = selectedNode();
         configureButton.visible = configureButton.active = node != null;
         removeButton.visible = removeButton.active = node != null;
-        boolean hasFace = node != null && node.external() && !node.ports().isEmpty();
+        boolean hasFace = node != null && node.external();
         var byproduct = selectedByproduct(node);
         boolean recipeMode = node != null && !node.external() && !node.ports().isEmpty();
-        portButton.visible = hasFace || byproduct != null || recipeMode;
-        portButton.active = hasFace || byproduct != null || recipeMode && !node.recipe().isEmpty();
+        boolean rotary = node != null && node.rotaryMode() != null;
+        portButton.visible = hasFace || byproduct != null || recipeMode || rotary;
+        portButton.active = hasFace || byproduct != null || rotary || recipeMode && !node.recipe().isEmpty();
         if (node != null) {
             configureButton.setMessage(Component.translatable(node.external() ? "mcpl.graph.action_material" : "mcpl.graph.action_recipe"));
         }
@@ -177,6 +188,7 @@ final class GraphEditor {
             portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep"
                   : byproduct.overflow() ? "mcpl.graph.discard" : "mcpl.graph.overflow"));
         }
+        else if (rotary) portButton.setMessage(Component.translatable("mcpl.rotary.configure"));
         else if (recipeMode) portButton.setMessage(Component.translatable("mcpl.graph.auto_recipe"));
     }
 
@@ -230,8 +242,7 @@ final class GraphEditor {
         if (startingWire) return true;
         if (!dragging) return false;
         var node = find(selected);
-        if (node != null) replace(new Node(node.id(), node.kind(), node.ports(), node.recipe(), node.face(),
-              GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY), node.machine()));
+        if (node != null) replace(node.withPosition(GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY)));
         return true;
     }
 
@@ -296,7 +307,7 @@ final class GraphEditor {
         var node = find(selected);
         if (node == null) return;
         if (node.external()) {
-            var choices = materialChoices();
+            var choices = materialChoices(node.externalMedium());
             String clear = node.kind() == Kind.INPUT ? "mcpl.graph.clear_inlet" : "mcpl.graph.clear_outlet";
             choices.addFirst(new GraphPickerWindow.Option<>(null, Component.translatable(clear), "auto"));
             showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> {
@@ -311,7 +322,9 @@ final class GraphEditor {
             return;
         }
         if (GraphRecipeBrowser.open(screen, node)) return;
-        var choices = GraphRecipes.choices(level, node.machine()).stream().map(recipe ->
+        var choices = GraphRecipes.choices(level, node.machine()).stream()
+              .filter(recipe -> node.rotaryMode() == null || recipe.ports().getFirst().id().equals(node.rotaryMode().input))
+              .map(recipe ->
               new GraphPickerWindow.Option<>(recipe, recipeLabel(recipe), recipe.id())).toList();
         showPicker("mcpl.graph.configure", "mcpl.graph.search_recipe", choices, recipe -> bindRecipe(node.id(), recipe));
     }
@@ -320,19 +333,19 @@ final class GraphEditor {
         if (screen.getWindows().isEmpty()) screen.addWindow(new GraphPickerWindow<>(screen, title, searchHint, choices, accept));
     }
 
-    private static List<GraphPickerWindow.Option<GraphMaterial>> materialChoices() {
+    private static List<GraphPickerWindow.Option<GraphMaterial>> materialChoices(Medium medium) {
         var options = new ArrayList<GraphPickerWindow.Option<GraphMaterial>>();
-        BuiltInRegistries.ITEM.entrySet().forEach(entry -> {
+        if (medium == Medium.ITEM) BuiltInRegistries.ITEM.entrySet().forEach(entry -> {
             var material = new GraphMaterial(GraphMaterial.Medium.ITEM, entry.getKey().location());
             if (!material.item().isEmpty()) options.add(materialOption(material));
         });
-        BuiltInRegistries.FLUID.entrySet().forEach(entry -> {
+        if (medium == Medium.FLUID) BuiltInRegistries.FLUID.entrySet().forEach(entry -> {
             var fluid = entry.getValue();
             if (fluid != Fluids.EMPTY && (!(fluid instanceof FlowingFluid flowing) || fluid == flowing.getSource())) {
                 options.add(materialOption(new GraphMaterial(GraphMaterial.Medium.FLUID, entry.getKey().location())));
             }
         });
-        MekanismAPI.CHEMICAL_REGISTRY.entrySet().forEach(entry -> {
+        if (medium == Medium.CHEMICAL) MekanismAPI.CHEMICAL_REGISTRY.entrySet().forEach(entry -> {
             var material = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, entry.getKey().location());
             if (!entry.getKey().equals(MekanismAPI.EMPTY_CHEMICAL_KEY)) options.add(materialOption(material));
         });
@@ -346,7 +359,7 @@ final class GraphEditor {
 
     void bindMaterial(int id, GraphMaterial material) {
         var node = find(id);
-        if (node == null || !node.external()) return;
+        if (node == null || !node.external() || material.medium() != node.externalMedium()) return;
         String face = !node.face().isEmpty() && freeFace(node.face(), node, material) ? node.face() : nextFace(node, material);
         if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
         inferredPorts.remove(id);
@@ -382,9 +395,13 @@ final class GraphEditor {
     void bindRecipe(int id, Choice recipe) {
         var node = find(id);
         if (node == null || node.external() || node.machine() != recipe.machine()) return;
-        if (!node.recipe().equals(recipe.id()) || !node.ports().stream()
-              .map(port -> new Port(port.id(), port.input(), port.material())).toList().equals(recipe.ports())) {
-            bind(new Node(id, node.kind(), recipe.ports(), recipe.id(), "", node.x(), node.y(), node.machine()));
+        if (node.rotaryMode() != null && !recipe.ports().getFirst().id().equals(node.rotaryMode().input)) return;
+        var active = node.ports().stream().filter(port -> node.portEnabled(port.id()))
+              .map(port -> new Port(port.id(), port.input(), port.material())).toList();
+        if (!node.recipe().equals(recipe.id()) || !active.equals(recipe.ports())) {
+            var ports = new ArrayList<>(recipe.ports());
+            node.ports().stream().filter(port -> !node.portEnabled(port.id())).forEach(ports::add);
+            bind(node.withPorts(ports, "").withRecipe(recipe.id()));
         }
         if (status.getString().isEmpty()) message("mcpl.graph.recipe_bound");
     }
@@ -410,8 +427,10 @@ final class GraphEditor {
     private void editSelectedPort() {
         var node = selectedNode();
         if (node == null) return;
-        if (node.external() && !node.ports().isEmpty()) {
+        if (node.external()) {
             chooseFace(node);
+        } else if (node.rotaryMode() != null) {
+            chooseRotaryMode(node);
         } else {
             var byproduct = selectedByproduct(node);
             if (byproduct != null) toggleDiscard(node, byproduct);
@@ -424,6 +443,14 @@ final class GraphEditor {
         }
     }
 
+    private void chooseRotaryMode(Node node) {
+        var options = new ArrayList<GraphPickerWindow.Option<RotaryMode>>();
+        for (var mode : RotaryMode.values()) options.add(new GraphPickerWindow.Option<>(mode, GraphPanel.modeLabel(mode), mode.name()));
+        if (!node.recipe().isEmpty()) options.add(new GraphPickerWindow.Option<>(null, Component.translatable("mcpl.graph.auto_recipe"), "auto"));
+        showPicker("mcpl.rotary.configure", "mcpl.graph.search_recipe", options, mode ->
+              bind(mode == null ? node.withRecipe("") : node.withRotaryMode(mode)));
+    }
+
     private void chooseFace(Node node) {
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         screen.addWindow(new LineSideWindow(screen, node, energyFaces,
@@ -431,7 +458,7 @@ final class GraphEditor {
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
-                  replace(new Node(node.id(), node.kind(), node.ports(), "", face, node.x(), node.y()));
+                  replace(node.withPorts(node.ports(), face));
                   status = Component.translatable("mcpl.side.face_selected", Component.translatable("mcpl.side.face." + face));
               }));
     }
@@ -448,12 +475,11 @@ final class GraphEditor {
     }
 
     private boolean freeFace(String face, Node node, GraphMaterial material) {
-        return nodesOnFace(face, node.id()).stream().allMatch(binding -> GraphDefinition.canShareFace(node.kind(), material, binding));
+        return nodesOnFace(face, node.id()).stream().allMatch(binding -> GraphDefinition.canShareFace(node.kind(), node.externalMedium(), material, binding));
     }
 
     private List<Node> nodesOnFace(String face, int id) {
-        return nodes.stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)
-              && !node.ports().isEmpty()).toList();
+        return nodes.stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)).toList();
     }
 
     private void openEnergyFaces() {
@@ -483,7 +509,7 @@ final class GraphEditor {
         }
         try {
             var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), discard, overflow) : port).toList();
-            replace(new Node(node.id(), node.kind(), ports, node.recipe(), node.face(), node.x(), node.y(), node.machine()));
+            replace(node.withPorts(ports, node.face()));
             refreshNodeButtons();
             message(discard ? "mcpl.graph.discard_byproduct" : overflow ? "mcpl.graph.overflow_byproduct" : "mcpl.graph.retain_byproduct");
         } catch (IllegalArgumentException error) {
@@ -665,7 +691,9 @@ final class GraphEditor {
               ? Component.translatable("mcpl.graph.auto_items") : port == null
               ? Component.translatable("mcpl.graph.auto_material") : port.material().name());
         if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");
-        if (port == null) {
+        if (!pin.node().portEnabled(pin.port().id())) {
+            graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.rotary.inactive")), x, y);
+        } else if (port == null) {
             var media = Component.literal("");
             for (var medium : pin.port().media().stream().sorted().toList()) {
                 if (!media.getSiblings().isEmpty()) media.append(" / ");

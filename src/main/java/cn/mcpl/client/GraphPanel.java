@@ -4,6 +4,8 @@ import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import cn.mcpl.game.GraphDefinition.Kind;
+import cn.mcpl.game.GraphDefinition.RotaryMode;
 import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.GraphMaterial.Medium;
@@ -120,6 +122,7 @@ final class GraphPanel {
             for (Link link : links) {
                 var route = segments(nodes, link);
                 if (link.equals(blockedWire)) paintDashed(graphics, route, problemColor);
+                else if (!linkEnabled(nodes, link)) paintDashed(graphics, route, 0xff858585);
                 else paint(graphics, route, link.equals(underMouse) ? 0xff74421c : IDLE);
             }
             if (source != null && inside(mouseX, mouseY)) {
@@ -130,7 +133,7 @@ final class GraphPanel {
             for (Node node : nodes) {
                 boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
                 String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
-                      : automaticLabel(node, automaticNodes, inferredPorts);
+                      : node.rotaryMode() == null ? automaticLabel(node, automaticNodes, inferredPorts) : modeKey(node.rotaryMode());
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
                       firstBlocked ? problemColor : node.id() == selected ? FLOWING : IDLE, detail);
             }
@@ -139,7 +142,8 @@ final class GraphPanel {
                 var pins = GraphDraft.pins(node);
                 for (var port : pins) {
                     var pin = pin(node, port, pins);
-                    int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : port.input() ? 0xff3d6890 : 0xff3a826b;
+                    int color = pin.same(source) || pin.same(selectedPort) ? 0xffe8a343 : node.portEnabled(port.id())
+                          ? mediumColor(port.media().iterator().next()) : 0xff858585;
                     graphics.fill(pin.x() - 3, pin.y() - 3, pin.x() + 4, pin.y() + 4, 0xff434343);
                     graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, pin.same(under) ? 0xfff7dfa1 : color);
                 }
@@ -160,6 +164,10 @@ final class GraphPanel {
             long rate = i < rates.length ? rates[i] : 0;
             int color = rate > 0 ? FLOWING : IDLE;
             var segments = segments(graph.nodes(), link);
+            if (!graph.linkEnabled(link)) {
+                paintDashed(graphics, segments, 0xff858585);
+                continue;
+            }
             paint(graphics, segments, color);
             flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
@@ -170,7 +178,7 @@ final class GraphPanel {
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
             drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4,
                   blocked(menu, node) ? BLOCKED : IDLE,
-                  automaticLabel(node, automaticNodes, graph.inferredPorts()));
+                  node.rotaryMode() == null ? automaticLabel(node, automaticNodes, graph.inferredPorts()) : modeKey(node.rotaryMode()));
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -209,6 +217,7 @@ final class GraphPanel {
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
             for (var port : node.ports()) {
+                if (!node.portEnabled(port.id())) continue;
                 var values = state.getCompound("ports").getCompound(port.id());
                 var medium = port.material().medium();
                 if (!node.external()) tooltip.add(materialLabel(menu, node, port));
@@ -234,6 +243,10 @@ final class GraphPanel {
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
             if (segments(graph.nodes(), link).stream().noneMatch(segment -> segment.near(x, y))) continue;
+            if (!graph.linkEnabled(link)) {
+                graphics.renderTooltip(font, Component.translatable("mcpl.rotary.inactive"), mouseX, mouseY);
+                return;
+            }
             var from = graph.nodes().stream().filter(source -> source.id() == link.from()).findFirst().orElseThrow();
             var target = graph.nodes().stream().filter(destination -> destination.id() == link.to()).findFirst().orElseThrow();
             var port = from.port(link.fromPort());
@@ -337,14 +350,35 @@ final class GraphPanel {
         return node.external() ? inferredPorts.contains(node.id()) : node.recipe().isEmpty();
     }
 
+    static net.minecraft.network.chat.MutableComponent externalTitle(Kind kind, Medium medium) {
+        return Component.translatable(kind == Kind.INPUT ? "mcpl.graph.typed_inlet" : "mcpl.graph.typed_outlet", medium.nameLabel());
+    }
+
+    static Component modeLabel(RotaryMode mode) { return Component.translatable(modeKey(mode)); }
+
+    private static String modeKey(RotaryMode mode) { return "mcpl.rotary." + mode.name(); }
+
+    private static int mediumColor(Medium medium) {
+        return switch (medium) {
+            case ITEM -> 0xff3a826b;
+            case FLUID -> 0xff3d6890;
+            case CHEMICAL -> 0xff986626;
+        };
+    }
+
+    private static boolean linkEnabled(List<Node> nodes, Link link) {
+        return nodes.stream().allMatch(node -> (node.id() != link.from() || node.portEnabled(link.fromPort()))
+              && (node.id() != link.to() || node.portEnabled(link.toPort())));
+    }
+
     private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {
         int x = node.x(), y = node.y();
         graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
-        Component title = node.external() ? Component.translatable("mcpl.graph.kind." + node.kind().name())
+        Component title = node.external() ? externalTitle(node.kind(), node.externalMedium())
               : GraphEditor.machineTitle(node.machine());
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
-        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(GraphDefinition.OUT);
+        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(node.processingOutput());
         if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
         var icon = port == null || detailKey != null ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);

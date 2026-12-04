@@ -1,6 +1,7 @@
 package cn.mcpl.client;
 
 import cn.mcpl.game.GraphDefinition;
+import cn.mcpl.game.GraphDraft;
 import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.integration.MekDevices;
@@ -98,6 +99,13 @@ final class LineMachinePanel {
             case MATERIALS -> {
                 addMaterialPorts(screen, addWidget, true);
                 addMaterialPorts(screen, addWidget, false);
+                if (graphNode.rotaryMode() != null) {
+                    var mode = graphNode.rotaryMode();
+                    addButton(screen, addWidget, 94, 48, 52, GraphPanel.modeLabel(mode),
+                          () -> send(LineMenu.ROTARY_MODE, targetNode(), 0, mode.opposite().ordinal()))
+                          .setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                                Component.translatable("mcpl.rotary.switch", GraphPanel.modeLabel(mode.opposite()))));
+                }
                 syncTanks();
             }
             case EQUIPMENT -> addEquipment(screen, addWidget);
@@ -175,9 +183,9 @@ final class LineMachinePanel {
         tankUpdates.forEach(update -> update.accept(state));
     }
 
-    private List<GraphDefinition.Port> materialPorts(boolean input) {
-        return graphNode.ports().stream().filter(port -> port.input() == input)
-              .sorted(Comparator.comparing(port -> port.material().medium())).toList();
+    private List<GraphDraft.Pin> materialPorts(boolean input) {
+        return GraphDraft.pins(graphNode).stream().filter(port -> port.input() == input)
+              .sorted(Comparator.comparing(port -> port.media().iterator().next())).toList();
     }
 
     private static int materialX(boolean input, int index, int count) {
@@ -187,10 +195,11 @@ final class LineMachinePanel {
     private void addMaterialPorts(LineScreen screen, Consumer<GuiElement> addWidget, boolean input) {
         var ports = materialPorts(input);
         for (int i = 0; i < ports.size(); i++) {
-            var port = ports.get(i);
+            var port = graphNode.port(ports.get(i).id());
+            if (port == null || !graphNode.portEnabled(port.id())) continue;
             int x = materialX(input, i, ports.size()) - 9;
             if (port.material().medium() == Medium.ITEM) {
-                screen.addGraphSlot(addWidget, graphNode, input, x, 74);
+                screen.addGraphSlot(addWidget, graphNode, port, x, 74);
             } else {
                 var type = input ? (i == 0 ? DataType.INPUT : DataType.INPUT_2) : i == 0 ? DataType.OUTPUT_1 : DataType.OUTPUT_2;
                 addTankGauge(screen, addWidget, port, x, GaugeType.STANDARD.with(type));
@@ -436,8 +445,17 @@ final class LineMachinePanel {
                   input ? 61 : 178, 46, 106);
             var ports = materialPorts(input);
             for (int i = 0; i < ports.size(); i++) {
-                centered(graphics, font, GraphPanel.materialLabel(menu, graphNode, ports.get(i)),
-                      materialX(input, i, ports.size()), 105, 107 / ports.size() - 4);
+                var pin = ports.get(i);
+                var port = graphNode.port(pin.id());
+                int x = materialX(input, i, ports.size());
+                boolean enabled = graphNode.portEnabled(pin.id());
+                if (!enabled) {
+                    graphics.fill(x - 9, 63, x + 9, 101, 0xff909090);
+                    graphics.renderOutline(x - 9, 63, 18, 38, 0xff717171);
+                }
+                Component label = port != null && enabled ? GraphPanel.materialLabel(menu, graphNode, port)
+                      : pin.media().iterator().next().nameLabel();
+                centered(graphics, font, label, x, 105, 107 / ports.size() - 4);
             }
         }
         String reason = state().getString("reason");

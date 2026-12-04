@@ -15,8 +15,8 @@ import net.minecraft.world.level.Level;
 
 final class GraphRuntime {
     record NodeState(Node definition, Node execution, Map<String, Tank> tanks, ItemMachineRuntime machine, GraphMachine processor) {
-        Tank input() { return tanks.get(GraphDefinition.IN); }
-        Tank output() { return tanks.get(GraphDefinition.OUT); }
+        Tank input() { return tanks.get(definition.processingInput()); }
+        Tank output() { return tanks.get(definition.processingOutput()); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
         TowerBay towers() { return processor == null ? null : processor.towers; }
         FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
@@ -75,7 +75,11 @@ final class GraphRuntime {
                   : GraphRecipes.executionNode(host.getLevel(), node);
             boolean retain = old != null && sameDevice(old.definition(), node);
             boolean sameStores = retain && sameMaterials(old.definition(), node);
-            if (sameStores && old.execution().recipe().equals(execution.recipe())) {
+            boolean modeChanged = retain && old.definition().rotaryMode() != node.rotaryMode();
+            if (modeChanged && old.tanks().values().stream().anyMatch(GraphRuntime::occupied)) {
+                throw new GraphDraft.Problem("mcpl.graph.retune_busy", node.id());
+            }
+            if (!modeChanged && sameStores && old.execution().recipe().equals(execution.recipe())) {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }

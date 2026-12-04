@@ -3,6 +3,8 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Work;
+import cn.mcpl.game.GraphDefinition.RotaryMode;
+import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.authlib.GameProfile;
@@ -528,7 +530,7 @@ public final class ProductionLineGameTests {
         var registries = helper.getLevel().registryAccess();
         var current = empty.saveCustomOnly(registries);
         var outdated = current.copy();
-        outdated.getCompound("mcpl_state").putInt("version", 9);
+        outdated.getCompound("mcpl_state").putInt("version", 10);
         restored.loadWithComponents(outdated, registries);
         helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive(),
               "An outdated controller snapshot should be inactive");
@@ -539,7 +541,7 @@ public final class ProductionLineGameTests {
 
         try {
             LineBlueprint.decode("""
-                  {"version":3,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
+                  {"version":4,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
                   """);
             helper.fail("Obsolete blueprint version was accepted");
         } catch (IllegalArgumentException expected) {
@@ -547,7 +549,7 @@ public final class ProductionLineGameTests {
         }
         try {
             LineBlueprint.decode("""
-                  {"version":4,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
+                  {"version":5,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
                   """);
             helper.fail("Obsolete power binding was accepted");
         } catch (IllegalArgumentException expected) {
@@ -1235,9 +1237,12 @@ public final class ProductionLineGameTests {
 
     private static GraphDefinition.Node graphMachine(int id, GraphDefinition.Machine type, String recipe,
           GraphMaterial input, GraphMaterial output, int x, int y) {
+        var mode = type != GraphDefinition.Machine.ROTARY ? null
+              : input.medium() == Medium.FLUID ? RotaryMode.EVAPORATING : RotaryMode.CONDENSING;
         return new GraphDefinition.Node(id, GraphDefinition.Kind.MACHINE,
-              java.util.List.of(new GraphDefinition.Port(GraphDefinition.IN, true, input), new GraphDefinition.Port(GraphDefinition.OUT, false, output)),
-              recipe, "", x, y, type);
+              List.of(new GraphDefinition.Port(mode == null ? GraphDefinition.IN : mode.input, true, input),
+                    new GraphDefinition.Port(mode == null ? GraphDefinition.OUT : mode.output, false, output)),
+              recipe, "", x, y, type, null, mode);
     }
 
     @GameTest(template = "internal_test")
@@ -1265,7 +1270,7 @@ public final class ProductionLineGameTests {
               graphMachine(2, GraphDefinition.Machine.ROTARY, "mekanism:rotary/lithium", liquid, lithium, 8, 75),
               graphMachine(3, GraphDefinition.Machine.ACTIVATING, "mekanismgenerators:activating/tritium", lithium, t, 85, 75), infusion,
               external(5, false, fuel, "front", 242, 40)));
-        var links = java.util.List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, 3),
+        var links = java.util.List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, RotaryMode.EVAPORATING.output, 3, GraphDefinition.IN),
               new GraphDefinition.Link(3, GraphDefinition.OUT, 4, GraphRecipes.SECOND_IN), new GraphDefinition.Link(4, 5));
         line.replaceGraph(new GraphDefinition("Chemical nodes", nodes, links));
         for (var node : line.graph.nodes.values()) {
@@ -1355,9 +1360,9 @@ public final class ProductionLineGameTests {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
         var lithium = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:lithium"));
-        var inlet = draftNode(1, GraphDefinition.Kind.INPUT, null);
+        var inlet = GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.FLUID, "", 70, 40);
         var tower = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING);
-        var outlet = draftNode(3, GraphDefinition.Kind.OUTPUT, null);
+        var outlet = GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "", 210, 40);
         var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
         var level = helper.getLevel();
         try {
@@ -1384,9 +1389,9 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var nodes = List.of(draftNode(1, GraphDefinition.Kind.INPUT, null),
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.FLUID, "", 70, 40),
               draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING),
-              draftNode(3, GraphDefinition.Kind.OUTPUT, null));
+              GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "", 210, 40));
         var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
         var level = helper.getLevel();
         var graph = GraphDraft.compile(level, "Automatic evaporation", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 3), Set.of());
@@ -1428,8 +1433,9 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(pos);
         var level = helper.getLevel();
         var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
-        var nodes = List.of(draftNode(1, GraphDefinition.Kind.INPUT, null), external(2, true, water, "back", 10, 100),
-              draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.WASHING), draftNode(4, GraphDefinition.Kind.OUTPUT, null));
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.CHEMICAL, "", 70, 40), external(2, true, water, "back", 10, 100),
+              draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.WASHING),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.CHEMICAL, "", 280, 40));
         var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
               new GraphDefinition.Link(3, 4));
         var graph = GraphDraft.compile(level, "Automatic washing", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 4), Set.of());
@@ -1456,6 +1462,55 @@ public final class ProductionLineGameTests {
         line.battery.add(line.battery.capacity(), false);
         for (int tick = 0; tick < 30; tick++) line.graph.tick(line, level);
         helper.assertTrue(outlet.extractChemical(0, 20, Action.EXECUTE).is(clean.chemical()), "Cached chemical outlet must extract the inferred slurry");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var fluid = material(Medium.FLUID, "mekanism:lithium");
+        var chemical = material(Medium.CHEMICAL, "mekanism:lithium");
+        var evaporation = RotaryMode.EVAPORATING;
+        var condensation = RotaryMode.CONDENSING;
+        var rotary = draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ROTARY);
+        var fluidOutlet = GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "right", 215, 50);
+        var gasOutlet = GraphDefinition.Node.external(5, GraphDefinition.Kind.OUTPUT, Medium.CHEMICAL, "right", 215, 100);
+        var nodes = List.of(external(1, true, fluid, "left", 10, 50), external(2, true, chemical, "left", 10, 100), rotary, fluidOutlet, gasOutlet);
+        var links = List.of(
+              new GraphDefinition.Link(1, GraphDefinition.OUT, 3, evaporation.input),
+              new GraphDefinition.Link(2, GraphDefinition.OUT, 3, condensation.input),
+              new GraphDefinition.Link(3, condensation.output, 4, GraphDefinition.IN),
+              new GraphDefinition.Link(3, evaporation.output, 5, GraphDefinition.IN));
+        var draft = GraphDraft.compile(level, "Rotary modes", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(4, 5), Set.of());
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(draft).encode()));
+        var bay = line.graph.nodes.get(3).devices();
+        helper.assertTrue(bay.installShared(new ItemStack(Type.ROTARY.item()), 1, Type.ROTARY).equals("mcpl.ok.installed"),
+              "Could not install rotary fixture");
+        line.battery.add(line.battery.capacity(), false);
+        var inputSide = RelativeSide.LEFT.getDirection(line.facing());
+        var outputSide = RelativeSide.RIGHT.getDirection(line.facing());
+        var fluidInput = line.fluidPort(inputSide);
+        var chemicalInput = line.chemicalPort(inputSide);
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(line.itemPort(inputSide) == null && fluidInput.fill(new FluidStack(fluid.fluid(), 4), execute) == 4
+              && chemicalInput.insertChemical(0, new mekanism.api.chemical.ChemicalStack(chemical.chemical(), 3), Action.EXECUTE).isEmpty(),
+              "Each inlet must expose exactly its selected medium, even on a shared face");
+        line.graph.tick(line, level);
+        helper.assertTrue(line.setRotaryMode(3, condensation.ordinal()).equals("mcpl.error.rotary_busy"), "A stocked rotary must reject switching");
+        for (int tick = 0; tick < 8; tick++) line.graph.tick(line, level);
+        helper.assertTrue(line.graph.nodes.get(2).output().amount() == 3
+              && line.chemicalPort(outputSide).extractChemical(0, 8, Action.EXECUTE).getAmount() == 4
+              && line.fluidPort(outputSide).drain(8, execute).isEmpty(), "Evaporation must leave the condensation connections inactive");
+        helper.assertTrue(line.setRotaryMode(3, condensation.ordinal()).isEmpty() && line.graph.definition.links().equals(links)
+              && line.graph.nodes.get(3).devices() == bay, "Switching must preserve the four connections and installed machine");
+        for (int tick = 0; tick < 8; tick++) line.graph.tick(line, level);
+        helper.assertTrue(line.fluidPort(outputSide).drain(8, execute).getAmount() == 3
+              && line.chemicalPort(outputSide).extractChemical(0, 8, Action.EXECUTE).isEmpty(), "Condensation must route fluid to its own outlet");
+        helper.assertTrue(LineBlueprint.decode(new LineBlueprint(line.graph.definition).encode()).graph().nodes().get(2).rotaryMode() == condensation,
+              "The selected direction must survive a blueprint round trip");
         helper.succeed();
     }
 

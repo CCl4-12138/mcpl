@@ -29,12 +29,13 @@ final class GraphTransport {
         var byTarget = new LinkedHashMap<Tank, Sink>();
         var outletSources = new java.util.HashSet<Tank>();
         if (!outlets) for (var link : graph.links()) {
-            if (nodes.get(link.to()).definition().kind() == Kind.OUTPUT) {
+            if (graph.linkEnabled(link) && nodes.get(link.to()).definition().kind() == Kind.OUTPUT) {
                 outletSources.add(nodes.get(link.from()).tanks().get(link.fromPort()));
             }
         }
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
+            if (!graph.linkEnabled(link)) continue;
             var target = nodes.get(link.to());
             if ((target.definition().kind() == Kind.OUTPUT) != outlets) continue;
             if (!outlets) internalLinks.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link);

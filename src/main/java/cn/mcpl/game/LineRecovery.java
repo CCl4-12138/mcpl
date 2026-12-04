@@ -69,6 +69,7 @@ final class LineRecovery {
         int index = selection & 15;
         if (index >= ports.size()) return null;
         var port = ports.get(index);
+        if (!node.definition().portEnabled(port.id())) return null;
         var material = port.material();
         if (material.medium() == GraphMaterial.Medium.ITEM) return null;
         Tank tank = node.tanks().get(port.id());

@@ -1,19 +1,19 @@
 {
-  "version": 4,
+  "version": 5,
   "graph": {
     "name": "HDPE Pellets",
     "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
     "nodes": [
-      {"id":1,"kind":"INPUT","face":"left","x":8,"y":80,"ports":[{"id":"output","input":false,"type":{"medium":"FLUID","material":"minecraft:water"}}]},
-      {"id":2,"kind":"INPUT","face":"back","x":8,"y":172,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"minecraft:bamboo"}}]},
+      {"id":1,"kind":"INPUT","face":"left","x":8,"y":80,"ports":[{"id":"output","input":false,"type":{"medium":"FLUID","material":"minecraft:water"}}],"medium":"FLUID"},
+      {"id":2,"kind":"INPUT","face":"back","x":8,"y":172,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM","material":"minecraft:bamboo"}}],"medium":"ITEM"},
       {"id":3,"kind":"MACHINE","machine":"SEPARATING","recipe":"mekanism:separator/water","x":85,"y":45,"ports":[{"id":"input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen"}},{"id":"secondary","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}]},
       {"id":4,"kind":"MACHINE","machine":"CRUSHING","recipe":"mekanism:crushing/biofuel/bamboo","x":85,"y":172,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"minecraft:bamboo"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:bio_fuel"}}]},
       {"id":5,"kind":"MACHINE","machine":"REACTING","recipe":"mekanism:reaction/substrate/water_hydrogen","x":159,"y":143,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:bio_fuel"}},{"id":"fluid_input","input":true,"type":{"medium":"FLUID","material":"minecraft:water"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:substrate"}},{"id":"secondary","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:ethene"}}]},
-      {"id":6,"kind":"MACHINE","machine":"ROTARY","recipe":"mekanism:rotary/ethene","x":242,"y":49,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:ethene"}},{"id":"output","input":false,"type":{"medium":"FLUID","material":"mekanism:ethene"}}]},
+      {"id":6,"kind":"MACHINE","machine":"ROTARY","recipe":"mekanism:rotary/ethene","x":242,"y":49,"ports":[{"id":"chemical_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:ethene"}},{"id":"fluid_output","input":false,"type":{"medium":"FLUID","material":"mekanism:ethene"}}],"rotary_mode":"CONDENSING"},
       {"id":7,"kind":"MACHINE","machine":"REACTING","recipe":"mekanism:reaction/substrate/ethene_oxygen","x":242,"y":103,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:substrate"}},{"id":"fluid_input","input":true,"type":{"medium":"FLUID","material":"mekanism:ethene"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}},{"id":"output","input":false,"type":{"medium":"ITEM","material":"mekanism:hdpe_pellet"}}]},
-      {"id":8,"kind":"OUTPUT","face":"front","x":242,"y":185,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:hdpe_pellet"}}]},
-      {"id":9,"kind":"OUTPUT","face":"top","x":159,"y":36,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}]},
-      {"id":10,"kind":"OUTPUT","face":"right","x":159,"y":185,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:ethene"}}]}
+      {"id":8,"kind":"OUTPUT","face":"front","x":242,"y":185,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM","material":"mekanism:hdpe_pellet"}}],"medium":"ITEM"},
+      {"id":9,"kind":"OUTPUT","face":"top","x":159,"y":36,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}],"medium":"CHEMICAL"},
+      {"id":10,"kind":"OUTPUT","face":"right","x":159,"y":185,"ports":[{"id":"input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:ethene"}}],"medium":"CHEMICAL"}
     ],
     "links": [
       {"from":1,"from_port":"output","to":3,"to_port":"input"},
@@ -21,9 +21,9 @@
       {"from":2,"from_port":"output","to":4,"to_port":"input"},
       {"from":3,"from_port":"output","to":5,"to_port":"second_input"},
       {"from":4,"from_port":"output","to":5,"to_port":"input"},
-      {"from":5,"from_port":"secondary","to":6,"to_port":"input"},
+      {"from":5,"from_port":"secondary","to":6,"to_port":"chemical_input"},
       {"from":5,"from_port":"output","to":7,"to_port":"input"},
-      {"from":6,"from_port":"output","to":7,"to_port":"fluid_input"},
+      {"from":6,"from_port":"fluid_output","to":7,"to_port":"fluid_input"},
       {"from":3,"from_port":"secondary","to":7,"to_port":"second_input"},
       {"from":7,"from_port":"output","to":8,"to_port":"input"},
       {"from":3,"from_port":"secondary","to":9,"to_port":"input"},
