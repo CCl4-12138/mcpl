@@ -147,14 +147,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
-            if (automatic) {
-                var title = Component.translatable(node.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
+            if (node.external()) {
+                var title = automatic ? Component.translatable(node.kind() == GraphDefinition.Kind.INPUT
+                      ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet") : GraphPanel.materialLabel(menu, node, port);
                 var face = LineDashboard.faceLabel(node.face());
-                return GraphPanel.materialPending(menu, node, port) ? List.of(title, amount, face)
-                      : List.of(title, item.getHoverName(), amount, face);
+                var labels = automatic && !GraphPanel.materialPending(menu, node, port)
+                      ? List.of(title, item.getHoverName(), amount, face) : List.of(title, amount, face);
+                return LineDashboard.withStorageSource(menu, Integer.toString(node.id()), labels);
             }
-            return node.external() ? List.of(GraphPanel.materialLabel(menu, node, port), amount, LineDashboard.faceLabel(node.face()))
-                  : List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
+            return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
         })
           .setRenderHover(true).click((element, mx, my) -> {
               send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, 0);

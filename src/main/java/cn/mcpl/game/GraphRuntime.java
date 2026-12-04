@@ -39,10 +39,12 @@ final class GraphRuntime {
     private final List<Link> activeLinks;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
+    private final GraphPortStorage portStorage = new GraphPortStorage();
     private final GraphTransport transport;
     private final List<Tank> overflowOutputs;
     private final EnergyScheduler energy = new EnergyScheduler();
     private final long[] moved;
+    private final long[] directMoved;
     private final long[] average;
     private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
     private java.util.Set<Integer> powerLimited = java.util.Set.of();
@@ -83,7 +85,7 @@ final class GraphRuntime {
             if (modeChanged && old.tanks().values().stream().anyMatch(GraphRuntime::occupied)) {
                 throw new GraphDraft.Problem("mcpl.graph.retune_busy", node.id());
             }
-            if (!modeChanged && sameStores && old.execution().recipe().equals(execution.recipe())) {
+            if (!node.external() && !modeChanged && sameStores && old.execution().recipe().equals(execution.recipe())) {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
@@ -99,9 +101,11 @@ final class GraphRuntime {
                 long baseCapacity = GraphDefinition.bufferCapacity(port.material());
                 Tank tank;
                 var oldPort = retain ? old.definition().port(port.id()) : null;
-                if (machine != null) tank = port.input() ? machine.input : machine.output;
+                if (node.external()) {
+                    tank = port.material().newTank(() -> portStorage.capacity(node.id(), baseCapacity), Integer.MAX_VALUE);
+                    if (sameStores) tank.restore(old.tanks().get(port.id()).amount());
+                } else if (machine != null) tank = port.input() ? machine.input : machine.output;
                 else if (oldPort != null && oldPort.material().equals(port.material())) tank = old.tanks().get(port.id());
-                else if (processor == null) tank = port.material().newTank(baseCapacity);
                 else if (processor.towers != null && !port.input()) tank = new TowerOutputs(processor.towers);
                 else tank = port.material().newTank(() -> processor.bufferCapacity(baseCapacity), Integer.MAX_VALUE);
                 tanks.put(port.id(), tank);
@@ -110,13 +114,15 @@ final class GraphRuntime {
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
-        transport = new GraphTransport(definition, nodes);
+        portStorage.bind(definition, nodes);
+        transport = new GraphTransport(definition, nodes, portStorage);
         overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
               .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
         for (var node : definition.nodes()) if (node.kind() == Kind.OUTPUT) outlets.put(node.id(), new OutletFlow());
         ports = definition.materialPorts();
         energyPorts = definition.energyPorts();
         moved = new long[definition.links().size()];
+        directMoved = new long[moved.length];
         average = new long[moved.length];
         if (previous != null) {
             for (var old : previous.nodes.values()) {
@@ -197,16 +203,31 @@ final class GraphRuntime {
     List<DeviceBay> deviceBays() { return nodes.values().stream().map(NodeState::devices).filter(java.util.Objects::nonNull).toList(); }
     int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().towers.size()).sum(); }
 
-    Tank tank(LinePort port) {
-        NodeState node = nodes.get(Integer.parseInt(port.key()));
-        return node.tanks().get(node.definition().externalPort().id());
+    Tank tank(LinePort port) { return portTank(Integer.parseInt(port.key())); }
+    Tank portTank(int node) { return portStorage.tank(node); }
+    Tank visibleTank(NodeState node, String port) {
+        return node.definition().external() ? portTank(node.definition().id()) : node.tanks().get(port);
+    }
+    GraphPortStorage.Direct directPort(int node) { return portStorage.direct(node); }
+
+    void recordPortMovement(LineBlockEntity host, int node, Tank tank, long amount) {
+        if (amount <= 0) return;
+        var direct = directPort(node);
+        if (direct != null && direct.tank() == tank) directMoved[direct.link()] += amount;
+        checkPortStorage(host);
+    }
+
+    void checkPortStorage(LineBlockEntity host) {
+        if (portStorage.refresh()) host.portStorageChanged();
     }
 
     void tick(LineBlockEntity host, Level level) {
         for (var machine : machines) machine.devices.finishMaintenance();
-        java.util.Arrays.fill(moved, 0);
+        System.arraycopy(directMoved, 0, moved, 0, moved.length);
+        java.util.Arrays.fill(directMoved, 0);
         if (host.canRun()) {
             if (transport.transfer(host, moved)) host.setChanged();
+            checkPortStorage(host);
             for (var output : overflowOutputs) {
                 if (ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
             }
@@ -297,6 +318,7 @@ final class GraphRuntime {
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
         });
+        portStorage.refresh();
         if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
         transport.loadRotation(tag.getIntArray("transport_rotation"));
         energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);

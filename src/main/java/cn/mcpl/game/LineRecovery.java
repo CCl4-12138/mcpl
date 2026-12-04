@@ -28,6 +28,7 @@ final class LineRecovery {
         if (access == null || expected <= 0 || access.tank().amount() != expected) return "mcpl.error.selection";
         if (!ChemicalDisposal.canDiscard(access.tank())) return "mcpl.error.protected_material";
         access.tank().extract(expected, false);
+        host.graph.checkPortStorage(host);
         host.setChanged();
         return "mcpl.ok.dumped";
     }
@@ -56,6 +57,11 @@ final class LineRecovery {
         }
         if (moved <= 0 || moved > offered || container.isEmpty() || container.getCount() != 1) return "mcpl.error.container";
         access.tank().extract(moved, false);
+        if (host.graph.nodes.get(access.node()).definition().kind() == GraphDefinition.Kind.OUTPUT) {
+            host.graph.recordPortMovement(host, access.node(), access.tank(), moved);
+        } else {
+            host.graph.checkPortStorage(host);
+        }
         host.graph.recordExtraction(access.node(), moved);
         receive.accept(container);
         host.setChanged();
@@ -72,7 +78,7 @@ final class LineRecovery {
         if (!node.definition().portEnabled(port.id())) return null;
         var material = port.material();
         if (material.medium() == GraphMaterial.Medium.ITEM) return null;
-        Tank tank = node.tanks().get(port.id());
+        Tank tank = host.graph.visibleTank(node, port.id());
         if (towerId != 0) {
             var bay = node.towers();
             var tower = bay == null ? null : bay.towers.get(towerId);

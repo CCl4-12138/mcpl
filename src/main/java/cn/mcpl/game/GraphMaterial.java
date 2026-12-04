@@ -76,10 +76,6 @@ public record GraphMaterial(Medium medium, @Nullable ResourceLocation id) {
         };
     }
 
-    Tank newTank(long capacity) {
-        return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, this::chemical) : new Tank(capacity);
-    }
-
     Tank newTank(LongSupplier capacity, long restoreLimit) {
         return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, restoreLimit, this::chemical) : new Tank(capacity, restoreLimit);
     }

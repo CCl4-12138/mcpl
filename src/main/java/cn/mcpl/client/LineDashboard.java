@@ -56,7 +56,7 @@ final class LineDashboard {
         outputs = ports.stream().filter(port -> !port.input()).toList();
         for (LinePort port : ports) {
             if (port.medium() == TransmissionType.FLUID) {
-                fluidTanks.put(port, VariableCapacityFluidTank.input(() -> (int) port.capacity(menu.view()), stack -> true, null));
+                fluidTanks.put(port, VariableCapacityFluidTank.input(() -> displayedFluid(port.capacity(menu.view())), stack -> true, null));
             } else if (port.medium() == TransmissionType.CHEMICAL) {
                 chemicalTanks.put(port, VariableCapacityChemicalTank.createAllValid(() -> port.capacity(menu.view()), null));
             }
@@ -67,7 +67,13 @@ final class LineDashboard {
         CompoundTag view = menu.view();
         if (view == displayed) return;
         displayed = view;
-        fluidTanks.forEach((port, tank) -> tank.setStack(new FluidStack(port.fluid(), (int) port.amount(view))));
+        fluidTanks.forEach((port, tank) -> {
+            long capacity = Math.max(port.capacity(view), port.amount(view));
+            long amount = port.amount(view);
+            int rendered = capacity <= Integer.MAX_VALUE ? (int) amount
+                  : (int) Math.round(displayedFluid(port.capacity(view)) * Math.min(1, amount / (double) Math.max(1, port.capacity(view))));
+            tank.setStack(new FluidStack(port.fluid(), rendered));
+        });
         chemicalTanks.forEach((port, tank) -> tank.setStack(new ChemicalStack(port.chemical(), port.amount(view))));
     }
 
@@ -121,10 +127,21 @@ final class LineDashboard {
 
     private int graphOutputStart() { return GRAPH_OUTPUT_X - (outputs.size() - 1) * PORT_SPACING; }
 
+    private static int displayedFluid(long amount) { return (int) Math.min(amount, Integer.MAX_VALUE); }
+
     private List<Component> portTooltip(LinePort port) {
         var view = menu.view();
         var amount = Component.translatable("mcpl.gauge.amount", port.amount(view), port.capacity(view));
-        return List.of(name(port), amount, faceLabel(port.face().getSerializedName()));
+        return withStorageSource(menu, port.key(), List.of(name(port), amount, faceLabel(port.face().getSerializedName())));
+    }
+
+    static List<Component> withStorageSource(LineMenu menu, String key, List<Component> labels) {
+        int machine = menu.view().getCompound("graph_nodes").getCompound(key).getInt("direct_machine");
+        if (machine == 0) return labels;
+        var tooltip = new ArrayList<>(labels);
+        menu.graphDefinition().nodes().stream().filter(node -> node.id() == machine).findFirst().ifPresent(node ->
+              tooltip.add(Component.translatable("mcpl.dashboard.direct_stock", GraphEditor.machineTitle(node.machine()))));
+        return tooltip;
     }
 
     static Component energyLabel(CompoundTag view) {

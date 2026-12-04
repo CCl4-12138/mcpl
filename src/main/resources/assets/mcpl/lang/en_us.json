@@ -92,6 +92,7 @@
   "mcpl.dashboard.outputs": "Outputs",
   "mcpl.dashboard.energy": "Power",
   "mcpl.dashboard.redstone_wait": "Waiting for redstone signal",
+  "mcpl.dashboard.direct_stock": "Direct storage · %s",
   "mcpl.dashboard.pause": "Run / Pause",
   "mcpl.dashboard.redstone": "Redstone",
   "mcpl.dashboard.pack": "Pack",

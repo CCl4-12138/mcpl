@@ -29,7 +29,7 @@ final class GraphTransport {
     private final int[] rotation;
     private final Set<Tank> batchLimited;
 
-    GraphTransport(GraphDefinition graph, Map<Integer, GraphRuntime.NodeState> nodes) {
+    GraphTransport(GraphDefinition graph, Map<Integer, GraphRuntime.NodeState> nodes, GraphPortStorage portStorage) {
         var byPriority = new TreeMap<Integer, List<Edge>>(Comparator.reverseOrder());
         var firstBySource = new HashMap<Tank, Edge>();
         var firstByTarget = new HashMap<Tank, Edge>();
@@ -40,6 +40,7 @@ final class GraphTransport {
             if (!graph.linkEnabled(link)) continue;
             var source = nodes.get(link.from());
             var target = nodes.get(link.to());
+            if (target.definition().kind() == Kind.OUTPUT && portStorage.directOutlet(link.to())) continue;
             if (!source.definition().port(link.fromPort()).material().known() || !target.definition().port(link.toPort()).material().known()) continue;
             var edge = new Edge(i, source.tanks().get(link.fromPort()), target.tanks().get(link.toPort()),
                   target, link.toPort(), link.priority());

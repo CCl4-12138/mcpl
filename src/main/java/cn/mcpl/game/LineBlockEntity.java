@@ -231,12 +231,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
             @Override public FluidStack getFluidInTank(int tank) {
                 var current = activePort(tank);
-                return current == null ? FluidStack.EMPTY : new FluidStack(current.fluid(), (int) tank(current).amount());
+                return current == null ? FluidStack.EMPTY : new FluidStack(current.fluid(), (int) Math.min(Integer.MAX_VALUE, tank(current).amount()));
             }
 
             @Override public int getTankCapacity(int tank) {
                 var current = activePort(tank);
-                return current == null ? 0 : (int) tank(current).capacity();
+                return current == null ? 0 : (int) Math.min(Integer.MAX_VALUE, tank(current).capacity());
             }
 
             @Override public boolean isFluidValid(int tank, FluidStack stack) {
@@ -251,9 +251,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                 if (stack.getFluid() != current.fluid()) {
                     return (int) insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
                 }
-                int inserted = (int) tank(current).insert(stack.getAmount(), action.simulate());
-                if (inserted != 0 && action.execute()) acceptedFeed(nodeId(current));
-                return inserted;
+                return (int) insertPort(current, stack.getAmount(), action.simulate());
             }
 
             @Override public FluidStack drain(FluidStack stack, FluidAction action) {
@@ -268,9 +266,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
             private FluidStack drain(LinePort current, int amount, FluidAction action) {
                 if (current == null || current.input()) return FluidStack.EMPTY;
-                int taken = (int) tank(current).extract(amount, action.simulate());
+                int taken = (int) extractPort(current, amount, action.simulate());
                 if (taken == 0) return FluidStack.EMPTY;
-                if (action.execute()) recordExtraction(current, taken);
                 return new FluidStack(current.fluid(), taken);
             }
         };
@@ -321,8 +318,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             if (current == null || !current.input() || stack.isEmpty()) return stack;
             long inserted;
             if (stack.is(current.chemical())) {
-                inserted = tank(current).insert(stack.getAmount(), action.simulate());
-                if (inserted > 0 && action.execute()) acceptedFeed(nodeId(current));
+                inserted = insertPort(current, stack.getAmount(), action.simulate());
             } else {
                 inserted = insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
             }
@@ -332,9 +328,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         @Override public ChemicalStack extractChemical(int tank, long amount, Action action) {
             var current = activePort(tank);
             if (current == null || current.input()) return ChemicalStack.EMPTY;
-            long taken = tank(current).extract(amount, action.simulate());
+            long taken = extractPort(current, amount, action.simulate());
             if (taken == 0) return ChemicalStack.EMPTY;
-            if (action.execute()) recordExtraction(current, taken);
             return new ChemicalStack(current.chemical(), taken);
         }
     }
@@ -461,16 +456,14 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                     return port == null || !port.input() ? stack
                           : stack.copyWithCount(stack.getCount() - insertAutomaticItem(nodeId(port), stack, simulate));
                 }
-                int inserted = (int) tank(port).insert(stack.getCount(), simulate);
-                if (!simulate && inserted != 0) acceptedFeed(nodeId(port));
+                int inserted = (int) insertPort(port, stack.getCount(), simulate);
                 return stack.copyWithCount(stack.getCount() - inserted);
             }
             @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
                 var port = activePort(slot);
                 if (port == null || port.input()) return ItemStack.EMPTY;
                 ItemStack result = port.item();
-                int taken = (int) tank(port).extract(Math.min(amount, result.getMaxStackSize()), simulate);
-                if (!simulate && taken != 0) recordExtraction(port, taken);
+                int taken = (int) extractPort(port, Math.min(amount, result.getMaxStackSize()), simulate);
                 return result.copyWithCount(taken);
             }
             @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
@@ -482,10 +475,28 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         };
     }
 
-    private void recordExtraction(LinePort port, long amount) {
-        graph.recordExtraction(Integer.parseInt(port.key()), amount);
-        setChanged();
+    private long insertPort(LinePort port, long amount, boolean simulate) {
+        Tank tank = tank(port);
+        long inserted = tank.insert(amount, simulate);
+        if (!simulate && inserted > 0) {
+            graph.recordPortMovement(this, nodeId(port), tank, inserted);
+            acceptedFeed(nodeId(port));
+        }
+        return inserted;
     }
+
+    private long extractPort(LinePort port, long amount, boolean simulate) {
+        Tank tank = tank(port);
+        long taken = tank.extract(amount, simulate);
+        if (!simulate && taken > 0) {
+            graph.recordPortMovement(this, nodeId(port), tank, taken);
+            graph.recordExtraction(nodeId(port), taken);
+            setChanged();
+        }
+        return taken;
+    }
+
+    void portStorageChanged() { graphRevision++; }
 
     boolean isAutomaticInput(int id) { return graph.automaticLine != null && graph.automaticLine.hasInput(id); }
 
@@ -525,16 +536,18 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private long insertAutomaticMaterial(int id, GraphMaterial material, long amount, boolean simulate) {
         var target = matchAutomaticMaterial(id, material, !simulate);
         if (target == null) return 0;
-        long inserted = Math.min(amount, GraphDefinition.bufferCapacity(material));
-        if (simulate || inserted == 0) return inserted;
+        if (amount <= 0) return 0;
         GraphRuntime next;
         try {
             next = new GraphRuntime(this, target, graph, true);
         } catch (IllegalArgumentException unavailableRecipe) {
             return 0;
         }
-        inserted = next.nodes.get(id).output().insert(inserted, false);
+        var tank = next.portTank(id);
+        long inserted = tank.insert(amount, simulate);
+        if (simulate || inserted == 0) return inserted;
         graph = next;
+        next.recordPortMovement(this, id, tank, inserted);
         feedProblem = null;
         graphRevision++;
         setChanged();

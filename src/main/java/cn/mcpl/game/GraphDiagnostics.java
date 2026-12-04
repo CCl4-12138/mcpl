@@ -1,5 +1,6 @@
 package cn.mcpl.game;
 
+import cn.mcpl.core.Tank;
 import cn.mcpl.game.GraphDefinition.Kind;
 import net.minecraft.nbt.CompoundTag;
 
@@ -51,8 +52,12 @@ final class GraphDiagnostics {
 
     private static String reason(LineBlockEntity host, GraphRuntime.NodeState node, GraphRuntime graph) {
         return switch (node.definition().kind()) {
-            case INPUT -> host.canRun() && node.output().amount() == 0 ? "input" : "";
-            case OUTPUT -> host.canRun() && node.input().space() == 0 ? "extraction" : "";
+            case INPUT -> host.canRun() && graph.portTank(node.definition().id()).amount() == 0 ? "input" : "";
+            case OUTPUT -> {
+                Tank tank = graph.portTank(node.definition().id());
+                yield host.canRun() && tank.capacity() > 0 && tank.amount() > 0
+                      && tank.amount() + tank.reserved() >= tank.capacity() ? "extraction" : "";
+            }
             case MACHINE -> {
                 String state = node.machine() == null ? node.processor().reason() : node.machine().reason(host.getLevel());
                 yield state.equals("ready") && graph.powerLimited(node.definition().id()) ? "power_limited" : state;

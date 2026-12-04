@@ -325,12 +325,14 @@ public final class LineMenu extends AbstractContainerMenu {
         var port = node.definition().ports().get(index);
         if (!node.definition().portEnabled(port.id()) || port.material().medium() != GraphMaterial.Medium.ITEM) return "mcpl.error.selection";
         resultNode = Integer.toString(id);
-        var tank = node.tanks().get(port.id());
+        var tank = line.graph.visibleTank(node, port.id());
         var prototype = port.material().item();
         var carried = getCarried();
         if (carried.isEmpty()) {
             int count = (int) tank.extract(prototype.getMaxStackSize(), false);
             if (count == 0) return "mcpl.error.empty";
+            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT) line.graph.recordPortMovement(line, id, tank, count);
+            if (node.definition().kind() == GraphDefinition.Kind.INPUT) line.graph.checkPortStorage(line);
             line.graph.recordExtraction(id, count);
             setCarried(prototype.copyWithCount(count));
         } else {
@@ -345,7 +347,10 @@ public final class LineMenu extends AbstractContainerMenu {
             int count = (int) tank.insert(carried.getCount(), false);
             if (count == 0) return "mcpl.error.limit";
             setCarried(carried.copyWithCount(carried.getCount() - count));
-            if (node.definition().external()) line.acceptedFeed(id);
+            if (node.definition().external()) {
+                line.graph.recordPortMovement(line, id, tank, count);
+                line.acceptedFeed(id);
+            }
         }
         line.setChanged();
         return "";
@@ -480,10 +485,13 @@ public final class LineMenu extends AbstractContainerMenu {
                 if (!knownMaterials.get(id).containsKey(ports.get(index).id())) pending |= 1 << index;
             }
             state.putInt("pending_materials", pending);
-            node.tanks().forEach((key, tank) -> {
+            node.tanks().forEach((key, owned) -> {
+                var tank = graph.visibleTank(node, key);
                 state.putLong(key, tank.amount());
                 state.putLong(key + "_capacity", tank.capacity());
             });
+            var direct = graph.directPort(id);
+            if (direct != null) state.putInt("direct_machine", direct.machine());
             if (node.devices() != null) {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());

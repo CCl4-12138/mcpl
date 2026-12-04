@@ -361,6 +361,8 @@ public final class ProductionLineGameTests {
                   "Could not install both water consumers");
         }
         var inlet = line.graph.nodes.get(1).output();
+        helper.assertTrue(line.graph.portTank(1) == inlet && inlet.capacity() == 4_000_000,
+              "The shared water inlet should scale with both consumers");
         for (int i = 0; i < 4; i++) {
             inlet.insert(1, false);
             line.graph.tick(line, level);
@@ -372,6 +374,7 @@ public final class ProductionLineGameTests {
         second.input().extract(2, false);
         long batch = GraphCapacity.estimates(line, second).get(GraphDefinition.IN).batchStock;
         line.replaceGraph(new GraphDefinition("Water priority", nodes, List.of(links.getFirst(), links.getLast().withPriority(10))));
+        inlet = line.graph.portTank(1);
         inlet.insert(batch + 1, false);
         line.graph.tick(line, level);
         helper.assertTrue(line.graph.moved(0) == 1 && line.graph.moved(1) == batch,
@@ -495,7 +498,7 @@ public final class ProductionLineGameTests {
         try {
             manager.replaceRecipes(remaining);
             for (int tick = 0; tick <= oldBatch.period(); tick++) graph.tick(line, world);
-            helper.assertTrue(group.batch == null && node.input().amount() == 7 && graph.nodes.get(3).input().amount() == 4,
+            helper.assertTrue(group.batch == null && node.input().amount() == 7 && graph.portTank(3).amount() == 4,
                   "The removed recipe should finish its reserved batch while new work waits");
             helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("recipe"),
                   "Missing recipe was not visible");
@@ -503,7 +506,7 @@ public final class ProductionLineGameTests {
             manager.replaceRecipes(remaining);
             graph.tick(line, world);
             helper.assertTrue(group.batch != null && node.input().amount() == 5 && node.output().reserved() == 5
-                  && graph.nodes.get(3).input().amount() == 4, "The fresh batch did not use the new recipe quantities");
+                  && graph.portTank(3).amount() == 4, "The fresh batch did not use the new recipe quantities");
         } finally {
             manager.replaceRecipes(recipes);
         }
@@ -633,13 +636,14 @@ public final class ProductionLineGameTests {
               && view.getCompound("1").getCompound("ports").getCompound("output").getLong("demand") == inputRate,
               "Nominal production and consumption must remain visible when upstream stock is missing");
 
-        graph.nodes.get(1).output().insert(6, false);
+        var input = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(input.insertItem(0, new ItemStack(Items.RAW_IRON, 6), false).isEmpty(), "Could not feed the direct inlet");
         graph.tick(line, helper.getLevel());
         helper.assertTrue(graph.moved(0) == 6 && graph.average(0) > 0
               && GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
               "Actual input transport and insufficient power were not recorded");
 
-        var outlet = graph.nodes.get(3).input();
+        var outlet = graph.portTank(3);
         outlet.insert(outlet.capacity(), false);
         view = GraphDiagnostics.snapshot(line);
         helper.assertTrue(view.getCompound("3").getString("reason").equals("extraction")
@@ -650,7 +654,8 @@ public final class ProductionLineGameTests {
         helper.assertTrue(graph.extractionRate(3) == 0, "Simulated extraction affected diagnostics");
         helper.assertTrue(handler.extractItem(0, 8, false).getCount() == 8, "Could not execute outlet extraction");
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.extractionRate(3) == 40, "Eight extracted items should contribute 0.40 items/t to the moving average");
+        helper.assertTrue(graph.extractionRate(3) == 40 && graph.moved(1) == 8,
+              "Eight extracted items should contribute 0.40 items/t to the moving average and to the outlet link");
         helper.succeed();
     }
 
@@ -1012,8 +1017,8 @@ public final class ProductionLineGameTests {
         var level = helper.getLevel();
         line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
         line.graph.tick(line, level);
-        helper.assertTrue(line.graph.nodes.get(1).output().amount() == 3 && first.input.amount() == 0 && line.graph.moved(0) == 0,
-              "An empty enrichment node must leave material in the upstream buffer");
+        helper.assertTrue(line.graph.portTank(1) == first.input && first.input.amount() == 3 && line.graph.moved(0) == 3,
+              "A direct inlet should hold its feed in the enrichment node even while waiting for a machine");
         helper.assertTrue(first.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
               && second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
               "Two enrichment nodes did not accept independent machines");
@@ -1049,7 +1054,7 @@ public final class ProductionLineGameTests {
             helper.assertTrue(restored.graph.nodes.get(2).machine() == active, "Rejected edit changed the active graph");
         }
         for (int tick = 0; tick < 220; tick++) restored.graph.tick(restored, level);
-        helper.assertTrue(restored.graph.nodes.get(3).input().amount() == 4 && restored.graph.nodes.get(6).input().amount() == 12,
+        helper.assertTrue(restored.graph.portTank(3).amount() == 4 && restored.graph.portTank(6).amount() == 12,
               "The graph did not deliver each machine's output to its own port");
         helper.succeed();
     }
@@ -1138,13 +1143,13 @@ public final class ProductionLineGameTests {
         var top = RelativeSide.TOP.getDirection(line.facing());
         var currentInlet = line.fluidPort(top);
         helper.assertTrue(line.graphRevision() == revision + 1 && line.graph.definition.equals(edited)
-              && line.graph.nodes.get(1).output() == water && line.fluidPort(left) == null
+              && line.graph.portTank(1).amount() == 500 && line.fluidPort(left) == null
               && currentInlet != null && currentInlet.getFluidInTank(0).getAmount() == 500,
               "A valid side change must move the fluid capability and retain the port's inventory");
         var incoming = new FluidStack(Fluids.WATER, 250);
         var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         helper.assertTrue(originalInlet.fill(incoming, execute) == 0 && currentInlet.fill(incoming, execute) == 250
-              && water.amount() == 750, "A stale pipe connection must not accept water after the port moves");
+              && line.graph.portTank(1).amount() == 750, "A stale pipe connection must not accept water after the port moves");
         helper.succeed();
     }
 
@@ -1398,6 +1403,62 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void directPortsShareTowerStorageThroughMenuAndReload(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var brine = material(Medium.FLUID, "mekanism:brine");
+        var tower = graphMachine(2, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40);
+        var inlet = external(1, true, water, "left", 10, 40);
+        var outlet = external(3, false, brine, "right", 160, 40);
+        line.replaceGraph(new GraphDefinition("Direct tanks", List.of(inlet, tower, outlet),
+              List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3))));
+        line.togglePause();
+        var node = line.graph.nodes.get(2);
+        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
+        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, 10_000);
+        node.towers().towers.put(1, first);
+        node.towers().towers.put(2, second);
+        var fluidIn = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var fluidOut = line.fluidPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        var simulate = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
+        var feed = new FluidStack(Fluids.WATER, 1_500_000);
+        helper.assertTrue(fluidIn.getTankCapacity(0) == 2_000_000 && fluidIn.fill(feed, simulate) == 1_500_000
+              && node.input().amount() == 0 && fluidIn.fill(feed, execute) == 1_500_000 && node.input().amount() == 1_500_000,
+              "A direct fluid port must follow the live capacity and simulate without mutating the machine");
+        first.output.insert(1_500, false);
+        second.output.insert(2_500, false);
+        helper.assertTrue(fluidOut.getTankCapacity(0) == 20_000 && fluidOut.drain(2_000, simulate).getAmount() == 2_000
+              && node.output().amount() == 4_000, "The direct outlet must expose the physical tower tanks");
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.moved(0) == 1_500_000 && line.graph.moved(1) == 0, "Simulation polluted the measured port flow");
+
+        var saved = line.saveCustomOnly(helper.getLevel().registryAccess());
+        var stored = saved.getCompound("mcpl_state").getCompound("graph").getCompound("nodes");
+        helper.assertTrue(stored.getCompound("1").getLong("amount") == 0 && stored.getCompound("3").getLong("amount") == 0,
+              "A direct port must never save a copy of the machine stock");
+        restored.loadWithComponents(saved, helper.getLevel().registryAccess());
+        var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), restored);
+        var view = menu.buildView().getCompound("graph_nodes");
+        helper.assertTrue(!restored.frozen() && view.getCompound("1").getLong(GraphDefinition.OUT) == 1_500_000
+              && view.getCompound("3").getLong(GraphDefinition.IN) == 4_000
+              && view.getCompound("3").getInt("direct_machine") == 2, "Reloaded dashboard and node stock disagree");
+        var restoredOutlet = restored.fluidPort(RelativeSide.RIGHT.getDirection(restored.facing()));
+        helper.assertTrue(restoredOutlet.drain(2_000, execute).getAmount() == 2_000
+              && restored.graph.nodes.get(2).output().amount() == 2_000, "The real extraction did not drain the node tanks");
+        helper.assertTrue(LineRecovery.graphDump(restored, outlet.portSelection(outlet.externalPort()), 0, 2_000).equals("mcpl.ok.dumped")
+              && restoredOutlet.drain(1, simulate).isEmpty(), "Dump through the dashboard must clear the same stock");
+        restored.graph.tick(restored, helper.getLevel());
+        helper.assertTrue(restored.graph.moved(1) == 2_000, "Only the real extraction should count on the direct outlet link");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void graphMachineBuffersScaleWithInstalledDevices(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
@@ -1617,7 +1678,7 @@ public final class ProductionLineGameTests {
         nodes.set(0, new GraphDefinition.Node(separate.id(), separate.kind(), ports, separate.recipe(), "", separate.x(), separate.y(), separate.machine()));
         line.replaceGraph(new GraphDefinition("Chemical nodes", nodes, links));
         for (int tick = 0; tick < 12; tick++) line.graph.tick(line, level);
-        helper.assertTrue(line.graph.nodes.get(5).input().amount() > 0 && solarGroup.batch == null
+        helper.assertTrue(line.graph.portTank(5).amount() > 0 && solarGroup.batch == null
               && secondary.amount() == secondary.capacity(), "Expected D-T production with unchanged stored oxygen after unblocking");
         helper.succeed();
     }
@@ -1648,7 +1709,7 @@ public final class ProductionLineGameTests {
                   "Could not install " + type);
         }
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false).isEmpty(), "Could not insert raw iron");
-        var output = line.graph.nodes.get(4).input();
+        var output = line.graph.portTank(4);
         for (int tick = 0; tick < 2_000 && output.amount() < 4; tick++) biomassTick(line, helper.getLevel());
         helper.assertTrue(output.amount() == 4, "The unlocked chain did not produce four iron ingots from three raw iron");
         helper.succeed();
@@ -2577,7 +2638,7 @@ public final class ProductionLineGameTests {
     }
 
     private static void runOre(GameTestHelper helper, LineBlockEntity line, int expected) {
-        var output = line.graph.nodes.get(14).input();
+        var output = line.graph.portTank(14);
         for (int tick = 0; tick < 6_000 && output.amount() < expected; tick++) biomassTick(line, helper.getLevel());
         helper.assertTrue(output.amount() == expected, "Expected " + expected + " ingots, got " + output.amount());
     }
@@ -2616,21 +2677,21 @@ public final class ProductionLineGameTests {
         helper.assertTrue(batch != null && batch.state().equals(saved.state()) && batch.process().inputs().size() == 3
               && reloaded.output().reserved() == 1 && reloaded.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
               "Reloading lost reaction inputs, progress or one of the output reservations");
-        var solidOut = restored.graph.nodes.get(7).input();
-        solidOut.insert(solidOut.capacity() - 1, false);
-        var ethylene = restored.graph.nodes.get(6).input();
+        var solidOut = restored.graph.portTank(7);
+        solidOut.insert(solidOut.space() - 1, false);
+        var ethylene = restored.graph.portTank(6);
         for (int tick = 0; tick < 600 && ethylene.amount() < 200; tick++) biomassTick(restored, level);
         var gas = restored.chemicalPort(RelativeSide.FRONT.getDirection(restored.facing())).extractChemical(0, 500, Action.EXECUTE);
         var oxygen = restored.chemicalPort(RelativeSide.TOP.getDirection(restored.facing())).extractChemical(0, 500, Action.EXECUTE);
         helper.assertTrue(gas.is(MekanismChemicals.ETHENE) && gas.getAmount() == 200
               && oxygen.is(MekanismChemicals.OXYGEN) && oxygen.getAmount() >= 100
-              && solidOut.space() == 0 && reloaded.output().amount() == 1,
-              "The ethylene line must export oxygen and retain a substrate when its outlet fills");
+              && solidOut.space() == 0 && solidOut == reloaded.output(),
+              "The ethylene line must export oxygen and retain substrate in its shared machine/outlet slot");
         var substratePort = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
         var substrate = substratePort.extractItem(0, 1, false);
         biomassTick(restored, level);
-        helper.assertTrue(substrate.is(MekanismItems.SUBSTRATE) && solidOut.space() == 0 && reloaded.output().amount() == 0,
-              "The retained substrate must move to the item outlet when space opens");
+        helper.assertTrue(substrate.is(MekanismItems.SUBSTRATE) && solidOut.space() == 1,
+              "The substrate outlet must free space directly in the reaction chamber");
         helper.succeed();
     }
 
@@ -2764,7 +2825,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(batch != null && batch.state().equals(savedBatch)
               && batch.process().inputs().get(reloaded.tanks().get(GraphRecipes.SECOND_IN)) == 100L
               && reloaded.output().reserved() == 1_000, "Saved dissolution lost reagent accounting or progress");
-        var fuel = restored.graph.nodes.get(15).input();
+        var fuel = restored.graph.portTank(15);
         for (int tick = 0; tick < 1_500 && fuel.amount() < 1_000; tick++) {
             restored.battery.add(restored.battery.capacity(), false);
             restored.graph.tick(restored, level);
@@ -3181,7 +3242,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(line.graph.definition.links().equals(links) && retained.devices() == recipe.devices()
               && group.batch == batch && retained.input().amount() == stock && retained.output().reserved() == reservation,
               "Applying link priorities must keep the installed machine, input stock and reserved work");
-        var outlet = line.graph.nodes.get(3).input();
+        var outlet = line.graph.portTank(3);
         for (int tick = 0; tick <= batch.period(); tick++) line.graph.tick(line, helper.getLevel());
         helper.assertTrue(outlet.amount() == reservation, "The existing batch must settle through the updated link");
         helper.succeed();
@@ -3385,7 +3446,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(!restored.frozen() && resumed.busy() && resumed.stock() == 2 && resumed.free() == 0,
               "Saved conversion lost its reservation");
         for (int tick = 0; tick < 200; tick++) restored.graph.tick(restored, helper.getLevel());
-        helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.graph.nodes.get(3).input().amount() == 4
+        helper.assertTrue(!resumed.busy() && resumed.stock() == 0 && restored.graph.portTank(3).amount() == 4
               && reloaded.devices().groups().stream().allMatch(group -> group.spec().tier() == 1)
               && reloaded.devices().groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
               && reloaded.devices().allocated(type, Upgrade.SPEED) == 1,

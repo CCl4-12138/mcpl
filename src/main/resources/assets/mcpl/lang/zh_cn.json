@@ -92,6 +92,7 @@
   "mcpl.dashboard.outputs": "产物输出",
   "mcpl.dashboard.energy": "储能",
   "mcpl.dashboard.redstone_wait": "等待红石信号",
+  "mcpl.dashboard.direct_stock": "直连库存 · %s",
   "mcpl.dashboard.pause": "暂停 / 恢复",
   "mcpl.dashboard.redstone": "红石控制",
   "mcpl.dashboard.pack": "打包整机",
