@@ -173,9 +173,13 @@ final class GraphMachine {
             reason = "power";
             return;
         }
-        int maximum = (int) process.limit(Math.min(power.limit(Integer.MAX_VALUE), (long) group.count() << group.spec().speed()));
+        int maximum = (int) process.limit(Math.min(power.limit(Integer.MAX_VALUE), immediateOperations(group)));
         if (maximum > 0 && expense > host.battery.stored()) reason = "power";
         power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense, power));
+    }
+
+    static long immediateOperations(DeviceBay.Group group) {
+        return (long) group.count() * group.channels() << group.spec().speed();
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate, LinePower power) {

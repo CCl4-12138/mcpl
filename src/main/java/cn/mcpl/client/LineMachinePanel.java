@@ -337,7 +337,7 @@ final class LineMachinePanel {
 
     boolean installFromInventory(int slot) {
         ItemStack stack = menu.slots.get(slot).getItem();
-        for (int rank = 0; rank < tierCount(); rank++) {
+        for (int rank = 0, tiers = tierCount(); rank < tiers; rank++) {
             if (stack.is(type().item(rank))) {
                 send(LineMenu.NODE_INSTALL, targetNode(), 0, slot);
                 return true;

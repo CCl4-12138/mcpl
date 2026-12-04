@@ -26,6 +26,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 public final class MekDevices {
+    public static final int MAX_FACTORY_CHANNELS = 1 + 2 * MekAddonFactories.MAX_TIER;
+
     private MekDevices() {}
 
     public enum Type {

@@ -35,7 +35,14 @@ final class MekAddonFactories {
 
     private static String moreMachineFactory(Type type) {
         return switch (type) {
+            case OXIDIZER -> "oxidizing";
+            case DISSOLUTION -> "dissolving";
+            case WASHER -> "washing";
             case REACTION_CHAMBER -> "pressurised_reacting";
+            case CRYSTALLIZER -> "crystallizing";
+            case CENTRIFUGE -> "centrifuging";
+            case PIGMENT_EXTRACTOR -> "pigment_extracting";
+            case PAINTER -> "painting";
             default -> null;
         };
     }

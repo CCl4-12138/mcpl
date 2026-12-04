@@ -2349,8 +2349,9 @@ public final class ProductionLineGameTests {
         for (int id = 4; id <= 6; id++) {
             var state = line.graph.nodes.get(id);
             var type = state.definition().machine().device();
+            boolean factory = type != Type.PIGMENT_MIXER && ModList.get().isLoaded("mekmm");
             helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
-                  && !type.supportsFactories() && type.supports(Upgrade.SPEED) && !type.supports(Upgrade.CHEMICAL),
+                  && type.supportsFactories() == factory && type.supports(Upgrade.SPEED) && !type.supports(Upgrade.CHEMICAL),
                   "Pigment nodes must use the native device and upgrade support");
         }
         var intake = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
@@ -3763,6 +3764,11 @@ public final class ProductionLineGameTests {
         helper.assertTrue(output.getCount() == 44 && resumed.devices().forceStack(type, 5, 1, cursor::set).equals("mcpl.ok.force_removed")
               && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get()),
               "The absolute factory did not produce the recipe output or return its original item");
+        helper.assertTrue(resumed.devices().installShared(new ItemStack(type.item(4)), 1, type).equals("mcpl.ok.installed")
+              && resumed.installers().deposit(new ItemStack(MekDevices.factoryInstaller(4))) == 1, "The absolute installer could not enter the slot");
+        runInstallerBatch(resumed.installers());
+        helper.assertTrue(resumed.devices().groups.firstEntry().getValue().spec().tier() == 5
+              && resumed.installers().stock() == 0, "The in-node installer did not promote an Ultimate factory to Absolute");
         helper.succeed();
     }
 
@@ -3805,6 +3811,24 @@ public final class ProductionLineGameTests {
               && resumed.devices().forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
               && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get()),
               "The reaction factory did not produce both outputs and return its original item");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void moreMachineFactoriesUseOnlyExistingNodeTypes(GameTestHelper helper) {
+        boolean more = ModList.get().isLoaded("mekmm");
+        boolean extra = ModList.get().isLoaded("mekanism_extras");
+        for (Type type : List.of(Type.OXIDIZER, Type.DISSOLUTION, Type.WASHER, Type.REACTION_CHAMBER,
+              Type.CRYSTALLIZER, Type.CENTRIFUGE, Type.PIGMENT_EXTRACTOR, Type.PAINTER)) {
+            int tiers = more ? extra ? 9 : 5 : 1;
+            helper.assertTrue(type.tierCount() == tiers && type.supportsFactories() == more, "Wrong factory tiers for " + type);
+            for (int tier = 1; tier < tiers; tier++) {
+                var stack = new ItemStack(type.item(tier));
+                var equipment = MekDevices.read(stack);
+                helper.assertTrue(equipment.type() == type && equipment.spec().tier() == tier && type.capacity(equipment.spec()) > 0,
+                      "The factory item could not be normalized or had no battery for " + type + " tier " + tier);
+            }
+        }
         helper.succeed();
     }
 

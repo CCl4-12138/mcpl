@@ -70,7 +70,7 @@ final class GraphCapacity {
                         operations = rated(group, 1, period);
                     }
                     case ACTIVATING -> operations = variableRate(sunlight) * group.count();
-                    case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = (long) group.count() << spec.speed();
+                    case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = GraphMachine.immediateOperations(group);
                     default -> {
                         int base = GraphMachine.basePeriod(definition.machine(), operation);
                         period = MekDevices.progressPeriod(spec, base);

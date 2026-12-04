@@ -9,7 +9,6 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
-import mekanism.common.tier.FactoryTier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -46,7 +45,7 @@ final class ItemMachineRuntime {
         this.inputItem = inputItem;
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
-        long maximum = (long) BUFFER_CAPACITY * McplConfig.HARD_NODE_DEVICE_LIMIT * FactoryTier.ULTIMATE.processes;
+        long maximum = (long) BUFFER_CAPACITY * McplConfig.HARD_NODE_DEVICE_LIMIT * MekDevices.MAX_FACTORY_CHANNELS;
         input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem) ? previous.input : new Tank(capacity, maximum);
         output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem) ? previous.output : new Tank(capacity, maximum);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
