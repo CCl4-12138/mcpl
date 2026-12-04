@@ -19,6 +19,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import mekanism.api.MekanismAPI;
@@ -61,6 +62,7 @@ final class GraphEditor {
     private final Set<Integer> inferredPorts = new HashSet<>();
     private final Set<Integer> reconsider = new HashSet<>();
     private Set<Integer> previewAutoInputs = Set.of();
+    private Map<Integer, Map<String, GraphMaterial>> knownMaterials = Map.of();
     private Link blockedWire;
     private boolean awaitingMaterial;
 
@@ -82,6 +84,7 @@ final class GraphEditor {
         clearDisconnectedAutomaticInlets();
         reconsider.clear();
         previewAutoInputs = graph.automaticInputs();
+        knownMaterials = GraphDraft.knownMaterials(nodes, links, inferredPorts);
         blockedWire = null;
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
@@ -389,7 +392,14 @@ final class GraphEditor {
     }
 
     private boolean automaticPort(int id, Set<Integer> affected) {
-        return inferredPorts.contains(id) && affected.contains(id);
+        var node = find(id);
+        return node != null && inferredPorts.contains(id) && (affected.contains(id) || pendingMaterial(node));
+    }
+
+    private boolean pendingMaterial(Node node) {
+        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(node.processingOutput());
+        if (port == null && !node.external()) port = node.port(GraphRecipes.SECONDARY);
+        return port != null && !knownMaterials.getOrDefault(node.id(), Map.of()).containsKey(port.id());
     }
 
     void bindRecipe(int id, Choice recipe) {
@@ -546,6 +556,7 @@ final class GraphEditor {
         } catch (IllegalArgumentException error) {
             status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
         }
+        knownMaterials = GraphDraft.knownMaterials(nodes, links, inferredPorts);
         refreshNodeButtons();
     }
 
@@ -650,7 +661,8 @@ final class GraphEditor {
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire,
-              awaitingMaterial, automaticNodes, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
+              awaitingMaterial, automaticNodes, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()),
+              this::pendingMaterial);
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         var selectedNode = find(selected);
@@ -679,32 +691,39 @@ final class GraphEditor {
             }
             return;
         }
+        graphics.renderComponentTooltip(screen.font(), pinTooltip(pin), x, y);
+    }
+
+    List<Component> pinTooltip(GraphPanel.PortPin pin) {
+        var node = pin.node();
+        var port = node.port(pin.port().id());
+        var material = knownMaterials.getOrDefault(node.id(), Map.of()).get(pin.port().id());
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
-        var port = pin.node().port(pin.port().id());
         String role = switch (pin.port().id()) {
             case GraphRecipes.SECOND_IN -> "mcpl.graph.extra_input";
             case GraphRecipes.SECONDARY -> "mcpl.graph.secondary_output";
             default -> key;
         };
-        var label = Component.translatable(role).append(" · ").append(automaticPort(pin.node().id(),
-              GraphDefinition.downstream(links, previewAutoInputs))
-              ? Component.translatable("mcpl.graph.auto_items") : port == null
-              ? Component.translatable("mcpl.graph.auto_material") : port.material().name());
+        var label = Component.translatable(role).append(" · ").append(port == null ? Component.translatable("mcpl.graph.auto_material")
+              : material == null ? Component.translatable(node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.waiting_match")
+              : material.name());
         if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");
-        if (!pin.node().portEnabled(pin.port().id())) {
-            graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.rotary.inactive")), x, y);
-        } else if (port == null) {
+        var tooltip = new ArrayList<Component>();
+        tooltip.add(label);
+        if (material == null) {
             var media = Component.literal("");
             for (var medium : pin.port().media().stream().sorted().toList()) {
                 if (!media.getSiblings().isEmpty()) media.append(" / ");
                 media.append(medium.nameLabel());
             }
-            graphics.renderComponentTooltip(screen.font(), List.of(label, media), x, y);
-        } else if (isByproduct(pin.node(), pin.port().id())) {
-            graphics.renderComponentTooltip(screen.font(), List.of(label, Component.translatable("mcpl.graph.byproduct_hint")), x, y);
-        } else {
-            graphics.renderTooltip(screen.font(), label, x, y);
+            tooltip.add(media);
         }
+        if (!node.portEnabled(pin.port().id())) {
+            tooltip.add(Component.translatable("mcpl.rotary.inactive"));
+        } else if (isByproduct(node, pin.port().id())) {
+            tooltip.add(Component.translatable("mcpl.graph.byproduct_hint"));
+        }
+        return tooltip;
     }
 
     static Component machineTitle(Machine type) {

@@ -1427,6 +1427,66 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void automaticFluidInletRetunesBothMachineBranches(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.FLUID, "", 10, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING),
+              GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "", 210, 40),
+              draftNode(4, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.SEPARATING),
+              GraphDefinition.Node.external(5, GraphDefinition.Kind.OUTPUT, Medium.CHEMICAL, "", 210, 75));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(1, 4), new GraphDefinition.Link(4, 5));
+        var graph = GraphDraft.compile(helper.getLevel(), "Shared fluid inlet", nodes, links,
+              GraphDefinition.EMPTY.energyFaces(), Set.of(1, 3, 5), Set.of());
+        var known = GraphDraft.knownMaterials(graph.nodes(), links, graph.inferredPorts());
+        helper.assertTrue(known.values().stream().allMatch(java.util.Map::isEmpty),
+              "Draft materials must remain unresolved across both branches of an automatic inlet");
+        line.replaceGraph(graph);
+        var brine = material(Medium.FLUID, "mekanism:brine");
+        var inletNode = graph.nodes().getFirst();
+        var inlet = line.fluidPort(inletNode.side().getDirection(line.facing()));
+        helper.assertTrue(inletNode.externalPort().material().equals(brine) && inlet.getFluidInTank(0).isEmpty(),
+              "Representative brine should define a dry layout without creating tank stock");
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(inlet.fill(new FluidStack(Fluids.WATER, 1000), execute) == 1000, "Both branches should accept water");
+        var resolved = line.graph.definition;
+        var water = material(Medium.FLUID, "minecraft:water");
+        helper.assertTrue(resolved.nodes().get(1).port(GraphDefinition.IN).material().equals(water)
+              && resolved.nodes().get(3).port(GraphDefinition.IN).material().equals(water)
+              && resolved.nodes().get(2).externalPort().material().equals(brine)
+              && resolved.nodes().get(4).externalPort().material().equals(material(Medium.CHEMICAL, "mekanism:hydrogen")),
+              "Water must retune both branches and their outlets without keeping the representative recipe");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void draftRotaryMaterialsRequireAnInputOrExplicitRecipe(GameTestHelper helper) {
+        for (var mode : RotaryMode.values()) {
+            var rotary = draftNode(1, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ROTARY).withRotaryMode(mode);
+            var outlet = GraphDefinition.Node.external(2, GraphDefinition.Kind.OUTPUT, mode.outputMedium, "", 140, 40);
+            var links = List.of(new GraphDefinition.Link(1, mode.output, 2, GraphDefinition.IN));
+            var graph = GraphDraft.compile(helper.getLevel(), "Unfed rotary", List.of(rotary, outlet), links,
+                  GraphDefinition.EMPTY.energyFaces(), Set.of(2), Set.of());
+            var known = GraphDraft.knownMaterials(graph.nodes(), links, graph.inferredPorts());
+            helper.assertTrue(!graph.nodes().getFirst().ports().isEmpty() && known.get(1).isEmpty() && known.get(2).isEmpty(),
+                  "An unfed rotary must have a port layout without claiming a concrete material or supplying downstream labels");
+            var ethene = GraphRecipes.choices(helper.getLevel(), GraphDefinition.Machine.ROTARY).stream()
+                  .filter(choice -> choice.id().equals("mekanism:rotary/ethene") && choice.ports().getFirst().id().equals(mode.input))
+                  .findFirst().orElseThrow();
+            var bound = rotary.withPorts(ethene.ports(), "").withRecipe(ethene.id());
+            var resolved = GraphDraft.compile(helper.getLevel(), "Bound rotary", List.of(bound, outlet), links,
+                  GraphDefinition.EMPTY.energyFaces(), Set.of(2), Set.of());
+            known = GraphDraft.knownMaterials(resolved.nodes(), links, resolved.inferredPorts());
+            helper.assertTrue(known.get(1).keySet().equals(Set.of(mode.input, mode.output))
+                  && known.get(2).get(GraphDefinition.IN).equals(ethene.ports().getLast().material()),
+                  "The explicitly bound direction must expose the actual product to its outlet");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void automaticChemicalInletSwitchesWasherSlurry(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());

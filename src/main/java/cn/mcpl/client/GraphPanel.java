@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
 import net.minecraft.client.gui.Font;
@@ -113,7 +114,8 @@ final class GraphPanel {
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
           int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire,
-          boolean awaitingMaterial, Set<Integer> automaticNodes, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
+          boolean awaitingMaterial, Set<Integer> automaticNodes, Set<Integer> inferredPorts, IntPredicate waitingForMatch,
+          Predicate<Node> pendingMaterial) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
@@ -134,6 +136,7 @@ final class GraphPanel {
                 boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
                 String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
                       : node.rotaryMode() == null ? automaticLabel(node, automaticNodes, inferredPorts) : modeKey(node.rotaryMode());
+                if (detail == null && pendingMaterial.test(node)) detail = "mcpl.graph.waiting_match";
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
                       firstBlocked ? problemColor : node.id() == selected ? FLOWING : IDLE, detail);
             }

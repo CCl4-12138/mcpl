@@ -120,6 +120,40 @@ public final class GraphDraft {
         return new Preview(result.nodes(), GraphDefinition.automaticInputs(result.nodes(), links, inferred));
     }
 
+    /** Identifies draft materials backed by an explicit choice or a known upstream material. */
+    public static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
+        var known = new HashMap<Integer, Map<String, GraphMaterial>>();
+        for (var node : GraphDefinition.topologicalOrder(nodes, links)) {
+            var materials = new HashMap<String, GraphMaterial>();
+            known.put(node.id(), materials);
+            for (var link : links) {
+                if (link.to() != node.id()) continue;
+                var supplied = known.get(link.from()).get(link.fromPort());
+                if (supplied != null && matches(node.port(link.toPort()), supplied)) materials.put(link.toPort(), supplied);
+            }
+            if (node.external()) {
+                if (!inferred.contains(node.id()) && !node.ports().isEmpty()) {
+                    var port = node.externalPort();
+                    materials.put(port.id(), port.material());
+                }
+                continue;
+            }
+            for (var port : node.ports()) {
+                if (!node.recipe().isEmpty() && node.portEnabled(port.id())
+                      || !port.input() && hasKnownInputs(node, port, materials)) {
+                    materials.put(port.id(), port.material());
+                }
+            }
+        }
+        return known;
+    }
+
+    private static boolean hasKnownInputs(Node node, Port output, Map<String, GraphMaterial> known) {
+        var mode = node.rotaryMode();
+        if (mode != null) return known.containsKey((mode.owns(output.id()) ? mode : mode.opposite()).input);
+        return pins(node).stream().filter(Pin::input).allMatch(pin -> known.containsKey(pin.id()));
+    }
+
     static GraphDefinition changeInput(Level level, GraphDefinition graph, int id, GraphMaterial material) {
         var nodes = graph.nodes().stream().map(node -> node.id() == id
               ? node.withPorts(List.of(new Port(OUT, false, material)), node.face()) : node).toList();
