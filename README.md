@@ -10,7 +10,7 @@ MCPL 是 Mekanism 的附属模组。用一个**通用产线控制器**容纳多�
 - Mekanism 和 Mekanism Generators 均为必装依赖。开发和测试使用 10.7.19.85，游戏模组列表中显示为 10.7.19。[Mekanism](https://modrinth.com/mod/mekanism/version/10.7.19.85) · [Mekanism Generators](https://modrinth.com/mod/mekanism-generators/version/10.7.19.85)
 - JEI 19.x 可选，支持拖入物料和选用配方。装有 Just Enough Characters 时，内置物料和机器搜索支持拼音。
 
-当前版本为 `0.1.0-dev`。按下文的构建命令生成 JAR，将 `build/libs/` 下的 `mcpl-neoforge-1.21.1-0.1.0-dev.jar` 和两件 Mek 依赖放入实例的 `mods/`。带 `-sources` 后缀的 JAR 供开发时阅读源码。
+当前版本为 `1.0.0`。按下文的构建命令生成 JAR，将 `build/libs/` 下的 `mcpl-neoforge-1.21.1-1.0.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。带 `-sources` 后缀的 JAR 供开发时阅读源码。
 
 ## 快速上手
 
@@ -73,7 +73,7 @@ MCPL 是 Mekanism 的附属模组。用一个**通用产线控制器**容纳多�
 - **分享蓝图。** 「复制蓝图」把布局、连线、配方和侧面配置写入剪贴板。可导入空白控制器，或通过「清空现有产线」重置已经清空设备和库存的控制器。
 - **搬走整机。** 主界面的「打包整机」会将设备、库存、在制批次和配置保存到控制器物品中，需要背包有空位。
 
-当前有 25 种机器节点，覆盖 Mekanism 本体的 24 类机器加工配方和电动泵的重水工况，亦可使用 Generators 的相关燃料配方。Mekanism Extra、Mekanism More Machine 等扩展的额外机器、工厂等级和升级件暂未适配。开发版使用蓝图格式 v5、控制器存档格式 v11。测试旧开发存档时，请新放控制器并重新载入内置蓝图。联机时，同一台控制器一次只允许一名玩家打开界面。
+当前有 25 种机器节点，覆盖 Mekanism 本体的 24 类机器加工配方和电动泵的重水工况，亦可使用 Generators 的相关燃料配方。Mekanism Extra、Mekanism More Machine 等扩展的额外机器、工厂等级和升级件暂未适配。1.0.0 使用蓝图格式 v5、控制器存档格式 v11。测试旧开发存档时，请新放控制器并重新载入内置蓝图。联机时，同一台控制器一次只允许一名玩家打开界面。
 
 ## 构建与测试
 
