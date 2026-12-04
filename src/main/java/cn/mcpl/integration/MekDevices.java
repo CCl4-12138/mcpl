@@ -178,7 +178,7 @@ public final class MekDevices {
               || stack.getOrDefault(MekanismDataComponents.SECURITY, SecurityMode.PUBLIC) != SecurityMode.PUBLIC) {
             throw new IllegalArgumentException("mcpl.error.security");
         }
-        requireSupportedComponents(stack);
+        requireSupportedComponents(stack, tier);
         var items = stack.get(MekanismDataComponents.ATTACHED_ITEMS);
         var fluids = stack.get(MekanismDataComponents.ATTACHED_FLUIDS);
         var chemicals = stack.get(MekanismDataComponents.ATTACHED_CHEMICALS);
@@ -212,7 +212,7 @@ public final class MekDevices {
         return new Admission(type, spec, energy, power);
     }
 
-    private static void requireSupportedComponents(ItemStack stack) {
+    private static void requireSupportedComponents(ItemStack stack, int tier) {
         Set<DataComponentType<?>> allowed = Set.of(DataComponents.CUSTOM_NAME, DataComponents.ITEM_NAME,
               MekanismDataComponents.SIDE_CONFIG.get(), MekanismDataComponents.EJECTOR.get(),
               MekanismDataComponents.SECURITY.get(), MekanismDataComponents.REDSTONE_CONTROL.get(),
@@ -222,6 +222,7 @@ public final class MekDevices {
               MekanismDataComponents.ATTACHED_ITEMS.get(), MekanismDataComponents.ATTACHED_FLUIDS.get(),
               MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
         for (var entry : stack.getComponentsPatch().entrySet()) {
+            if (tier > 0 && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
             if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
         }
     }

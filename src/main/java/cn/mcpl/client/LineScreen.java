@@ -253,7 +253,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             else if (page == Page.TOWER || page == Page.MACHINE) openPage(Page.FLOW);
         }
         if (page == Page.CONTROLLER) dashboard.sync();
-        if (page == Page.MACHINE) machine.syncTanks();
+        if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
         if (!getWindows().isEmpty()) return;
@@ -293,6 +293,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
         super.renderBg(graphics, delta, x, y);
+        if (page == Page.MACHINE) machine.drawBackground(graphics, leftPos, topPos);
         if (page == Page.FLOW || page == Page.EDIT) return;
         for (var slot : menu.slots) {
             if (slot.isActive()) graphics.blit(SlotType.NORMAL.getTexture(), leftPos + slot.x - 1, topPos + slot.y - 1, 0, 0, 18, 18, 18, 18);

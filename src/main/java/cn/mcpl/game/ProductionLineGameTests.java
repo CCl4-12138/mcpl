@@ -17,11 +17,15 @@ import mekanism.api.Action;
 import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
+import mekanism.api.security.SecurityMode;
+import mekanism.common.attachments.containers.item.AttachedItems;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismChemicals;
+import mekanism.common.registries.MekanismDataComponents;
 import mekanism.common.registries.MekanismItems;
+import mekanism.common.tile.factory.TileEntityFactory;
 import mekanism.common.tile.transmitter.TileEntityLogisticalTransporter;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import mekanism.common.tile.transmitter.TileEntityPressurizedTube;
@@ -36,6 +40,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
@@ -3237,6 +3242,20 @@ public final class ProductionLineGameTests {
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         bay = restored.graph.nodes.get(2).devices();
         helper.assertTrue(bay.allocation(type) != null && bay.missing(type) == 1, "The node-wide request was not restored");
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = restored.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = restored.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        var pool = menu.view().getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
+        var pending = pool.getCompound("target");
+        helper.assertTrue(pending.getInt("upgrade") == Upgrade.SPEED.ordinal() && pending.getInt("count") == 3
+              && pending.getInt("level") == 2 && pending.getInt("missing") == 1
+              && pool.getCompound("speed").getInt("active") == 0 && pool.getCompound("speed").getInt("free") == 5,
+              "A reopened menu must synchronize the pending plan separately from the active allocation");
+        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.ENERGY, 1).equals("mcpl.error.pool_pending")
+              && bay.allocation(type).upgrade() == Upgrade.SPEED, "Another upgrade must not overwrite a pending plan");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(MekanismItems.SPEED_UPGRADE.asItem()));
         bay.finishMaintenance();
         helper.assertTrue(bay.groups().size() == 2 && bay.groups().stream().allMatch(group -> group.spec().speed() == 2)
@@ -3245,6 +3264,43 @@ public final class ProductionLineGameTests {
         helper.assertTrue(bay.planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
               && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.SPEED) == 5,
               "Reducing node-wide coverage did not refund the unassigned upgrades");
+        helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage"),
+              "The cancel test must start with a pending change");
+        menu.command(player, menu.request(LineMenu.POOL_CANCEL, LineMenu.GRAPH_TARGET + 2, 0, 0));
+        helper.assertTrue(bay.allocation(type) == null && bay.allocated(type, Upgrade.SPEED) == 1 && bay.withdrawable(type, Upgrade.SPEED) == 5,
+              "Cancel must clear only the plan and preserve the active upgrades");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void installedFactoryDropsNormalizeSortingAndStillRejectContents(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        var factoryPos = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "enrichment");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var type = Type.ENRICHER;
+        var fresh = new ItemStack(type.item(1));
+        helper.setBlock(factoryPos, ((BlockItem) fresh.getItem()).getBlock());
+        TileEntityFactory<?> factory = helper.getBlockEntity(factoryPos);
+        factory.toggleSorting();
+        var drop = Block.getDrops(factory.getBlockState(), helper.getLevel(), helper.absolutePos(factoryPos), factory).getFirst();
+        helper.assertTrue(drop.is(type.item(1)) && !drop.getOrDefault(MekanismDataComponents.SORTING, false).equals(
+              fresh.getOrDefault(MekanismDataComponents.SORTING, false)), "Factory drop must carry a non-default sorting setting");
+        var bay = line.graph.nodes.get(2).devices();
+        var stocked = drop.copy();
+        stocked.set(MekanismDataComponents.ATTACHED_ITEMS, new AttachedItems(List.of(new ItemStack(Items.RAW_IRON))));
+        var restricted = drop.copy();
+        restricted.set(MekanismDataComponents.SECURITY, SecurityMode.PRIVATE);
+        helper.assertTrue(bay.installShared(stocked, 1, type).equals("mcpl.error.contents")
+              && bay.installShared(restricted, 1, type).equals("mcpl.error.security") && bay.count() == 0,
+              "The sorting setting must not override the contents or security checks");
+        helper.assertTrue(bay.installShared(drop, 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(fresh, 1, type).equals("mcpl.ok.installed") && bay.groups().size() == 1,
+              "Sorting must normalize to the same group as a newly crafted factory");
+        var returned = new java.util.concurrent.atomic.AtomicReference<ItemStack>();
+        helper.assertTrue(bay.forceStack(type, 1, 2, returned::set).equals("mcpl.ok.force_removed")
+              && returned.get().getCount() == 2 && ItemStack.isSameItemSameComponents(fresh, returned.get()),
+              "Returned factories must match a new stack of the same grade");
         helper.succeed();
     }
 

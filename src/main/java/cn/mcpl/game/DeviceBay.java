@@ -119,6 +119,8 @@ final class DeviceBay {
         var target = new Allocation(count, upgrade, level);
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!validAllocation(type, target)) return "mcpl.error.selection";
+        var pending = allocation(type);
+        if (pending != null && pending.upgrade() != upgrade) return "mcpl.error.pool_pending";
         allocations.put(type, target);
         host.setChanged();
         return tryAllocation(type, target);
