@@ -38,6 +38,8 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
@@ -883,10 +885,25 @@ public final class ProductionLineGameTests {
         var fluid = Capabilities.FluidHandler.BLOCK;
         helper.assertTrue(!line.canRun() && world.getCapability(fluid, line.getBlockPos(), Direction.EAST) == null,
               "A plain controller exposed a configured material port");
-        var recipe = world.getRecipeManager().byKey(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.CONTROLLER_ID)).orElseThrow();
-        var result = recipe.value().getResultItem(world.registryAccess());
+        var recipeId = ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, McplMod.CONTROLLER_ID);
+        var recipe = world.getRecipeManager().byKey(recipeId).orElseThrow();
+        helper.assertTrue(recipe.value() instanceof ShapedRecipe, "The controller must use a standard shaped recipe");
+        var shaped = (ShapedRecipe) recipe.value();
+        var steel = new ItemStack(MekanismItems.STEEL_INGOT.asItem());
+        var circuit = new ItemStack(MekanismItems.ADVANCED_CONTROL_CIRCUIT.asItem());
+        var casing = new ItemStack(MekanismBlocks.STEEL_CASING.asItem());
+        var grid = CraftingInput.of(3, 3, List.of(steel, circuit, steel, circuit, casing, circuit, steel, circuit, steel));
+        helper.assertTrue(shaped.matches(grid, world), "Steel, advanced circuits and a casing must craft the controller");
+        var wrongGrid = CraftingInput.of(3, 3, List.of(new ItemStack(Items.IRON_INGOT), circuit, steel,
+              circuit, casing, circuit, steel, circuit, steel));
+        helper.assertTrue(!shaped.matches(wrongGrid, world), "A material outside the steel tag must be rejected");
+        var result = shaped.assemble(grid, world.registryAccess());
         helper.assertTrue(ItemStack.matches(result, new ItemStack(McplMod.CONTROLLER_ITEM.get())),
               "Crafting did not produce a blank controller");
+        var unlock = world.getServer().getAdvancements().get(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID,
+              "recipes/redstone/" + McplMod.CONTROLLER_ID));
+        helper.assertTrue(unlock != null && unlock.value().rewards().recipes().contains(recipeId),
+              "The casing advancement must award the controller recipe");
 
         line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
         helper.setBlock(origin, line.getBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST));

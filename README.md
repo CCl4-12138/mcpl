@@ -21,6 +21,12 @@ MCPL 是 Mekanism 的附属模组。用一个**通用产线控制器**容纳多�
 
 前、后、左、右均以**控制器朝向**为准。主界面的侧面面板可核对当前绑定，产线编辑器负责修改。新控制器和内置蓝图默认允许六面供电。
 
+### 整合包修改合成配方
+
+控制器的配方和产物 ID 都是 `mcpl:production_line`。默认配方使用 `#c:ingots/steel` 接受整合包注册到该标签下的钢锭，玩家获得钢制机壳时会解锁配方书条目。
+
+装有 KubeJS 的整合包可把[示例脚本](examples/kubejs/server_scripts/mcpl_production_line.js)复制到实例的 `kubejs/server_scripts/`。示例会把默认配方里的高级控制电路换成基础控制电路，并保留配方 ID。需要更换的材料和合成排列都可以在脚本里修改，保存后运行 `/reload`。默认配方是原版有序合成，直接安装 MCPL 即可使用。[KubeJS 配方事件文档](https://kubejs.com/wiki/tutorials/recipes/)
+
 ## 内置蓝图
 
 蓝图预设节点、配方或自动匹配规则、连线和接管面。载入后按节点安装相应设备。

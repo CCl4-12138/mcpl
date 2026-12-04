@@ -1,8 +1,13 @@
 {
-  "parent": "minecraft:block/orientable",
+  "parent": "minecraft:block/cube",
   "textures": {
-    "top": "minecraft:block/smooth_stone",
-    "front": "minecraft:block/redstone_lamp",
-    "side": "minecraft:block/deepslate_tiles"
+    "north": "mcpl:block/production_line_front",
+    "east": "#side",
+    "south": "#side",
+    "west": "#side",
+    "up": "mcpl:block/production_line_top",
+    "down": "mcpl:block/production_line_bottom",
+    "side": "mcpl:block/production_line_side",
+    "particle": "#side"
   }
 }

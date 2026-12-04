@@ -1,11 +1,12 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
+  "group": "mcpl:production_line",
   "pattern": ["SCS", "CBC", "SCS"],
   "key": {
-    "S": { "item": "mekanism:ingot_steel" },
+    "S": { "tag": "c:ingots/steel" },
     "C": { "item": "mekanism:advanced_control_circuit" },
     "B": { "item": "mekanism:steel_casing" }
   },
-  "result": { "id": "mcpl:production_line" }
+  "result": { "id": "mcpl:production_line", "count": 1 }
 }

@@ -1,0 +1,17 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_steel_casing": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [{ "items": "mekanism:steel_casing" }]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": { "recipe": "mcpl:production_line" }
+    }
+  },
+  "requirements": [["has_steel_casing", "has_the_recipe"]],
+  "rewards": { "recipes": ["mcpl:production_line"] }
+}
