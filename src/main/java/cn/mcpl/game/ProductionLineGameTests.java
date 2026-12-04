@@ -1309,12 +1309,12 @@ public final class ProductionLineGameTests {
         }
         var first = level.getCapability(cap, line.getBlockPos(), Direction.UP);
         var second = level.getCapability(cap, line.getBlockPos(), Direction.DOWN);
-        int limit = first.receiveEnergy(LineBlockEntity.INPUT_FE_LIMIT, true);
+        int limit = first.receiveEnergy(Integer.MAX_VALUE, true);
         int accepted = first.receiveEnergy(limit / 2, false);
-        helper.assertTrue(limit == LineBlockEntity.INPUT_FE_LIMIT && accepted == limit / 2
-              && second.receiveEnergy(limit, false) == limit - accepted && first.receiveEnergy(1, false) == 0
+        helper.assertTrue(limit == first.getMaxEnergyStored() && accepted == limit / 2
+              && second.receiveEnergy(Integer.MAX_VALUE, false) == limit - accepted && first.receiveEnergy(1, false) == 0
               && first.getEnergyStored() == second.getEnergyStored(),
-              "Power faces must share one battery and one per-tick FE budget");
+              "Power faces must share the available battery capacity");
 
         var definition = new GraphDefinition("Two power faces", List.of(), List.of(), java.util.Set.of(RelativeSide.TOP, RelativeSide.LEFT));
         line.replaceGraph(definition);
@@ -1331,6 +1331,29 @@ public final class ProductionLineGameTests {
               && LineBlueprint.decode(new LineBlueprint(definition).encode()).graph().equals(definition),
               "The enabled faces and charge must survive save reload and the face selection must survive blueprint export");
         helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void powerIntakeAcceptsMaxFeAcrossFacesEachTick(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        helper.assertTrue(line.battery.setCapacity(Long.MAX_VALUE), "Could not create a battery large enough to test the FE limit");
+        var top = line.energyPort(Direction.UP);
+        var bottom = line.energyPort(Direction.DOWN);
+        int first = Integer.MAX_VALUE / 2 + 1;
+        int remaining = Integer.MAX_VALUE - first;
+        helper.assertTrue(top.receiveEnergy(Integer.MAX_VALUE, true) == Integer.MAX_VALUE && line.battery.stored() == 0
+              && top.receiveEnergy(first, false) == first
+              && bottom.receiveEnergy(Integer.MAX_VALUE, true) == remaining
+              && bottom.receiveEnergy(Integer.MAX_VALUE, false) == remaining
+              && top.receiveEnergy(1, false) == 0, "Power faces must accept a combined int maximum per tick without overflow");
+        long stored = line.battery.stored();
+        helper.runAfterDelay(1, () -> {
+            helper.assertTrue(bottom.receiveEnergy(Integer.MAX_VALUE, false) == Integer.MAX_VALUE
+                  && line.battery.stored() > stored, "The intake allowance must renew on the next tick");
+            helper.succeed();
+        });
     }
 
     @GameTest(template = "internal_test")
