@@ -58,7 +58,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
         CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
         INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER),
-        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER);
+        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER), SAWING(Type.SAWMILL);
 
         private final Type device;
         Machine(Type device) { this.device = device; }
@@ -329,6 +329,15 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                                     : port.id().equals(direction.output) && port.material().medium() == direction.outputMedium));
         }
         Port input = node.port(IN), output = node.port(OUT);
+        if (node.machine() == Machine.SAWING) {
+            var secondary = node.port(GraphRecipes.SECONDARY);
+            int outputs = (output == null ? 0 : 1) + (secondary == null ? 0 : 1);
+            return matchesPort(input, true, Medium.ITEM) && outputs > 0 && node.ports().size() == 1 + outputs
+                  && (output == null || matchesPort(output, false, Medium.ITEM))
+                  && (secondary == null || matchesPort(secondary, false, Medium.ITEM))
+                  && (outputs == 2 || node.ports().stream().noneMatch(port -> port.discard() || port.overflow()))
+                  && node.ports().stream().anyMatch(port -> !port.input() && !port.discard());
+        }
         if (node.machine() == Machine.REACTING) {
             var fluid = node.port(GraphRecipes.FLUID_IN);
             var chemical = node.port(GraphRecipes.SECOND_IN);

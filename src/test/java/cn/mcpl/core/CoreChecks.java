@@ -27,6 +27,7 @@ public final class CoreChecks {
         group.changeCount(-1);
         check(group.count() == 1, "Device count was not reduced");
         checkPartialBatch();
+        checkChanceOutputs();
         checkEnergyFairness();
         checkFusionRear();
         checkWaterAndHeat();
@@ -50,6 +51,29 @@ public final class CoreChecks {
         check(restoredGas.amount() == 6 && restored.remaining() == 4, "Partial completion did not settle independently");
         check(restored.cancel() && restoredGas.amount() == 6 && restoredWater.amount() == 88,
               "Cancellation must preserve delivered products and return only unfinished inputs");
+    }
+
+    private static void checkChanceOutputs() {
+        var input = new Tank(8);
+        var main = new Tank(16);
+        var extra = new Tank(16);
+        var process = new Process(Map.of(input, 1L), Map.of(main, 1L, extra, 2L), Map.of(extra, 0.25));
+        input.insert(8, false);
+        check(process.hold(4) && extra.reserved() == 8, "Timed work should reserve the maximum chance output");
+        var rolls = List.of(0.1, 0.5, 0.2, 0.8).iterator();
+        process.deliver(4, rolls::next);
+        check(main.amount() == 4 && extra.amount() == 4 && extra.reserved() == 0 && !rolls.hasNext(),
+              "Every completed operation must roll once and release every reserved slot");
+
+        var energy = new Battery(10);
+        energy.add(10, false);
+        var instantRolls = List.of(0.5, 0.1).iterator();
+        check(process.execute(2, 3, energy, instantRolls::next) && main.amount() == 6 && extra.amount() == 6
+              && input.amount() == 2 && energy.stored() == 7 && !instantRolls.hasNext(),
+              "Immediate operations must apply the same independent chance");
+        extra.insert(10, false);
+        check(!process.execute(1, 3, energy, () -> { throw new AssertionError("Blocked work must not roll"); })
+              && input.amount() == 2 && energy.stored() == 7, "A full chance output must stop new work without charging resources");
     }
 
     private static void checkEnergyFairness() {

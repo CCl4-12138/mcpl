@@ -16,8 +16,9 @@ import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
-import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
 import mekanism.common.tile.machine.TileEntityCombiner;
+import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
+import mekanism.common.tile.machine.TileEntityPrecisionSawmill;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
@@ -78,7 +79,7 @@ final class GraphMachine {
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
+                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING -> queueTimed(node, group, process, operation, tanks, power);
                 default -> { }
             }
         }
@@ -107,7 +108,7 @@ final class GraphMachine {
                 reason = "recipe";
                 return;
             }
-            process = new Process(inputs, process.outputs());
+            process = new Process(inputs, process.outputs(), process.chances());
             if (reason.equals("ready")) reason = processReason(process);
         }
         queueProgress(node, group, process, period, MekDevices.progressOperations(spec, base), operation.extraEnergy(), power);
@@ -120,6 +121,7 @@ final class GraphMachine {
             case PURIFYING, INJECTING, COMPRESSING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
             case METALLURGIC_INFUSING -> TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED;
             case COMBINING -> TileEntityCombiner.BASE_TICKS_REQUIRED;
+            case SAWING -> TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED;
             case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
             default -> operation.duration();
         };
@@ -211,13 +213,18 @@ final class GraphMachine {
     private static Process process(Node node, GraphRecipes.Operation operation, Map<String, Tank> tanks) {
         var inputs = new HashMap<Tank, Long>();
         var outputs = new HashMap<Tank, Long>();
+        var chances = new HashMap<Tank, Double>();
         operation.inputs().forEach((key, amount) -> inputs.put(tanks.get(key), amount));
         operation.outputs().forEach((key, amount) -> {
             Tank output = tanks.get(key);
             if (!node.port(key).discard() || output instanceof ChemicalStore store
-                  && !ChemicalDisposal.canDiscard(store.stack(amount))) outputs.put(output, amount);
+                  && !ChemicalDisposal.canDiscard(store.stack(amount))) {
+                outputs.put(output, amount);
+                var chance = operation.outputChances().get(key);
+                if (chance != null) chances.put(output, chance);
+            }
         });
-        return new Process(inputs, outputs);
+        return new Process(inputs, outputs, chances);
     }
 
     private void collectTowers(Node node, Map<String, Tank> tanks, GraphRecipes.Operation operation, LinePower power) {

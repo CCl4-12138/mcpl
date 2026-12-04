@@ -1588,6 +1588,84 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void sawingFactoryKeepsChanceOutputSeparateAndRestoresItsReservation(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var input = material(Medium.ITEM, "minecraft:oak_button");
+        var dust = material(Medium.ITEM, "mekanism:sawdust");
+        var machine = GraphDefinition.Machine.SAWING;
+        var nodes = List.of(external(1, true, input, "left", 10, 45), draftNode(2, GraphDefinition.Kind.MACHINE, machine),
+              external(3, false, dust, "right", 225, 45), external(4, false, dust, "back", 225, 90));
+        var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(2, GraphRecipes.SECONDARY, 4, GraphDefinition.IN));
+        var graph = GraphDraft.compile(level, "Sawing chances", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(), Set.of());
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        var type = machine.device();
+        var state = line.graph.nodes.get(2);
+        helper.assertTrue(state.devices().installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+              "Precision sawmill node must accept a native sawing factory");
+        var primary = state.output();
+        var secondary = state.tanks().get(GraphRecipes.SECONDARY);
+        var externalSecondary = line.graph.nodes.get(4).input();
+        helper.assertTrue(primary != secondary, "Identical product items must still have independent buffers");
+        secondary.insert(secondary.capacity(), false);
+        externalSecondary.insert(externalSecondary.capacity(), false);
+        var inlet = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.OAK_BUTTON, 12), false).isEmpty(), "Could not insert the native sawmill input");
+        line.battery.add(line.battery.capacity(), false);
+        long stored = line.battery.stored();
+        line.graph.tick(line, level);
+        var group = state.devices().groups().iterator().next();
+        helper.assertTrue(group.batch == null && state.input().amount() == 12 && line.battery.stored() == stored,
+              "A full chance-output buffer must block the sawmill without consuming materials or energy");
+        secondary.extract(secondary.amount(), false);
+        externalSecondary.extract(externalSecondary.amount(), false);
+        line.graph.tick(line, level);
+        helper.assertTrue(group.batch != null && group.batch.participants() == 3 && primary.reserved() == 3 && secondary.reserved() == 3
+              && group.batch.process().chances().get(secondary) == 0.25, "All lanes must reserve their maximum and retain the recipe's 25 percent probability");
+        var rates = GraphCapacity.estimates(line, state);
+        helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate == rates.get(GraphDefinition.OUT).rate * 0.25,
+              "The chance-output rate must report the expected yield");
+
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(!restored.frozen(), "Could not restore in-progress sawmill");
+        var restoredState = restored.graph.nodes.get(2);
+        var restoredSecondary = restoredState.tanks().get(GraphRecipes.SECONDARY);
+        var resumed = restoredState.devices().groups().iterator().next().batch;
+        helper.assertTrue(resumed != null && restoredSecondary.reserved() == 3 && resumed.process().chances().get(restoredSecondary) == 0.25,
+              "Reloading must preserve the probabilistic recipe and all outstanding reservations");
+        for (int tick = 0; tick <= resumed.period() * 4 + 2; tick++) restored.graph.tick(restored, level);
+        var main = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
+        var extra = restored.itemPort(RelativeSide.BACK.getDirection(restored.facing())).extractItem(0, 64, false);
+        helper.assertTrue(main.is(dust.item().getItem()) && main.getCount() == 12
+              && (extra.isEmpty() || extra.is(dust.item().getItem())) && extra.getCount() <= 12 && restoredSecondary.reserved() == 0,
+              "Each finished operation must yield its main output and at most one independent bonus");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void sawmillSupportsRecipesWithoutBonusAndWithGuaranteedBonus(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var machine = GraphDefinition.Machine.SAWING;
+        var choices = GraphRecipes.choices(level, machine);
+        for (var recipe : List.of("mekanism:sawing/bamboo_block", "mekanism:sawing/bookshelf")) {
+            var choice = choices.stream().filter(option -> option.id().equals(recipe)).findFirst().orElseThrow();
+            var node = draftNode(1, GraphDefinition.Kind.MACHINE, machine).withPorts(choice.ports(), "").withRecipe(recipe);
+            var operation = GraphRecipes.resolve(level, node);
+            helper.assertTrue(operation != null && operation.outputChances().isEmpty(), "These built-in sawmill recipes are deterministic");
+            var expected = recipe.endsWith("bookshelf") ? java.util.Map.of(GraphDefinition.OUT, 6L, GraphRecipes.SECONDARY, 3L)
+                  : java.util.Map.of(GraphDefinition.OUT, 9L);
+            helper.assertTrue(operation.outputs().equals(expected), "Wrong output shape or amount for " + recipe);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void rotaryModeSwitchKeepsBothDirectionsAndRoutesOnlyTheActivePair(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);

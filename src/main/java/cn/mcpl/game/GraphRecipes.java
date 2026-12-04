@@ -23,6 +23,8 @@ import mekanism.api.recipes.ItemStackToChemicalRecipe;
 import mekanism.api.recipes.ItemStackChemicalToItemStackRecipe;
 import mekanism.api.recipes.PressurizedReactionRecipe;
 import mekanism.api.recipes.RotaryRecipe;
+import mekanism.api.recipes.SawmillRecipe;
+import mekanism.api.recipes.basic.BasicSawmillRecipe;
 import mekanism.api.recipes.ingredients.ChemicalStackIngredient;
 import mekanism.api.recipes.ingredients.FluidStackIngredient;
 import mekanism.api.recipes.ingredients.ItemStackIngredient;
@@ -49,9 +51,14 @@ public final class GraphRecipes {
 
     public record Choice(Machine machine, String id, List<Port> ports) {}
     record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
-                     boolean perTickChemical, int duration, long extraEnergy) {
+                     boolean perTickChemical, int duration, long extraEnergy, Map<String, Double> outputChances) {
         Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier) {
             this(inputs, outputs, energyMultiplier, false, 0, 0);
+        }
+
+        Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
+              boolean perTickChemical, int duration, long extraEnergy) {
+            this(inputs, outputs, energyMultiplier, perTickChemical, duration, extraEnergy, Map.of());
         }
     }
 
@@ -116,6 +123,10 @@ public final class GraphRecipes {
         if (node.machine() == Machine.REACTING) {
             var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
             return found instanceof PressurizedReactionRecipe recipe && !usesSpentWaste(recipe) ? react(node, recipe) : null;
+        }
+        if (node.machine() == Machine.SAWING) {
+            var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
+            return found instanceof SawmillRecipe recipe ? saw(node, recipe) : null;
         }
         Port input = node.port(node.processingInput()), output = node.port(node.processingOutput());
         if (input == null || output == null || !input.input() || output.input()
@@ -223,6 +234,37 @@ public final class GraphRecipes {
         var result = recipe.getOutput(solid, reagent);
         return matches(output, result) ? new Operation(Map.of(GraphDefinition.IN, (long) solid.getCount(), SECOND_IN, reagent.getAmount()),
               Map.of(GraphDefinition.OUT, (long) result.getCount()), 1, recipe.perTickUsage(), 0, 0) : null;
+    }
+
+    private record SawProducts(ItemStack main, ItemStack secondary) {}
+
+    private static SawProducts sawProducts(SawmillRecipe recipe, ItemStack input) {
+        if (recipe instanceof BasicSawmillRecipe basic) {
+            return new SawProducts(basic.getMainOutputRaw().orElse(ItemStack.EMPTY),
+                  basic.getSecondaryChance() > 0 ? basic.getSecondaryOutputRaw().orElse(ItemStack.EMPTY) : ItemStack.EMPTY);
+        }
+        var output = recipe.getOutput(input);
+        return new SawProducts(output.getMainOutput(), output.getMaxSecondaryOutput());
+    }
+
+    private static Operation saw(Node node, SawmillRecipe recipe) {
+        var source = item(node.port(GraphDefinition.IN).material(), recipe.getInput());
+        double chance = recipe.getSecondaryChance();
+        if (source.isEmpty() || !recipe.test(source) || !(chance >= 0 && chance <= 1)) return null;
+        var products = sawProducts(recipe, source);
+        var main = node.port(GraphDefinition.OUT);
+        var secondary = node.port(SECONDARY);
+        if (!matchesSawOutput(main, products.main()) || !matchesSawOutput(secondary, products.secondary())
+              || main == null && secondary == null || secondary != null && chance == 0) return null;
+        var outputs = new java.util.HashMap<String, Long>();
+        if (main != null) outputs.put(main.id(), (long) products.main().getCount());
+        if (secondary != null) outputs.put(secondary.id(), (long) products.secondary().getCount());
+        var probabilities = secondary != null && chance < 1 ? Map.of(secondary.id(), chance) : Map.<String, Double>of();
+        return new Operation(Map.of(GraphDefinition.IN, (long) source.getCount()), Map.copyOf(outputs), 1, false, 0, 0, probabilities);
+    }
+
+    private static boolean matchesSawOutput(Port port, ItemStack stack) {
+        return stack.isEmpty() ? port == null : port != null && matches(port, stack);
     }
 
     private static Operation combine(Node node, Port input, Port output, CombinerRecipe recipe) {
@@ -380,6 +422,7 @@ public final class GraphRecipes {
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.getRecipes(level);
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.getRecipes(level);
             case COMBINING -> MekanismRecipeType.COMBINING.getRecipes(level);
+            case SAWING -> MekanismRecipeType.SAWING.getRecipes(level);
             case WASHING -> MekanismRecipeType.WASHING.getRecipes(level);
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.getRecipes(level);
             case SMELTING -> MekanismRecipeType.SMELTING.getRecipes(level);
@@ -411,6 +454,7 @@ public final class GraphRecipes {
             case COMPRESSING -> MekanismRecipeType.COMPRESSING.get();
             case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING.get();
             case COMBINING -> MekanismRecipeType.COMBINING.get();
+            case SAWING -> MekanismRecipeType.SAWING.get();
             case WASHING -> MekanismRecipeType.WASHING.get();
             case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING.get();
             case SMELTING -> MekanismRecipeType.SMELTING.get();
@@ -423,6 +467,19 @@ public final class GraphRecipes {
         var id = holder.id().toString();
         switch (holder.value()) {
             case PressurizedReactionRecipe recipe -> reactionChoices(choices, machine, id, recipe);
+            case SawmillRecipe recipe -> {
+                for (var in : recipe.getInput().getRepresentations()) {
+                    if (choices.size() >= MAX_CHOICES) return;
+                    if (!recipe.test(in)) continue;
+                    var products = sawProducts(recipe, in);
+                    var input = port(GraphDefinition.IN, true, in);
+                    var main = port(GraphDefinition.OUT, false, products.main());
+                    var secondary = port(SECONDARY, false, products.secondary());
+                    if (products.main().isEmpty() && !products.secondary().isEmpty()) add(choices, machine, id, input, secondary);
+                    else if (products.secondary().isEmpty()) add(choices, machine, id, input, main);
+                    else add(choices, machine, id, input, main, secondary);
+                }
+            }
             case CombinerRecipe recipe -> {
                 for (var main : recipe.getMainInput().getRepresentations()) {
                     for (var extra : recipe.getExtraInput().getRepresentations()) {

@@ -98,8 +98,9 @@ final class GraphCapacity {
                     continue;
                 }
             }
-            if (!port.discard()) sample(estimates, port.id(), tank, port.input(), operations, batch, units);
-            else estimates.computeIfAbsent(port.id(), key -> new PortStatus()).sample(operations, units, Long.MAX_VALUE, 0);
+            double expected = operations * operation.outputChances().getOrDefault(port.id(), 1D);
+            if (!port.discard()) sample(estimates, port.id(), tank, port.input(), expected, batch, units);
+            else estimates.computeIfAbsent(port.id(), key -> new PortStatus()).sample(expected, units, Long.MAX_VALUE, 0);
         }
     }
 

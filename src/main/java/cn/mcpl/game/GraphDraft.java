@@ -81,6 +81,7 @@ public final class GraphDraft {
             case DISSOLVING -> pairWithReagent(ITEM, CHEMICAL, CHEMICAL);
             case PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING -> pairWithReagent(ITEM, CHEMICAL, ITEM);
             case COMBINING -> pairWithReagent(ITEM, ITEM, ITEM);
+            case SAWING -> List.of(pin(IN, true, ITEM), pin(OUT, false, ITEM), pin(SECONDARY, false, ITEM));
             case WASHING -> pairWithReagent(CHEMICAL, FLUID, CHEMICAL);
             case REACTING -> List.of(pin(IN, true, ITEM), pin(FLUID_IN, true, FLUID), pin(SECOND_IN, true, CHEMICAL),
                   pin(OUT, false, ITEM), pin(SECONDARY, false, CHEMICAL));

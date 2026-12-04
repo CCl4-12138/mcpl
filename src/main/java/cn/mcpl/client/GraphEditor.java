@@ -496,7 +496,7 @@ final class GraphEditor {
     private static boolean isByproduct(Node node, String port) {
         var output = node.port(port);
         return !node.external() && output != null && !output.input()
-              && (node.machine() == Machine.SEPARATING || node.machine() == Machine.REACTING)
+              && (node.machine() == Machine.SEPARATING || node.machine() == Machine.REACTING || node.machine() == Machine.SAWING)
               && node.ports().stream().filter(candidate -> !candidate.input()).count() == 2;
     }
 
