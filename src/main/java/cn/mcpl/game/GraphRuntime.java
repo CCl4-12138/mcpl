@@ -39,11 +39,9 @@ final class GraphRuntime {
     private final List<Link> activeLinks;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
-    private final GraphTransport internalTransport;
-    private final GraphTransport outletTransport;
+    private final GraphTransport transport;
     private final List<Tank> overflowOutputs;
     private final EnergyScheduler energy = new EnergyScheduler();
-    private int transportCursor;
     private final long[] moved;
     private final long[] average;
     private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
@@ -73,10 +71,11 @@ final class GraphRuntime {
         activeLinks = definition.links().stream().filter(definition::linkEnabled).toList();
         automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
         portLayout = automaticMaterialChange ? previous.portLayout : new Object();
+        boolean sameRecipeLayout = automaticMaterialChange || previous != null && definition.nodes().equals(previous.definition.nodes());
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved != null ? restoreRecipe(node, saved)
-                  : automaticMaterialChange && old != null && old.definition().equals(node) ? old.execution()
+                  : sameRecipeLayout && old != null && old.definition().equals(node) ? old.execution()
                   : GraphRecipes.executionNode(host.getLevel(), node);
             boolean retain = old != null && sameDevice(old.definition(), node);
             boolean sameStores = retain && sameMaterials(old.definition(), node);
@@ -110,8 +109,7 @@ final class GraphRuntime {
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
-        internalTransport = new GraphTransport(definition, nodes, false);
-        outletTransport = new GraphTransport(definition, nodes, true);
+        transport = new GraphTransport(definition, nodes);
         overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
               .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
         for (var node : definition.nodes()) if (node.kind() == Kind.OUTPUT) outlets.put(node.id(), new OutletFlow());
@@ -128,7 +126,7 @@ final class GraphRuntime {
                 }
             }
             energy.restore(previous.energy.cursor(), previous.energy.waiting());
-            transportCursor = previous.transportCursor;
+            if (definition.links().equals(previous.definition.links())) transport.loadRotation(previous.transport.saveRotation());
         }
     }
 
@@ -207,14 +205,10 @@ final class GraphRuntime {
         for (var machine : machines) machine.devices.finishMaintenance();
         java.util.Arrays.fill(moved, 0);
         if (host.canRun()) {
-            boolean transferred = internalTransport.transfer(host, transportCursor, moved, true);
-            transferred |= outletTransport.transfer(host, transportCursor, moved, false);
-            if (internalTransport.hasSharedSources()) transferred |= internalTransport.transfer(host, transportCursor, moved, false);
-            if (transferred) host.setChanged();
+            if (transport.transfer(host, moved)) host.setChanged();
             for (var output : overflowOutputs) {
                 if (ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
             }
-            if (moved.length > 0) transportCursor = (transportCursor + 1) % Integer.MAX_VALUE;
         }
         var power = new LinePower();
         for (var machine : machines) machine.collect(level, power);
@@ -265,7 +259,7 @@ final class GraphRuntime {
             state.put(Integer.toString(id), entry);
         });
         tag.put("nodes", state);
-        tag.putInt("transport", transportCursor);
+        tag.putIntArray("transport_rotation", transport.saveRotation());
         tag.putLong("power_cursor", energy.cursor());
         tag.putLong("power_waiting", energy.waiting());
         return tag;
@@ -303,7 +297,7 @@ final class GraphRuntime {
             else node.output().restore(entry.getLong("amount"));
         });
         if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
-        transportCursor = Math.max(0, tag.getInt("transport"));
+        transport.loadRotation(tag.getIntArray("transport_rotation"));
         energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);
     }
 

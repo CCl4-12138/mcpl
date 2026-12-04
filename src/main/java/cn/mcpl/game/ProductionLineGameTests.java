@@ -207,7 +207,7 @@ public final class ProductionLineGameTests {
         var preset = LineBlueprint.builtin("enrichment").graph();
         var nodes = new java.util.ArrayList<>(preset.nodes());
         nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, "minecraft:raw_iron", "", "", "front", 235, 130));
-        var links = List.of(new GraphDefinition.Link(1, 4), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        var links = List.of(new GraphDefinition.Link(1, 4).withPriority(-1), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
         line.replaceGraph(new GraphDefinition("Internal priority", nodes, links));
         var graph = line.graph;
         var source = graph.nodes.get(1).output();
@@ -232,6 +232,58 @@ public final class ProductionLineGameTests {
         graph.tick(line, helper.getLevel());
         helper.assertTrue(source.amount() == 4 && graph.moved(0) == 0 && graph.moved(1) == 0,
               "Backpressure from both destinations should keep all stock in the source");
+        consumer.input().extract(consumer.input().amount(), false);
+        outlet.extract(outlet.amount(), false);
+        line.replaceGraph(new GraphDefinition("Export priority", nodes, List.of(links.getFirst().withPriority(10), links.get(1), links.getLast())));
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.moved(0) == 4 && line.graph.moved(1) == 0,
+              "A higher-priority outlet must be able to take precedence over an internal machine");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void sharedWaterUsesBatchPriorityAndRotatesIntermittentFeeds(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var preset = LineBlueprint.builtin("hdpe_pellets").graph();
+        var separator = preset.nodes().get(2);
+        var other = new GraphDefinition.Node(4, separator.kind(), separator.ports(), separator.recipe(), "", 90, 115, separator.machine());
+        var nodes = List.of(preset.nodes().getFirst(), separator, other);
+        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(1, 4));
+        line.replaceGraph(new GraphDefinition("Water split", nodes, links));
+        var first = line.graph.nodes.get(3);
+        var second = line.graph.nodes.get(4);
+        for (var node : List.of(first, second)) {
+            var type = Type.SEPARATOR;
+            helper.assertTrue(node.devices().installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed"),
+                  "Could not install both water consumers");
+        }
+        var inlet = line.graph.nodes.get(1).output();
+        for (int i = 0; i < 4; i++) {
+            inlet.insert(1, false);
+            line.graph.tick(line, level);
+            helper.assertTrue(line.graph.moved(i % 2) == 1, "Intermittent inflow should rotate between equal priorities");
+            line.graph.tick(line, level);
+        }
+        helper.assertTrue(first.input().amount() == 2 && second.input().amount() == 2, "The single-unit feeds were not shared evenly");
+        first.input().extract(2, false);
+        second.input().extract(2, false);
+        long batch = GraphCapacity.estimates(line, second).get(GraphDefinition.IN).batchStock;
+        line.replaceGraph(new GraphDefinition("Water priority", nodes, List.of(links.getFirst(), links.getLast().withPriority(10))));
+        inlet.insert(batch + 1, false);
+        line.graph.tick(line, level);
+        helper.assertTrue(line.graph.moved(0) == 1 && line.graph.moved(1) == batch,
+              "A preferred branch must take its batch before the other branch and leave any excess available");
+        second.input().insert(second.input().space(), false);
+        inlet.insert(batch, false);
+        line.graph.tick(line, level);
+        helper.assertTrue(line.graph.moved(0) == batch && line.graph.moved(1) == 0, "A full preferred branch must release its share");
+        second.input().extract(second.input().amount(), false);
+        inlet.insert(batch, false);
+        line.graph.tick(line, level);
+        helper.assertTrue(line.graph.moved(0) == 0 && line.graph.moved(1) == batch, "The preferred branch never recovered after draining");
         helper.succeed();
     }
 
@@ -269,6 +321,11 @@ public final class ProductionLineGameTests {
             for (int link = 0; link < totals.length; link++) totals[link] += graph.moved(link);
         }
         helper.assertTrue(java.util.Arrays.equals(totals, new long[]{3, 0, 3}), "An empty source must not bias the remaining sources");
+        line.replaceGraph(new GraphDefinition("Preferred source", nodes, List.of(links.getFirst(), links.get(1),
+              links.get(2).withPriority(10), links.getLast())));
+        target.input().extract(1, false);
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.moved(0) == 0 && line.graph.moved(2) == 1, "The preferred source must win the shared input slot");
         helper.succeed();
     }
 

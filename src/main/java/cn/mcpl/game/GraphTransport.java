@@ -4,78 +4,103 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Kind;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
-/** Batch transfer with internal consumers served before external outlets. */
+/** Transfers by priority and shares each tier's available stock and receiving space fairly. */
 final class GraphTransport {
-    private record Edge(int index, Tank source, Tank target) {}
-    private record Sink(GraphRuntime.NodeState node, String port, boolean sharedWithOutlet, List<Edge> edges) {
-        Tank tank() { return edges.getFirst().target(); }
+    private record Edge(int index, Tank source, Tank target, GraphRuntime.NodeState destination, String port, int priority) {
+        boolean isOutlet() { return destination.definition().kind() == Kind.OUTPUT; }
     }
+    private record Tier(List<List<Edge>> sources, List<List<Edge>> sinks, int size) {}
 
-    private final List<List<Edge>> sources;
-    private final List<Sink> sinks;
+    private final List<Tier> tiers;
     private final Map<Integer, List<GraphDefinition.Link>> internalLinks = new HashMap<>();
     private final long[] offers;
     private final long[] rooms;
-    private final long[] ceilings;
-    private final boolean shared;
+    private final long[] batchLimits;
+    private final int[] rotation;
+    private final Set<Tank> batchLimited;
 
-    GraphTransport(GraphDefinition graph, Map<Integer, GraphRuntime.NodeState> nodes, boolean outlets) {
-        var bySource = new LinkedHashMap<Tank, List<Edge>>();
-        var byTarget = new LinkedHashMap<Tank, Sink>();
-        var outletSources = new java.util.HashSet<Tank>();
-        if (!outlets) for (var link : graph.links()) {
-            if (graph.linkEnabled(link) && nodes.get(link.to()).definition().kind() == Kind.OUTPUT) {
-                outletSources.add(nodes.get(link.from()).tanks().get(link.fromPort()));
-            }
-        }
+    GraphTransport(GraphDefinition graph, Map<Integer, GraphRuntime.NodeState> nodes) {
+        var byPriority = new TreeMap<Integer, List<Edge>>(Comparator.reverseOrder());
+        var firstBySource = new HashMap<Tank, Edge>();
+        var firstByTarget = new HashMap<Tank, Edge>();
+        var competingSources = new HashSet<Tank>();
+        var limitedTargets = new HashSet<Tank>();
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
             if (!graph.linkEnabled(link)) continue;
             var target = nodes.get(link.to());
-            if ((target.definition().kind() == Kind.OUTPUT) != outlets) continue;
-            if (!outlets) internalLinks.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link);
-            Tank source = nodes.get(link.from()).tanks().get(link.fromPort());
-            Tank destination = target.tanks().get(link.toPort());
-            var edge = new Edge(i, source, destination);
-            bySource.computeIfAbsent(source, ignored -> new ArrayList<>()).add(edge);
-            var sink = byTarget.computeIfAbsent(destination, ignored -> new Sink(target, link.toPort(), false, new ArrayList<>()));
-            sink.edges().add(edge);
-            if (outletSources.contains(source) && !sink.sharedWithOutlet()) {
-                byTarget.put(destination, new Sink(target, link.toPort(), true, sink.edges()));
+            var edge = new Edge(i, nodes.get(link.from()).tanks().get(link.fromPort()), target.tanks().get(link.toPort()),
+                  target, link.toPort(), link.priority());
+            if (!edge.isOutlet()) internalLinks.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link);
+            byPriority.computeIfAbsent(link.priority(), ignored -> new ArrayList<>()).add(edge);
+            var previousFeed = firstBySource.putIfAbsent(edge.source(), edge);
+            if (previousFeed != null && (previousFeed.priority() != edge.priority() || previousFeed.isOutlet() != edge.isOutlet())) {
+                competingSources.add(edge.source());
             }
+            var previousSink = firstByTarget.putIfAbsent(edge.target(), edge);
+            if (previousSink != null && previousSink.priority() != edge.priority() && !edge.isOutlet()) limitedTargets.add(edge.target());
         }
-        sources = List.copyOf(bySource.values());
-        sinks = List.copyOf(byTarget.values());
+        // A source that only feeds equally ranked machines can share by available space immediately.
+        for (var edges : byPriority.values()) for (var edge : edges) {
+            if (!edge.isOutlet() && competingSources.contains(edge.source())) limitedTargets.add(edge.target());
+        }
+        tiers = byPriority.values().stream().map(GraphTransport::group).toList();
         offers = new long[graph.links().size()];
         rooms = new long[offers.length];
-        ceilings = new long[sinks.size()];
-        shared = sinks.stream().anyMatch(Sink::sharedWithOutlet);
+        batchLimits = new long[offers.length];
+        rotation = new int[2 * offers.length];
+        batchLimited = Set.copyOf(limitedTargets);
     }
 
-    boolean hasSharedSources() { return shared; }
+    private static Tier group(List<Edge> edges) {
+        var bySource = new LinkedHashMap<Tank, List<Edge>>();
+        var byTarget = new LinkedHashMap<Tank, List<Edge>>();
+        for (var edge : edges) {
+            bySource.computeIfAbsent(edge.source(), ignored -> new ArrayList<>()).add(edge);
+            byTarget.computeIfAbsent(edge.target(), ignored -> new ArrayList<>()).add(edge);
+        }
+        return new Tier(List.copyOf(bySource.values()), List.copyOf(byTarget.values()), edges.size());
+    }
 
-    boolean transfer(LineBlockEntity host, int cursor, long[] moved, boolean reserveBatch) {
-        if (sources.isEmpty()) return false;
+    boolean transfer(LineBlockEntity host, long[] moved) {
+        if (tiers.isEmpty()) return false;
+        Arrays.fill(batchLimits, Long.MAX_VALUE);
+        if (!batchLimited.isEmpty()) reserveBatches(host);
+        boolean transferred = false;
+        for (var tier : tiers) transferred |= transfer(tier, moved, false);
+        if (!batchLimited.isEmpty()) for (var tier : tiers) transferred |= transfer(tier, moved, true);
+        if (transferred) for (var tier : tiers) {
+            for (var edges : tier.sources()) advance(edges, moved, 0);
+            for (var edges : tier.sinks()) advance(edges, moved, 1);
+        }
+        return transferred;
+    }
+
+    private boolean transfer(Tier tier, long[] moved, boolean fillBuffers) {
         boolean anyMoved = false;
-        java.util.Arrays.fill(ceilings, Long.MAX_VALUE);
-        if (reserveBatch && shared) reserveBatches(host);
         // A round exhausts an eligible source or fills a destination. Re-propose unaccepted stock to the remaining destinations.
-        for (int round = 0; round < offers.length; round++) {
-            for (int i = 0; i < sinks.size(); i++) {
-                var sink = sinks.get(i);
-                var tank = sink.tank();
-                long room = sink.node().acceptsInput() ? Math.min(tank.space(), Math.max(0, ceilings[i] - tank.amount())) : 0;
-                for (var edge : sink.edges()) rooms[edge.index()] = room;
+        for (int round = 0; round < tier.size(); round++) {
+            for (var sink : tier.sinks()) {
+                var edge = sink.getFirst();
+                var tank = edge.target();
+                long limit = fillBuffers ? batchLimited.contains(tank) ? Long.MAX_VALUE : 0 : batchLimits[edge.index()];
+                long room = edge.destination().acceptsInput() ? Math.min(tank.space(), Math.max(0, limit - tank.amount())) : 0;
+                for (var incoming : sink) rooms[incoming.index()] = room;
             }
-            java.util.Arrays.fill(offers, 0);
-            for (var edges : sources) offer(edges, cursor);
+            Arrays.fill(offers, 0);
+            for (var edges : tier.sources()) offer(edges);
             boolean changed = false;
-            for (var sink : sinks) changed |= accept(sink.edges(), cursor, moved);
+            for (var sink : tier.sinks()) changed |= accept(sink, moved);
             if (!changed) break;
             anyMoved = true;
         }
@@ -85,9 +110,11 @@ final class GraphTransport {
     private void reserveBatches(LineBlockEntity host) {
         var capacities = new HashMap<Integer, Map<String, GraphCapacity.PortStatus>>();
         var targets = new HashMap<Input, Long>();
-        for (int i = 0; i < sinks.size(); i++) {
-            var sink = sinks.get(i);
-            if (sink.sharedWithOutlet()) ceilings[i] = stockTarget(host, sink.node(), sink.port(), capacities, targets);
+        for (var tier : tiers) for (var sink : tier.sinks()) {
+            var edge = sink.getFirst();
+            if (batchLimited.contains(edge.target())) {
+                batchLimits[edge.index()] = stockTarget(host, edge.destination(), edge.port(), capacities, targets);
+            }
         }
     }
 
@@ -124,13 +151,13 @@ final class GraphTransport {
         return stock;
     }
 
-    private void offer(List<Edge> edges, int cursor) {
+    private void offer(List<Edge> edges) {
         long budget = edges.getFirst().source().amount();
         if (budget == 0) return;
         int count = 0;
         for (var edge : edges) if (rooms[edge.index()] > 0) count++;
         if (count == 0) return;
-        int start = activeStart(edges, cursor % count, index -> rooms[index] > 0);
+        int start = activeStart(edges, rotation[rotationIndex(edges, 0)] % count, index -> rooms[index] > 0);
         for (int i = 0; i < edges.size() && budget > 0 && count > 0; i++) {
             var edge = edges.get((start + i) % edges.size());
             if (rooms[edge.index()] == 0) continue;
@@ -141,14 +168,14 @@ final class GraphTransport {
         }
     }
 
-    private boolean accept(List<Edge> edges, int cursor, long[] moved) {
+    private boolean accept(List<Edge> edges, long[] moved) {
         long room = rooms[edges.getFirst().index()];
         if (room == 0) return false;
         int count = 0;
         for (var edge : edges) if (offers[edge.index()] > 0) count++;
         if (count == 0) return false;
         long initialRoom = room;
-        int start = activeStart(edges, cursor % count, index -> offers[index] > 0);
+        int start = activeStart(edges, rotation[rotationIndex(edges, 1)] % count, index -> offers[index] > 0);
         while (room > 0 && count > 0) {
             int remaining = count;
             for (int i = 0; i < edges.size() && room > 0 && remaining > 0; i++) {
@@ -165,6 +192,25 @@ final class GraphTransport {
             }
         }
         return room < initialRoom;
+    }
+
+    private void advance(List<Edge> edges, long[] moved, int direction) {
+        if (edges.size() < 2) return;
+        for (var edge : edges) if (moved[edge.index()] > 0) {
+            int index = rotationIndex(edges, direction);
+            rotation[index] = (rotation[index] + 1) % Integer.MAX_VALUE;
+            return;
+        }
+    }
+
+    private static int rotationIndex(List<Edge> edges, int direction) { return edges.getFirst().index() * 2 + direction; }
+
+    int[] saveRotation() { return rotation.clone(); }
+
+    void loadRotation(int[] saved) {
+        if (saved.length == rotation.length) {
+            for (int i = 0; i < rotation.length; i++) rotation[i] = Math.max(0, saved[i]) % Integer.MAX_VALUE;
+        }
     }
 
     private static int activeStart(List<Edge> edges, int offset, java.util.function.IntPredicate active) {
