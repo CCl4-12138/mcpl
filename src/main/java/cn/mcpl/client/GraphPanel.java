@@ -153,7 +153,8 @@ final class GraphPanel {
                 int border = node.id() == selected ? FLOWING : IDLE;
                 if (detail != null && issue.port() == null && !issue.waitingOnUpstream()) border = problemColor(detail);
                 if (detail == null) {
-                    detail = editor.waitingForFeed(node) ? "mcpl.graph.status_waiting_feed" : node.rotaryMode() == null
+                    detail = editor.waitingForFeed(node) ? "mcpl.graph.status_waiting_feed"
+                          : node.waitingForMaterial() ? "mcpl.graph.status_waiting_upstream" : node.rotaryMode() == null
                           ? automaticLabel(node, automaticNodes, inferredPorts) : modeKey(node.rotaryMode());
                 }
                 if (detail == null && editor.pendingMaterial(node)) detail = "mcpl.graph.waiting_match";
@@ -207,11 +208,19 @@ final class GraphPanel {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
             var port = displayPort(node);
-            String detail = node.rotaryMode() != null ? modeKey(node.rotaryMode())
+            var state = diagnostics(menu, node);
+            boolean rejected = state.contains("feed_issue");
+            String detail = rejected ? "mcpl.graph.status_no_match"
+                  : node.waitingForMaterial() ? node.kind() == Kind.INPUT ? "mcpl.graph.status_waiting_feed" : "mcpl.graph.status_waiting_upstream"
+                  : node.rotaryMode() != null ? modeKey(node.rotaryMode())
                   : port == null || !materialPending(menu, node, port) ? null
                   : node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
             drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4,
-                  blocked(menu, node) ? BLOCKED : IDLE, detail);
+                  rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, detail);
+            if (rejected) {
+                var pin = pin(node, state.getString("feed_port"));
+                if (pin != null) graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, problemColor(detail));
+            }
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -247,6 +256,17 @@ final class GraphPanel {
             if (state.isEmpty()) return;
             var tooltip = new ArrayList<Component>();
             tooltip.add(node.external() ? materialLabel(menu, node, node.externalPort()) : GraphEditor.machineTitle(node.machine()));
+            if (state.contains("feed_issue")) {
+                var title = node.external() ? externalTitle(node.kind(), node.externalMedium()) : GraphEditor.machineTitle(node.machine());
+                var pin = pin(node, state.getString("feed_port"));
+                var materialId = net.minecraft.resources.ResourceLocation.tryParse(state.getString("feed_material"));
+                if (pin != null && state.contains("feed_material") && materialId != null) {
+                    var material = new cn.mcpl.game.GraphMaterial(pin.port().media().iterator().next(), materialId);
+                    tooltip.add(Component.translatable("mcpl.graph.draft_rejects_material", title, material.name()));
+                } else {
+                    tooltip.add(Component.translatable(state.getString("feed_issue"), title));
+                }
+            }
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
             for (var port : node.ports()) {

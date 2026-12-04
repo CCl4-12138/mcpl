@@ -9,6 +9,7 @@ final class GraphDiagnostics {
 
     static CompoundTag snapshot(LineBlockEntity host) {
         var graph = host.graph;
+        var issue = host.feedProblem();
         var view = new CompoundTag();
         for (var node : graph.nodes.values()) {
             var diagnostics = new CompoundTag();
@@ -26,6 +27,11 @@ final class GraphDiagnostics {
             diagnostics.put("ports", ports);
             String reason = reason(host, node, graph);
             diagnostics.putString("reason", reason);
+            if (issue != null && issue.node() == node.definition().id()) {
+                diagnostics.putString("feed_issue", issue.key());
+                if (issue.port() != null) diagnostics.putString("feed_port", issue.port());
+                if (issue.material() != null) diagnostics.putString("feed_material", issue.material().id().toString());
+            }
             if (node.definition().kind() == Kind.OUTPUT) diagnostics.putLong("extracted", graph.extractionRate(node.definition().id()));
             view.put(Integer.toString(node.definition().id()), diagnostics);
         }

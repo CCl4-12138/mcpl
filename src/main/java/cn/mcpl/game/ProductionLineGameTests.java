@@ -110,7 +110,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(layout.nodes().stream().anyMatch(node -> !node.external()
               && node.machine() == GraphDefinition.Machine.SEPARATING && !node.ports().isEmpty())
               && layout.nodes().stream().filter(node -> !node.external() && node.machine() == GraphDefinition.Machine.REACTING)
-                    .allMatch(node -> node.ports().isEmpty()), "A known branch should preview while the merge waits for a missing input");
+                    .allMatch(GraphDefinition.Node::waitingForMaterial), "A known branch should preview while the merge waits for material");
         helper.succeed();
     }
 
@@ -164,6 +164,102 @@ public final class ProductionLineGameTests {
         } catch (GraphDraft.Problem issue) {
             helper.assertTrue(issue.node() == 3 && issue.wire().equals(merged.get(1)), "The conflicting source wire should be reported");
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void unboundEnrichmentAndCrushingWaitForAnActualFeed(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var level = helper.getLevel();
+        var kind = GraphDefinition.Kind.MACHINE;
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.ITEM, "left", 10, 40),
+              draftNode(2, kind, GraphDefinition.Machine.ENRICHING),
+              draftNode(3, kind, GraphDefinition.Machine.CRUSHING),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 240, 40));
+        var supported = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 4));
+        var automatic = Set.of(1, 4);
+        var firstWire = GraphDraft.preview(level, nodes, supported.subList(0, 1), automatic, Set.of());
+        helper.assertTrue(firstWire.nodes().get(1).waitingForMaterial(), "A short draft inferred a sample enrichment recipe");
+        var complete = GraphDraft.compile(level, "Enrichment then crushing", firstWire.nodes(), supported,
+              GraphDefinition.EMPTY.energyFaces(), automatic, Set.of(3, 4));
+        helper.assertTrue(complete.nodes().stream().allMatch(GraphDefinition.Node::waitingForMaterial),
+              "The completed draft must leave all materials open");
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(complete).encode()));
+        for (int id : List.of(2, 3)) {
+            var machine = line.graph.nodes.get(id);
+            var type = machine.definition().machine().device();
+            helper.assertTrue(machine.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install a machine with an unbound recipe");
+        }
+        restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
+        helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(complete)
+              && restored.graph.nodes.get(2).devices().count() == 1 && restored.graph.nodes.get(3).devices().count() == 1,
+              "Unbound graph or installed equipment did not survive save and reload");
+
+        var andesite = material(Medium.ITEM, "minecraft:andesite");
+        var allium = material(Medium.ITEM, "minecraft:allium");
+        var manual = new java.util.ArrayList<>(complete.nodes());
+        manual.set(0, external(1, true, andesite, "left", 10, 40));
+        var specified = GraphDraft.compile(level, complete.name(), manual, supported, complete.energyFaces(), Set.of(4), Set.of(2, 3, 4));
+        helper.assertTrue(specified.nodes().get(1).outputItem().is(Items.POLISHED_ANDESITE)
+              && specified.nodes().getLast().inputItem().is(Items.ANDESITE), "Specified andesite did not resolve both recipes forward");
+        manual.set(0, external(1, true, allium, "left", 10, 40));
+        var mismatch = GraphDraft.preview(level, manual, supported, Set.of(4), Set.of(2, 3, 4)).problems();
+        helper.assertTrue(mismatch.size() == 2 && mismatch.getFirst().node() == 3 && GraphDefinition.IN.equals(mismatch.getFirst().port())
+              && mismatch.getFirst().material().item().is(Items.MAGENTA_DYE) && mismatch.getLast().waitingOnUpstream(),
+              "The manual mismatch must point to the crusher input and leave the outlet waiting");
+
+        var inlet = restored.itemPort(RelativeSide.LEFT.getDirection(restored.facing()));
+        var outlet = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.ALLIUM), true).is(Items.ALLIUM) && restored.feedProblem() == null,
+              "A simulated attempt must leave the graph and diagnostics unchanged");
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.ALLIUM), false).is(Items.ALLIUM)
+              && restored.feedProblem() != null && restored.feedProblem().node() == 3
+              && GraphDiagnostics.snapshot(restored).getCompound("3").getString("feed_port").equals(GraphDefinition.IN)
+              && inlet.getStackInSlot(0).isEmpty() && restored.graph.definition.equals(complete),
+              "Real incompatible feed must report the crusher input without taking the item or binding a recipe");
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.ANDESITE), false).isEmpty() && restored.feedProblem() == null,
+              "A compatible feed must commit the selected materials and clear the error");
+        restored.battery.add(restored.battery.capacity(), false);
+        for (int tick = 0; tick < 425; tick++) restored.graph.tick(restored, level);
+        helper.assertTrue(outlet.extractItem(0, 64, false).is(Items.ANDESITE), "Andesite did not travel through the installed machines");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void automaticCombinerWaitsForBothUnboundInputs(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.ITEM, "left", 10, 40),
+              GraphDefinition.Node.external(2, GraphDefinition.Kind.INPUT, Medium.ITEM, "back", 10, 80),
+              draftNode(3, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.COMBINING),
+              GraphDefinition.Node.external(4, GraphDefinition.Kind.OUTPUT, Medium.ITEM, "right", 240, 40));
+        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
+              new GraphDefinition.Link(3, 4));
+        line.replaceGraph(GraphDraft.compile(level, "Unbound combiner", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 2, 4), Set.of()));
+        var input = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var extra = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.assertTrue(input.insertItem(0, new ItemStack(Items.FLINT, 3), false).isEmpty()
+              && line.graph.nodes.get(3).definition().inputItem().is(Items.FLINT)
+              && line.graph.nodes.get(3).execution().recipe().isEmpty() && extra.getStackInSlot(0).isEmpty(),
+              "The first input must be accepted without guessing the second input or the result");
+        helper.assertTrue(extra.insertItem(0, new ItemStack(Items.DIRT), false).is(Items.DIRT)
+              && line.feedProblem() != null && line.feedProblem().node() == 3
+              && line.feedProblem().key().equals("mcpl.graph.draft_recipe_combination"),
+              "Individually valid ingredients without a common recipe must report a combination mismatch");
+        helper.assertTrue(extra.insertItem(0, new ItemStack(Items.BEDROCK), false).is(Items.BEDROCK)
+              && line.feedProblem() != null && GraphRecipes.SECOND_IN.equals(line.feedProblem().port()),
+              "The incompatible second ingredient must remain outside and mark its own input");
+        helper.assertTrue(extra.insertItem(0, new ItemStack(Items.COBBLESTONE), false).isEmpty()
+              && line.feedProblem() == null && !line.graph.nodes.get(3).execution().recipe().isEmpty(),
+              "A compatible second ingredient did not select the recipe from both actual inputs");
         helper.succeed();
     }
 
@@ -1542,18 +1638,22 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void draftWiresReportAmbiguousAndIncompatibleMaterials(GameTestHelper helper) {
+    public static void draftWiresDeferUnknownMaterialsAndReportIncompatibleOnes(GameTestHelper helper) {
         var inlet = draftNode(1, GraphDefinition.Kind.INPUT, null);
         var machine = draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.ENRICHING);
         var links = List.of(new GraphDefinition.Link(1, 2));
-        expectDraftProblem(helper, List.of(inlet, machine), links, "mcpl.graph.draft_need_material");
+        helper.assertTrue(GraphDraft.resolve(helper.getLevel(), List.of(inlet, machine), links).getLast().waitingForMaterial(),
+              "A typed enrichment input should accept a link before material selection");
 
         var bedrock = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:bedrock"));
         expectDraftProblem(helper, List.of(external(1, true, bedrock, "left", 10, 40), machine), links, "mcpl.graph.draft_conflict");
 
         var rawIron = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:raw_iron"));
         var outlet = external(3, false, rawIron, "right", 160, 40);
-        expectDraftProblem(helper, List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)), "mcpl.graph.draft_need_material");
+        helper.assertTrue(GraphDraft.resolve(helper.getLevel(), List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)))
+              .getFirst().waitingForMaterial(), "A fixed outlet should leave the upstream inlet unbound");
+        var fluid = GraphDefinition.Node.external(4, GraphDefinition.Kind.INPUT, Medium.FLUID, "left", 10, 40);
+        expectDraftProblem(helper, List.of(fluid, machine), List.of(new GraphDefinition.Link(4, 2)), "mcpl.graph.draft_conflict");
         helper.succeed();
     }
 
@@ -1637,17 +1737,13 @@ public final class ProductionLineGameTests {
         var outlet = GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "", 210, 40);
         var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
         var level = helper.getLevel();
-        try {
-            GraphDraft.resolve(level, List.of(inlet, tower, outlet), wires);
-            helper.fail("An entirely blank evaporation path should await a material");
-        } catch (GraphDraft.Problem waiting) {
-            helper.assertTrue(waiting.awaitingMaterial() && wires.contains(waiting.wire()),
-                  "Ambiguous recipes should keep the draft link and report a pending material");
+        helper.assertTrue(GraphDraft.resolve(level, List.of(inlet, tower, outlet), wires).stream()
+              .allMatch(GraphDefinition.Node::waitingForMaterial), "An unbound tower should preserve typed ports");
+        for (var fixed : List.of(brine, lithium)) {
+            var pending = GraphDraft.resolve(level, List.of(inlet, tower, external(3, false, fixed, "right", 160, 40)), wires);
+            helper.assertTrue(pending.getFirst().waitingForMaterial() && pending.get(1).waitingForMaterial()
+                  && pending.getLast().externalPort().material().equals(fixed), "A fixed outlet should not backsolve the tower");
         }
-        expectDraftProblem(helper, List.of(inlet, tower, external(3, false, brine, "right", 160, 40)), wires,
-              "mcpl.graph.draft_need_material");
-        expectDraftProblem(helper, List.of(inlet, tower, external(3, false, lithium, "right", 160, 40)), wires,
-              "mcpl.graph.draft_need_material");
         var byWater = GraphDraft.resolve(level, List.of(external(1, true, water, "left", 10, 40), tower, outlet), wires);
         helper.assertTrue(byWater.getLast().externalPort().material().equals(brine), "Water should resolve downstream to brine");
         var byInput = GraphDraft.resolve(level, List.of(external(1, true, brine, "left", 10, 40), tower, outlet), wires);
@@ -1719,8 +1815,8 @@ public final class ProductionLineGameTests {
         var brine = material(Medium.FLUID, "mekanism:brine");
         var inletNode = graph.nodes().getFirst();
         var inlet = line.fluidPort(inletNode.side().getDirection(line.facing()));
-        helper.assertTrue(inletNode.externalPort().material().equals(brine) && inlet.getFluidInTank(0).isEmpty(),
-              "Representative brine should define a dry layout without creating tank stock");
+        helper.assertTrue(!inletNode.externalPort().material().known() && inlet.getFluidInTank(0).isEmpty(),
+              "The dry inlet must expose only its fluid type");
         var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         helper.assertTrue(inlet.fill(new FluidStack(Fluids.WATER, 1000), execute) == 1000, "Both branches should accept water");
         var resolved = line.graph.definition;
@@ -1835,7 +1931,8 @@ public final class ProductionLineGameTests {
         line.replaceGraph(graph);
         var inlet = line.chemicalPort(graph.nodes().getFirst().side().getDirection(line.facing()));
         var outlet = line.chemicalPort(graph.nodes().getLast().side().getDirection(line.facing()));
-        var metal = graph.nodes().getFirst().externalPort().material().id().getPath().equals("dirty_iron") ? "copper" : "iron";
+        helper.assertTrue(!graph.nodes().getFirst().externalPort().material().known(), "The chemical inlet picked a sample slurry");
+        String metal = "copper";
         var dirty = material(GraphMaterial.Medium.CHEMICAL, "mekanism:dirty_" + metal);
         var clean = material(GraphMaterial.Medium.CHEMICAL, "mekanism:clean_" + metal);
         var feed = new mekanism.api.chemical.ChemicalStack(dirty.chemical(), 20);
@@ -2315,11 +2412,12 @@ public final class ProductionLineGameTests {
         helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticInputs().isEmpty()
               && forcedGold.nodes().getLast().inputItem().is(Items.GOLD_INGOT), "A fixed material should recompile along the existing wires");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty(), "Could not load the current ore");
+        var boundIron = line.graph.definition;
         try {
             line.replaceGraph(forcedGold);
             helper.fail("Changing material with stock should be blocked");
         } catch (GraphDraft.Problem problem) {
-            helper.assertTrue(problem.key().equals("mcpl.graph.retune_busy") && line.graph.definition == original,
+            helper.assertTrue(problem.key().equals("mcpl.graph.retune_busy") && line.graph.definition == boundIron,
                   "Blocked reconfiguration should leave the original line intact");
         }
         runOre(helper, line, 3);
@@ -2363,8 +2461,8 @@ public final class ProductionLineGameTests {
         var initial = line.graph;
         var purifier = initial.nodes.get(10);
         var bay = purifier.devices();
-        helper.assertTrue(purifier.definition().recipe().isEmpty() && !purifier.execution().recipe().isEmpty(),
-              "The blueprint should use an automatic recipe");
+        helper.assertTrue(purifier.definition().waitingForMaterial() && purifier.execution().recipe().isEmpty(),
+              "The blueprint must wait for an ore before selecting its recipe");
         var installers = purifier.installers();
         helper.assertTrue(installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1
               && installers.request(1, installers.previewToken()).equals("mcpl.ok.factory_converted")

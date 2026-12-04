@@ -38,8 +38,10 @@ final class GraphTransport {
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
             if (!graph.linkEnabled(link)) continue;
+            var source = nodes.get(link.from());
             var target = nodes.get(link.to());
-            var edge = new Edge(i, nodes.get(link.from()).tanks().get(link.fromPort()), target.tanks().get(link.toPort()),
+            if (!source.definition().port(link.fromPort()).material().known() || !target.definition().port(link.toPort()).material().known()) continue;
+            var edge = new Edge(i, source.tanks().get(link.fromPort()), target.tanks().get(link.toPort()),
                   target, link.toPort(), link.priority());
             if (!edge.isOutlet()) internalLinks.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link);
             byPriority.computeIfAbsent(link.priority(), ignored -> new ArrayList<>()).add(edge);

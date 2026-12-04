@@ -63,7 +63,6 @@ public final class GraphDraft {
         public GraphMaterial material() { return material; }
         public int upstream() { return upstream; }
         public boolean waitingOnUpstream() { return upstream != 0; }
-        public boolean awaitingMaterial() { return key.equals("mcpl.graph.draft_need_material"); }
 
         private static Problem waiting(Node node, Link link, List<Problem> failures) {
             var cause = failures.stream().filter(problem -> !problem.waitingOnUpstream()).findFirst().orElse(failures.getFirst());
@@ -82,10 +81,6 @@ public final class GraphDraft {
               pin(RotaryMode.CONDENSING.output, false, FLUID), pin(RotaryMode.EVAPORATING.output, false, CHEMICAL));
         if (!node.ports().isEmpty()) {
             return node.ports().stream().map(port -> new Pin(port.id(), port.input(), Set.of(port.material().medium()))).toList();
-        }
-        if (node.external()) {
-            return node.kind() == GraphDefinition.Kind.INPUT ? List.of(pin(OUT, false, ITEM, FLUID, CHEMICAL))
-                  : List.of(pin(IN, true, ITEM, FLUID, CHEMICAL));
         }
         return switch (node.machine()) {
             case ENRICHING, CRUSHING, SMELTING -> pair(ITEM, ITEM);
@@ -122,19 +117,19 @@ public final class GraphDraft {
     public static List<Node> resolve(Level level, List<Node> nodes, List<Link> links) {
         var inferred = new HashSet<Integer>();
         for (var node : nodes) if (node.external() && node.ports().isEmpty()) inferred.add(node.id());
-        return new Forward(level, nodes, links, inferred, Set.of(), false).solve(false).requireComplete();
+        return new Forward(level, nodes, links, inferred, Set.of(), false).solve().requireComplete();
     }
 
     public static GraphDefinition compile(Level level, String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces,
           Set<Integer> inferredPorts, Set<Integer> reconsider) {
         var inferred = new HashSet<>(inferredPorts);
         nodes.stream().filter(node -> node.external() && node.ports().isEmpty()).map(Node::id).forEach(inferred::add);
-        var resolved = new Forward(level, nodes, links, inferred, reconsider, false).solve(true).requireComplete();
+        var resolved = new Forward(level, nodes, links, inferred, reconsider, false).solve().requireComplete();
         return new GraphDefinition(name, resolved, links, energyFaces, inferred);
     }
 
     public static Preview preview(Level level, List<Node> nodes, List<Link> links, Set<Integer> inferred, Set<Integer> reconsider) {
-        var result = new Forward(level, nodes, links, inferred, reconsider, false).solve(true);
+        var result = new Forward(level, nodes, links, inferred, reconsider, false).solve();
         return new Preview(result.nodes(), GraphDefinition.automaticInputs(result.nodes(), links, inferred),
               result.problems().values().stream().flatMap(List::stream).toList());
     }
@@ -157,12 +152,12 @@ public final class GraphDraft {
             }
             for (var port : node.ports()) {
                 boolean fixed = node.external() ? !inferred.contains(node.id()) : !node.recipe().isEmpty() && node.portEnabled(port.id());
-                if (fixed || observed.test(node, port)) {
+                if (port.material().known() && (fixed || observed.test(node, port))) {
                     materials.put(port.id(), port.material());
                 }
             }
             for (var port : node.ports()) {
-                if (!node.external() && !port.input() && hasKnownInputs(node, port, materials)) {
+                if (port.material().known() && !node.external() && !port.input() && hasKnownInputs(node, port, materials)) {
                     materials.put(port.id(), port.material());
                 }
             }
@@ -180,14 +175,14 @@ public final class GraphDraft {
         var nodes = graph.nodes().stream().map(node -> node.id() == id
               ? node.withPorts(List.of(new Port(OUT, false, material)), node.face()) : node).toList();
         var changed = GraphDefinition.downstream(graph.links(), Set.of(id));
-        var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve(false).requireComplete();
+        var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve().requireComplete();
         return new GraphDefinition(graph.name(), resolved, graph.links(), graph.energyFaces(), graph.inferredPorts());
     }
 
     static GraphDefinition changeRotaryMode(Level level, GraphDefinition graph, int id, RotaryMode mode) {
         var nodes = graph.nodes().stream().map(node -> node.id() == id ? node.withRotaryMode(mode) : node).toList();
         var changed = GraphDefinition.downstream(graph.links(), Set.of(id));
-        var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve(false).requireComplete();
+        var resolved = new Forward(level, nodes, graph.links(), graph.inferredPorts(), changed, true).solve().requireComplete();
         return new GraphDefinition(graph.name(), resolved, graph.links(), graph.energyFaces(), graph.inferredPorts());
     }
 
@@ -226,54 +221,7 @@ public final class GraphDraft {
             }
         }
 
-        Result solve(boolean seedAutomaticInputs) {
-            var seeds = new HashMap<Integer, GraphMaterial>();
-            if (!seedAutomaticInputs) return resolve(seeds, true);
-            // Capabilities for an empty automatic inlet need a representative layout before the first delivery.
-            // Try each candidate forward. Fixed outlet materials are deliberately excluded when comparing placeholders.
-            Result best = null;
-            for (var node : nodes) {
-                if (node.kind() != Kind.INPUT || !inferred.contains(node.id()) || !node.ports().isEmpty()) continue;
-                var candidates = materialSeeds(node);
-                if (candidates.isEmpty()) continue;
-                if (best == null) best = resolve(seeds, false);
-                GraphMaterial accepted = null;
-                for (var material : candidates) {
-                    seeds.put(node.id(), material);
-                    var trial = resolve(seeds, false);
-                    if (trial.problems().size() < best.problems().size()) {
-                        accepted = material;
-                        best = trial;
-                        if (best.problems().isEmpty()) break;
-                    }
-                }
-                if (accepted == null) seeds.remove(node.id());
-                else seeds.put(node.id(), accepted);
-            }
-            return resolve(seeds, true);
-        }
-
-        private List<GraphMaterial> materialSeeds(Node root) {
-            var wires = outgoing.getOrDefault(root.id(), List.of());
-            if (wires.isEmpty()) return List.of();
-            var first = wires.stream().filter(wire -> !definitions.get(wire.to()).external()).findFirst().orElse(null);
-            if (first == null) return List.of();
-            var target = definitions.get(first.to());
-            var media = java.util.EnumSet.of(root.externalMedium());
-            for (var wire : wires) {
-                if (definitions.get(wire.to()).external()) continue;
-                var accepted = pins(definitions.get(wire.to())).stream()
-                      .filter(pin -> pin.input() && pin.id().equals(wire.toPort())).findFirst();
-                if (accepted.isEmpty()) return List.of();
-                media.retainAll(accepted.get().media());
-            }
-            return choices(target).stream().flatMap(choice -> choice.ports().stream())
-                  .filter(port -> port.id().equals(first.toPort()) && port.input() && media.contains(port.material().medium()))
-                  .map(Port::material).distinct().sorted(java.util.Comparator.comparing(GraphMaterial::medium).thenComparing(GraphMaterial::id))
-                  .limit(64).toList();
-        }
-
-        private Result resolve(Map<Integer, GraphMaterial> seeds, boolean validateFixedOutputs) {
+        Result solve() {
             var resolved = new HashMap<Integer, Node>();
             var display = new HashMap<>(definitions);
             var problems = new LinkedHashMap<Integer, List<Problem>>();
@@ -285,7 +233,7 @@ public final class GraphDraft {
             for (var node : order) {
                 var issues = new ArrayList<Problem>();
                 try {
-                    Node current = resolveNode(node, resolved, seeds, validateFixedOutputs, problems, issues);
+                    Node current = resolveNode(node, resolved, problems, issues);
                     if (issues.isEmpty()) {
                         if (current.external() && adjustable(node)) {
                             GraphMaterial material = current.externalPort().material();
@@ -308,22 +256,21 @@ public final class GraphDraft {
         }
 
         private boolean adjustable(Node node) {
-            return node.ports().isEmpty() || reconsider.contains(node.id()) && (!node.external() || inferred.contains(node.id()));
+            return node.ports().isEmpty() || node.waitingForMaterial()
+                  || reconsider.contains(node.id()) && (!node.external() || inferred.contains(node.id()));
         }
 
-        private Node resolveNode(Node node, Map<Integer, Node> resolved, Map<Integer, GraphMaterial> seeds,
-              boolean validateFixedOutputs, Map<Integer, List<Problem>> problems, List<Problem> issues) {
+        private Node resolveNode(Node node, Map<Integer, Node> resolved, Map<Integer, List<Problem>> problems, List<Problem> issues) {
             var inputLinks = incoming.getOrDefault(node.id(), List.of());
             if (node.kind() == Kind.INPUT) {
                 if (!node.ports().isEmpty()) return node;
-                var material = seeds.get(node.id());
-                if (material == null) throw unresolved(node, OUT, outgoing.getOrDefault(node.id(), List.of()));
-                return node.withPorts(List.of(new Port(OUT, false, material)), node.face());
+                if (outgoing.getOrDefault(node.id(), List.of()).isEmpty()) throw unresolved(node, OUT, List.of());
+                return node.withPorts(List.of(pending(pins(node).getFirst())), node.face());
             }
-            if (!validateFixedOutputs && node.kind() == Kind.OUTPUT && !adjustable(node)) return node;
             var materials = new HashMap<String, GraphMaterial>();
             var suppliedLinks = new ArrayList<Link>();
             var enabledInputs = new HashSet<String>();
+            var pendingInputs = new HashSet<String>();
             for (var link : inputLinks) if (linkEnabled(link)) enabledInputs.add(link.toPort());
             for (var link : inputLinks) {
                 boolean enabled = linkEnabled(link);
@@ -339,6 +286,15 @@ public final class GraphDraft {
                     issues.add(conflict(node, link, null));
                     continue;
                 }
+                var target = pins(node).stream().filter(pin -> pin.input() && pin.id().equals(link.toPort())).findFirst().orElse(null);
+                if (target == null || !target.media().contains(port.material().medium())) {
+                    if (enabled) issues.add(conflict(node, link, port.material().known() ? port.material() : null));
+                    continue;
+                }
+                if (!port.material().known()) {
+                    pendingInputs.add(link.toPort());
+                    continue;
+                }
                 var existing = materials.putIfAbsent(link.toPort(), port.material());
                 if (existing != null && !existing.equals(port.material())) {
                     if (enabled) issues.add(conflict(node, link, port.material()));
@@ -351,11 +307,12 @@ public final class GraphDraft {
             if (node.kind() == Kind.OUTPUT) {
                 if (!issues.isEmpty()) return node;
                 var material = materials.get(IN);
+                if (pendingInputs.contains(IN)) return node.withPorts(List.of(pending(pins(node).getFirst())), node.face());
                 if (material == null) throw unresolved(node, IN, inputLinks);
                 if (node.externalMedium() != material.medium()) throw conflict(node, suppliedLinks.getFirst(), material);
                 return node.withPorts(List.of(new Port(IN, true, material)), node.face());
             }
-            if (node.rotaryMode() != null) return issues.isEmpty() ? rotary(node, materials, inputLinks, suppliedLinks, issues) : node;
+            if (node.rotaryMode() != null) return issues.isEmpty() ? rotary(node, materials, inputLinks, suppliedLinks, pendingInputs, issues) : node;
             if (node.recipe().isEmpty()) {
                 for (var pin : pins(node)) {
                     if (pin.input() && !materials.containsKey(pin.id()) && !enabledInputs.contains(pin.id())) {
@@ -365,30 +322,42 @@ public final class GraphDraft {
                 }
             }
             if (materials.isEmpty() && !issues.isEmpty()) return node;
-            return node.withPorts(matchingPorts(node, choices(node), materials, suppliedLinks, issues), "");
+            if (node.recipe().isEmpty() && !pendingInputs.isEmpty()) {
+                if (!materials.isEmpty()) matchingPorts(node, choices(node), materials, suppliedLinks, issues, true);
+                return node.withPorts(pins(node.withPorts(List.of(), "")).stream()
+                      .map(pin -> {
+                          var material = pin.input() && !pendingInputs.contains(pin.id()) ? materials.get(pin.id()) : null;
+                          return preservePolicy(node, material == null ? pending(pin) : new Port(pin.id(), true, material));
+                      }).toList(), "");
+            }
+            return node.withPorts(matchingPorts(node, choices(node), materials, suppliedLinks, issues, false), "");
         }
 
         private boolean linkEnabled(Link link) {
             return definitions.get(link.from()).portEnabled(link.fromPort()) && definitions.get(link.to()).portEnabled(link.toPort());
         }
 
-        private Node rotary(Node node, Map<String, GraphMaterial> materials, List<Link> inputLinks, List<Link> suppliedLinks, List<Problem> issues) {
+        private Node rotary(Node node, Map<String, GraphMaterial> materials, List<Link> inputLinks, List<Link> suppliedLinks,
+              Set<String> pendingInputs, List<Problem> issues) {
             var active = node.rotaryMode();
-            var ports = new ArrayList<>(rotaryPorts(node, active, materials, suppliedLinks, issues));
+            var ports = new ArrayList<>(rotaryPorts(node, active, materials, suppliedLinks, pendingInputs, issues));
             var inactive = active.opposite();
             if (inputLinks.stream().anyMatch(link -> inactive.owns(link.toPort()))
                   || outgoing.getOrDefault(node.id(), List.of()).stream().anyMatch(link -> inactive.owns(link.fromPort()))) {
-                ports.addAll(rotaryPorts(node.withRecipe(""), inactive, materials, suppliedLinks, issues));
+                ports.addAll(rotaryPorts(node.withRecipe(""), inactive, materials, suppliedLinks, pendingInputs, issues));
             }
             return node.withPorts(ports, "");
         }
 
         private List<Port> rotaryPorts(Node original, RotaryMode mode, Map<String, GraphMaterial> materials, List<Link> suppliedLinks,
-              List<Problem> issues) {
+              Set<String> pendingInputs, List<Problem> issues) {
             var node = original.withRotaryMode(mode);
+            if (node.recipe().isEmpty() && (pendingInputs.contains(mode.input) || !materials.containsKey(mode.input))) {
+                return pins(node).stream().filter(pin -> mode.owns(pin.id())).map(GraphDraft::pending).toList();
+            }
             var options = choices(node).stream().filter(choice -> choice.ports().getFirst().id().equals(mode.input)).toList();
             var wires = suppliedLinks.stream().filter(link -> mode.owns(link.toPort())).toList();
-            if (materials.containsKey(mode.input)) return matchingPorts(node, options, materials, wires, issues);
+            if (materials.containsKey(mode.input)) return matchingPorts(node, options, materials, wires, issues, false);
             // A disconnected direction still has a tank layout. It cannot receive material from a graph edge.
             var known = node.port(mode.input);
             var previousOutput = node.port(mode.opposite().output);
@@ -398,7 +367,7 @@ public final class GraphDraft {
         }
 
         private List<Port> matchingPorts(Node node, List<GraphRecipes.Choice> options, Map<String, GraphMaterial> materials,
-              List<Link> suppliedLinks, List<Problem> issues) {
+              List<Link> suppliedLinks, List<Problem> issues, boolean awaitInputs) {
             boolean incompatible = false;
             for (var link : suppliedLinks) {
                 var material = materials.get(link.toPort());
@@ -413,7 +382,7 @@ public final class GraphDraft {
                 matching = matching.stream().filter(choice -> matches(find(choice.ports(), link.toPort()), materials.get(link.toPort()))).toList();
                 if (matching.isEmpty()) throw new Problem("mcpl.graph.draft_recipe_combination", node.id());
             }
-            if (!issues.isEmpty()) return List.of();
+            if (awaitInputs || !issues.isEmpty()) return List.of();
             var complete = matching.stream().filter(choice -> choice.ports().stream().filter(Port::input).allMatch(port ->
                   materials.containsKey(port.id()) || !node.recipe().isEmpty() && matches(node.port(port.id()), port.material()))).toList();
             if (complete.isEmpty()) throw new Problem("mcpl.graph.draft_need_material", node.id());
@@ -446,6 +415,10 @@ public final class GraphDraft {
                   : node.external() ? "mcpl.graph.draft_unconnected_port" : "mcpl.graph.draft_missing_input";
             return new Problem(key, node.id(), port, wire, null, 0);
         }
+    }
+
+    private static Port pending(Pin pin) {
+        return new Port(pin.id(), pin.input(), new GraphMaterial(pin.media().iterator().next(), null));
     }
 
     private static boolean matches(Port port, GraphMaterial material) {

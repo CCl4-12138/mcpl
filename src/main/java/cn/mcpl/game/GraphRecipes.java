@@ -66,7 +66,7 @@ public final class GraphRecipes {
     private GraphRecipes() {}
 
     static Node executionNode(Level level, Node node) {
-        if (node.kind() != GraphDefinition.Kind.MACHINE) return node;
+        if (node.kind() != GraphDefinition.Kind.MACHINE || node.waitingForMaterial()) return node;
         if (!node.recipe().isEmpty() && operationIdentity(level, node) != null) return node;
         if (node.recipe().isEmpty()) {
             Node selected = null;
@@ -121,6 +121,7 @@ public final class GraphRecipes {
     }
 
     static Operation resolve(Level level, Node node) {
+        if (node.recipe().isEmpty()) return null;
         if (node.machine() == Machine.REACTING) {
             var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
             return found instanceof PressurizedReactionRecipe recipe && !usesSpentWaste(recipe) ? react(node, recipe) : null;

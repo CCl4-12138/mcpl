@@ -431,9 +431,7 @@ final class GraphEditor {
 
     private void clearMaterial(Node node) {
         inferredPorts.add(node.id());
-        if (node.kind() == Kind.OUTPUT) {
-            replace(node.withPorts(List.of(), node.face()));
-        }
+        replace(node.withPorts(List.of(), node.face()));
         reconsiderDownstream(node.id());
         select(node, null);
         refreshPreview();
@@ -653,7 +651,6 @@ final class GraphEditor {
     }
 
     private GraphDraft.Problem primary(List<GraphDraft.Problem> issues) {
-        for (var issue : issues) if (!issue.waitingOnUpstream() && !sampleConflict(issue)) return issue;
         for (var issue : issues) if (!issue.waitingOnUpstream()) return issue;
         return issues.isEmpty() ? null : issues.getFirst();
     }
@@ -674,16 +671,12 @@ final class GraphEditor {
         return problem.material().equals(known) ? known : null;
     }
 
-    private boolean sampleConflict(GraphDraft.Problem problem) {
-        return problem.material() != null && reportedMaterial(problem) == null;
-    }
-
     String problemDetail(GraphDraft.Problem problem) {
         if (problem == null) return null;
         return switch (problem.key()) {
             case "mcpl.graph.draft_missing_input", "mcpl.graph.draft_unconnected_port" -> "mcpl.graph.status_missing_link";
             case "mcpl.graph.draft_waiting_upstream" -> "mcpl.graph.status_waiting_upstream";
-            case "mcpl.graph.draft_conflict" -> sampleConflict(problem) ? "mcpl.graph.waiting_match" : "mcpl.graph.status_no_match";
+            case "mcpl.graph.draft_conflict" -> "mcpl.graph.status_no_match";
             case "mcpl.graph.draft_recipe_combination" -> "mcpl.graph.status_no_match";
             case "mcpl.graph.draft_ambiguous_recipe" -> "mcpl.graph.status_choose_recipe";
             default -> "mcpl.graph.waiting_match";
@@ -692,7 +685,6 @@ final class GraphEditor {
 
     private Component problemLabel(GraphDraft.Problem problem) {
         if (problem.waitingOnUpstream()) return Component.translatable(problem.key(), nodeTitle(problem.upstream()));
-        if (sampleConflict(problem)) return Component.translatable("mcpl.graph.draft_need_material", nodeTitle(problem.node()));
         var material = reportedMaterial(problem);
         if (material != null) return Component.translatable("mcpl.graph.draft_rejects_material", nodeTitle(problem.node()), material.name());
         return Component.translatable(problem.key(), nodeTitle(problem.node()));

@@ -4,18 +4,18 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import net.minecraft.world.level.Level;
 
 /** Resolves a new material at one inlet and leaves other inlet settings in place. */
 final class AutomaticMaterialLine {
     private record Feed(int inlet, GraphMaterial material) {}
+    record Match(GraphDefinition graph, GraphDraft.Problem problem) {}
 
     private final GraphDefinition definition;
     private final List<GraphDefinition.Link> activeLinks;
     private final Map<Integer, Set<Integer>> branches = new HashMap<>();
-    private final Map<Feed, Optional<GraphDefinition>> variants = new HashMap<>();
+    private final Map<Feed, Match> variants = new HashMap<>();
     private long variantTick = Long.MIN_VALUE;
 
     AutomaticMaterialLine(GraphDefinition definition, List<GraphDefinition.Link> activeLinks) {
@@ -48,19 +48,21 @@ final class AutomaticMaterialLine {
         return node.devices() == null || node.devices().groups().stream().noneMatch(group -> group.batch != null);
     }
 
-    GraphDefinition variant(Level level, int inlet, GraphMaterial material) {
+    Match variant(Level level, int inlet, GraphMaterial material) {
         if (variantTick != level.getGameTime() || variants.size() >= 32) {
             variants.clear();
             variantTick = level.getGameTime();
         }
-        return variants.computeIfAbsent(new Feed(inlet, material), feed -> resolve(level, feed)).orElse(null);
+        return variants.computeIfAbsent(new Feed(inlet, material), feed -> resolve(level, feed));
     }
 
-    private Optional<GraphDefinition> resolve(Level level, Feed feed) {
+    private Match resolve(Level level, Feed feed) {
         try {
-            return Optional.of(GraphDraft.changeInput(level, definition, feed.inlet(), feed.material()));
+            return new Match(GraphDraft.changeInput(level, definition, feed.inlet(), feed.material()), null);
+        } catch (GraphDraft.Problem incompatible) {
+            return new Match(null, incompatible);
         } catch (IllegalArgumentException incompatible) {
-            return Optional.empty();
+            return new Match(null, null);
         }
     }
 }

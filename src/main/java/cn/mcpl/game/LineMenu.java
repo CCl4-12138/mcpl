@@ -345,6 +345,7 @@ public final class LineMenu extends AbstractContainerMenu {
             int count = (int) tank.insert(carried.getCount(), false);
             if (count == 0) return "mcpl.error.limit";
             setCarried(carried.copyWithCount(carried.getCount() - count));
+            if (node.definition().external()) line.acceptedFeed(id);
         }
         line.setChanged();
         return "";

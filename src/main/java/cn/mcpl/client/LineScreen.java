@@ -138,12 +138,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, GraphDefinition.Port port, int x, int y) {
         final var item = port.material().item();
-        if (item.isEmpty()) return;
         boolean automatic = node.external() && menu.graphDefinition().automaticPort(node.id());
         addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, port.id());
-                if (count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
+                if (item.isEmpty() || count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
                 gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
             }
         }.hover(slot -> {

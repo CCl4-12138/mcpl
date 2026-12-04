@@ -90,7 +90,8 @@ final class GraphRuntime {
             if (retain) requireRetuneReady(old, node, sameStores);
             boolean itemMachine = !node.external() && node.machine().itemProcessor();
             var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, node.machine().device()),
-                  node.id(), node.machine(), ResourceLocation.parse(execution.recipe()), node.inputItem(), node.outputItem(),
+                  node.id(), node.machine(), execution.recipe().isEmpty() ? null : ResourceLocation.parse(execution.recipe()),
+                  node.inputItem(), node.outputItem(),
                   retain ? old.machine() : null) : null;
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
@@ -131,7 +132,7 @@ final class GraphRuntime {
     }
 
     private static Node restoreRecipe(Node node, CompoundTag saved) {
-        if (node.kind() != Kind.MACHINE || !node.recipe().isEmpty()) return node;
+        if (node.kind() != Kind.MACHINE || !node.recipe().isEmpty() || node.waitingForMaterial()) return node;
         String id = saved.getCompound("nodes").getCompound(Integer.toString(node.id())).getString("resolved_recipe");
         if (id.isEmpty() || ResourceLocation.tryParse(id) == null) throw new IllegalArgumentException("Invalid saved automatic recipe");
         return node.withRecipe(id);

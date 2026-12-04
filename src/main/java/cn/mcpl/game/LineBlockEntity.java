@@ -53,12 +53,15 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     private CompoundTag frozenState;
     private boolean packing;
     private @Nullable LineMenu activeMenu;
+    private @Nullable GraphDraft.Problem feedProblem;
+    private int failedInlet;
 
     public LineBlockEntity(BlockPos pos, BlockState state) {
         super(McplMod.LINE_ENTITY.get(), pos, state);
     }
 
     long graphRevision() { return graphRevision; }
+    @Nullable GraphDraft.Problem feedProblem() { return feedProblem; }
 
     Tank tank(LinePort port) { return graph.tank(port); }
     List<LinePort> ports() { return graph.ports; }
@@ -66,6 +69,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     void replaceGraph(GraphDefinition next) {
         if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
         graph = new GraphRuntime(this, next, graph);
+        feedProblem = null;
         graphRevision++;
         setChanged();
         level.invalidateCapabilities(worldPosition);
@@ -248,7 +252,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                     return (int) insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
                 }
                 int inserted = (int) tank(current).insert(stack.getAmount(), action.simulate());
-                if (inserted != 0 && action.execute()) setChanged();
+                if (inserted != 0 && action.execute()) acceptedFeed(nodeId(current));
                 return inserted;
             }
 
@@ -318,7 +322,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
             long inserted;
             if (stack.is(current.chemical())) {
                 inserted = tank(current).insert(stack.getAmount(), action.simulate());
-                if (inserted > 0 && action.execute()) setChanged();
+                if (inserted > 0 && action.execute()) acceptedFeed(nodeId(current));
             } else {
                 inserted = insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
             }
@@ -458,7 +462,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
                           : stack.copyWithCount(stack.getCount() - insertAutomaticItem(nodeId(port), stack, simulate));
                 }
                 int inserted = (int) tank(port).insert(stack.getCount(), simulate);
-                if (!simulate && inserted != 0) setChanged();
+                if (!simulate && inserted != 0) acceptedFeed(nodeId(port));
                 return stack.copyWithCount(stack.getCount() - inserted);
             }
             @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
@@ -485,6 +489,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
 
     boolean isAutomaticInput(int id) { return graph.automaticLine != null && graph.automaticLine.hasInput(id); }
 
+    void acceptedFeed(int id) {
+        if (failedInlet == id) feedProblem = null;
+        setChanged();
+    }
+
     private static int nodeId(LinePort port) { return Integer.parseInt(port.key()); }
 
     private static GraphMaterial itemMaterial(ItemStack stack) {
@@ -492,10 +501,19 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private GraphDefinition matchAutomaticMaterial(int id, GraphMaterial material) {
+        return matchAutomaticMaterial(id, material, false);
+    }
+
+    private GraphDefinition matchAutomaticMaterial(int id, GraphMaterial material, boolean report) {
         if (!isAutomaticInput(id) || level == null || level.isClientSide) return null;
         var current = graph.nodes.get(id).definition().externalPort().material();
         if (current.medium() != material.medium()) return null;
-        var variant = graph.automaticLine.variant(level, id, material);
+        var match = graph.automaticLine.variant(level, id, material);
+        if (report && match.problem() != null) {
+            feedProblem = match.problem();
+            failedInlet = id;
+        }
+        var variant = match.graph();
         return variant != null && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
@@ -505,7 +523,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     }
 
     private long insertAutomaticMaterial(int id, GraphMaterial material, long amount, boolean simulate) {
-        var target = matchAutomaticMaterial(id, material);
+        var target = matchAutomaticMaterial(id, material, !simulate);
         if (target == null) return 0;
         long inserted = Math.min(amount, GraphDefinition.bufferCapacity(material));
         if (simulate || inserted == 0) return inserted;
@@ -517,6 +535,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         }
         inserted = next.nodes.get(id).output().insert(inserted, false);
         graph = next;
+        feedProblem = null;
         graphRevision++;
         setChanged();
         level.invalidateCapabilities(worldPosition);

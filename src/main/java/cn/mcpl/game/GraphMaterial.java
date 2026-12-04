@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.core.Tank;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import java.util.Optional;
 import java.util.function.LongSupplier;
 import mekanism.api.MekanismAPI;
 import mekanism.api.chemical.Chemical;
@@ -16,8 +17,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
+import org.jetbrains.annotations.Nullable;
 
-public record GraphMaterial(Medium medium, ResourceLocation id) {
+public record GraphMaterial(Medium medium, @Nullable ResourceLocation id) {
     public enum Medium {
         ITEM(TransmissionType.ITEM), FLUID(TransmissionType.FLUID), CHEMICAL(TransmissionType.CHEMICAL);
 
@@ -29,21 +31,25 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
 
     static final Codec<GraphMaterial> CODEC = RecordCodecBuilder.create(builder -> builder.group(
           Codec.STRING.xmap(Medium::valueOf, Medium::name).fieldOf("medium").forGetter(GraphMaterial::medium),
-          ResourceLocation.CODEC.fieldOf("material").forGetter(GraphMaterial::id)
-    ).apply(builder, GraphMaterial::new));
+          ResourceLocation.CODEC.optionalFieldOf("material").forGetter(material -> Optional.ofNullable(material.id()))
+    ).apply(builder, (medium, id) -> new GraphMaterial(medium, id.orElse(null))));
+
+    public boolean known() { return id != null; }
 
     public ItemStack item() {
-        return medium == Medium.ITEM ? new ItemStack(BuiltInRegistries.ITEM.get(id)) : ItemStack.EMPTY;
+        return medium == Medium.ITEM && known() ? new ItemStack(BuiltInRegistries.ITEM.get(id)) : ItemStack.EMPTY;
     }
 
-    public Fluid fluid() { return medium == Medium.FLUID ? BuiltInRegistries.FLUID.get(id) : Fluids.EMPTY; }
+    public Fluid fluid() { return medium == Medium.FLUID && known() ? BuiltInRegistries.FLUID.get(id) : Fluids.EMPTY; }
 
     public Holder<Chemical> chemical() {
-        return medium == Medium.CHEMICAL
-              ? MekanismAPI.CHEMICAL_REGISTRY.getHolder(id).orElseThrow(() -> new IllegalArgumentException("Unknown chemical " + id)) : null;
+        if (medium != Medium.CHEMICAL) return null;
+        if (!known()) return MekanismAPI.EMPTY_CHEMICAL_HOLDER;
+        return MekanismAPI.CHEMICAL_REGISTRY.getHolder(id).orElseThrow(() -> new IllegalArgumentException("Unknown chemical " + id));
     }
 
     void validate() {
+        if (!known()) return;
         boolean present = switch (medium) {
             case ITEM -> !item().isEmpty();
             case FLUID -> fluid() != Fluids.EMPTY;
@@ -53,6 +59,7 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
     }
 
     public Component name() {
+        if (!known()) return Component.translatable("mcpl.graph.waiting_match");
         return switch (medium) {
             case ITEM -> item().getHoverName();
             case FLUID -> new FluidStack(fluid(), 1).getHoverName();
@@ -61,6 +68,7 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
     }
 
     public boolean canDump() {
+        if (!known()) return false;
         return switch (medium) {
             case ITEM -> false;
             case FLUID -> true;

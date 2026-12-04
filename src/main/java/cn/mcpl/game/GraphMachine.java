@@ -58,7 +58,7 @@ final class GraphMachine {
 
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
-        reason = !host.canRun() ? "paused" : operation == null ? "recipe" : "ready";
+        reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
         if (reason.equals("ready") && !acceptsInput()) {
             reason = towers != null ? "tower" : node.machine() == GraphDefinition.Machine.PUMP ? "filter" : "machine";
         }

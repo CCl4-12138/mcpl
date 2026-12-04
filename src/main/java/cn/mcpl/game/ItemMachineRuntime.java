@@ -16,6 +16,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
 
 /** Shared timed processing for single-item recipes and their factories. */
 final class ItemMachineRuntime {
@@ -28,13 +29,13 @@ final class ItemMachineRuntime {
     private final int node;
     private final Machine machine;
     private final Type type;
-    private final ResourceLocation recipeId;
+    private final @Nullable ResourceLocation recipeId;
     private final ItemStack inputItem;
     private final ItemStack outputItem;
 
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
-    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, ResourceLocation recipeId,
+    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, @Nullable ResourceLocation recipeId,
           ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous) {
         this.host = host;
         this.devices = devices;
@@ -58,6 +59,7 @@ final class ItemMachineRuntime {
     }
 
     Process recipe(Level level) {
+        if (recipeId == null) return null;
         var recipe = recipe(level, recipeId, machine);
         if (recipe == null) return null;
         long needed = recipe.getInput().getNeededAmount(inputItem);
@@ -69,6 +71,7 @@ final class ItemMachineRuntime {
 
     String reason(Level level) {
         if (!host.canRun()) return "paused";
+        if (recipeId == null) return "input";
         if (devices.groups().isEmpty()) return "machine";
         Process recipe = recipe(level);
         if (recipe == null) return "recipe";

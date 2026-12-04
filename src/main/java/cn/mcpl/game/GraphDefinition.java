@@ -147,6 +147,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
 
         public Port port(String key) { return ports.stream().filter(port -> port.id().equals(key)).findFirst().orElse(null); }
+        public boolean waitingForMaterial() { return ports.stream().anyMatch(port -> portEnabled(port.id()) && !port.material().known()); }
         public boolean external() { return kind != Kind.MACHINE; }
         public Port externalPort() { return ports.getFirst(); }
         public ItemStack inputItem() { return item(IN); }
@@ -217,7 +218,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         inferredPorts = Set.copyOf(inferredPorts);
         if (energyFaces.isEmpty()) throw new IllegalArgumentException("Select at least one power face");
         if (name.length() > 64 || nodes.size() > MAX_NODES || links.size() > MAX_LINKS) throw new IllegalArgumentException("Invalid graph size");
-        validate(nodes, links);
+        validate(nodes, links, inferredPorts);
         if (!nodes.stream().filter(Node::external).map(Node::id).collect(java.util.stream.Collectors.toSet()).containsAll(inferredPorts)) {
             throw new IllegalArgumentException("An inferred port must belong to an external node");
         }
@@ -255,7 +256,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         return affected;
     }
 
-    private static void validate(List<Node> nodes, List<Link> links) {
+    private static void validate(List<Node> nodes, List<Link> links, Set<Integer> inferredPorts) {
         Map<Integer, Node> byId = new HashMap<>();
         var faces = new EnumMap<RelativeSide, List<Node>>(RelativeSide.class);
         int external = 0;
@@ -263,6 +264,9 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             if (node.id() < 1 || node.id() > 65_535 || byId.putIfAbsent(node.id(), node) != null
                   || node.x() < 0 || node.x() > 4096 || node.y() < 0 || node.y() > 4096) throw new IllegalArgumentException("Invalid node");
             validatePorts(node);
+            if (node.waitingForMaterial() && (node.external() ? !inferredPorts.contains(node.id()) : !node.recipe().isEmpty())) {
+                throw new IllegalArgumentException("Unspecified material at a fixed node " + node.id());
+            }
             if (node.external()) {
                 external++;
                 var bindings = faces.computeIfAbsent(node.side(), side -> new ArrayList<>());
@@ -286,7 +290,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     private static boolean validLink(Node from, Node to, Link link) {
         Port out = from.port(link.fromPort()), in = to.port(link.toPort());
-        if (out != null && in != null && !out.input() && in.input() && out.material().equals(in.material())) return true;
+        if (out != null && in != null && !out.input() && in.input() && out.material().medium() == in.material().medium()
+              && (!out.material().known() || !in.material().known() || out.material().equals(in.material()))) return true;
         if (from.portEnabled(link.fromPort()) && to.portEnabled(link.toPort())) return false;
         return GraphDraft.pins(from).stream().anyMatch(source -> !source.input() && source.id().equals(link.fromPort())
               && GraphDraft.pins(to).stream().anyMatch(target -> target.input() && target.id().equals(link.toPort())
@@ -318,8 +323,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     public static boolean canShareFace(Kind kind, Medium medium, @Nullable GraphMaterial material, Node binding) {
         return medium != binding.externalMedium()
-              || (medium == Medium.ITEM && kind == binding.kind() && material != null && !binding.ports().isEmpty()
-                    && !material.equals(binding.externalPort().material()));
+              || (medium == Medium.ITEM && kind == binding.kind() && material != null && material.known() && !binding.ports().isEmpty()
+                    && binding.externalPort().material().known() && !material.equals(binding.externalPort().material()));
     }
 
     private static void validatePorts(Node node) {
