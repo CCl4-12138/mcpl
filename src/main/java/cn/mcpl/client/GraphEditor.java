@@ -12,7 +12,6 @@ import cn.mcpl.game.GraphRecipes;
 import cn.mcpl.game.GraphRecipes.Choice;
 import cn.mcpl.game.LineBlueprint;
 import cn.mcpl.game.LineMenu;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -59,7 +58,7 @@ final class GraphEditor {
     private boolean submitted;
     private final Set<Integer> inferredPorts = new HashSet<>();
     private final Set<Integer> reconsider = new HashSet<>();
-    private int previewAutoInput;
+    private Set<Integer> previewAutoInputs = Set.of();
     private Link blockedWire;
     private boolean awaitingMaterial;
 
@@ -79,7 +78,7 @@ final class GraphEditor {
         inferredPorts.clear();
         inferredPorts.addAll(graph.inferredPorts());
         reconsider.clear();
-        previewAutoInput = graph.automaticItemInput();
+        previewAutoInputs = graph.automaticItemInputs();
         blockedWire = null;
         energyFaces.clear();
         energyFaces.addAll(graph.energyFaces());
@@ -197,8 +196,7 @@ final class GraphEditor {
             var wire = GraphPanel.linkAt(nodes, links, x, y);
             if (wire != null) {
                 links.remove(wire);
-                reconsiderComponent(wire.from());
-                reconsiderComponent(wire.to());
+                reconsiderDownstream(wire.to());
                 refreshPreview();
             }
             source = null;
@@ -271,7 +269,7 @@ final class GraphEditor {
             if (links.size() >= GraphDefinition.MAX_LINKS) { message("mcpl.error.limit"); return; }
             if (canReach(link.to(), link.from(), new java.util.HashSet<>())) { message("mcpl.graph.cycle"); return; }
             links.add(link);
-            reconsiderComponent(link.from());
+            reconsiderDownstream(link.to());
         }
         source = null;
         startingWire = false;
@@ -283,7 +281,7 @@ final class GraphEditor {
     }
 
     private void remove() {
-        reconsiderComponent(selected);
+        reconsiderDownstream(selected);
         inferredPorts.remove(selected);
         reconsider.remove(selected);
         nodes.removeIf(node -> node.id() == selected);
@@ -359,22 +357,10 @@ final class GraphEditor {
 
     private void clearMaterial(Node node) {
         inferredPorts.add(node.id());
-        replace(node.withPorts(List.of(), node.face()));
-        if (node.kind() == Kind.INPUT) {
-            var primary = new ArrayDeque<Integer>();
-            var seen = new HashSet<Integer>();
-            primary.add(node.id());
-            while (!primary.isEmpty()) {
-                int id = primary.removeFirst();
-                if (!seen.add(id)) continue;
-                var stage = find(id);
-                if (stage.kind() == Kind.OUTPUT) inferredPorts.add(id);
-                else if (!stage.external()) replace(stage.withRecipe(""));
-                links.stream().filter(link -> link.from() == id && GraphDefinition.OUT.equals(link.fromPort())
-                      && GraphDefinition.IN.equals(link.toPort())).map(Link::to).forEach(primary::add);
-            }
+        if (node.kind() == Kind.OUTPUT || node.ports().isEmpty() || node.externalPort().material().medium() != GraphMaterial.Medium.ITEM) {
+            replace(node.withPorts(List.of(), node.face()));
         }
-        reconsiderComponent(node.id());
+        reconsiderDownstream(node.id());
         select(node, null);
         refreshPreview();
         if (node.kind() == Kind.OUTPUT && links.stream().noneMatch(link -> link.to() == node.id())) {
@@ -384,26 +370,12 @@ final class GraphEditor {
         }
     }
 
-    private void reconsiderComponent(int start) {
-        var pending = new ArrayDeque<Integer>();
-        var seen = new HashSet<Integer>();
-        pending.add(start);
-        while (!pending.isEmpty()) {
-            int id = pending.removeFirst();
-            if (!seen.add(id)) continue;
-            var node = find(id);
-            if (node != null && (!node.external() || inferredPorts.contains(id))) {
-                reconsider.add(id);
-            }
-            for (var link : links) {
-                if (link.to() == id) pending.add(link.from());
-                if (link.from() == id) pending.add(link.to());
-            }
-        }
+    private void reconsiderDownstream(int start) {
+        reconsider.addAll(GraphDefinition.downstream(links, Set.of(start)));
     }
 
-    private boolean automaticItemPort(int id, List<Node> path) {
-        return inferredPorts.contains(id) && !path.isEmpty() && (id == path.getFirst().id() || id == path.getLast().id());
+    private boolean automaticItemPort(int id, Set<Integer> affected) {
+        return inferredPorts.contains(id) && affected.contains(id);
     }
 
     void bindRecipe(int id, Choice recipe) {
@@ -419,7 +391,7 @@ final class GraphEditor {
     private void bind(Node node) {
         replace(node);
         reconsider.remove(node.id());
-        reconsiderComponent(node.id());
+        reconsiderDownstream(node.id());
         source = null;
         startingWire = false;
         select(node, null);
@@ -444,7 +416,7 @@ final class GraphEditor {
             if (byproduct != null) toggleDiscard(node, byproduct);
             else if (!node.ports().isEmpty() && !node.recipe().isEmpty()) {
                 replace(node.withRecipe(""));
-                reconsiderComponent(node.id());
+                reconsiderDownstream(node.id());
                 refreshPreview();
                 if (status.getString().isEmpty()) message("mcpl.graph.auto_recipe_enabled");
             }
@@ -452,9 +424,9 @@ final class GraphEditor {
     }
 
     private void chooseFace(Node node) {
-        var itemPath = GraphDefinition.automaticItemPath(nodes, links, previewAutoInput);
+        var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         screen.addWindow(new LineSideWindow(screen, node, energyFaces,
-              id -> automaticItemPort(id, itemPath),
+              id -> automaticItemPort(id, automaticNodes),
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
@@ -525,18 +497,18 @@ final class GraphEditor {
     private void refreshPreview() {
         status = Component.empty();
         blockedWire = null;
-        previewAutoInput = 0;
+        previewAutoInputs = Set.of();
         try {
             var planned = draft();
             nodes.clear();
             nodes.addAll(planned.nodes());
-            previewAutoInput = planned.automaticItemInput();
+            previewAutoInputs = planned.automaticItemInputs();
             reconsider.clear();
         } catch (GraphDraft.Problem problem) {
             var preview = GraphDraft.preview(Minecraft.getInstance().level, nodes, links, inferredPorts, reconsider);
             nodes.clear();
             nodes.addAll(preview.nodes());
-            previewAutoInput = preview.autoInput();
+            previewAutoInputs = preview.automaticInputs();
             displayProblem(problem);
         } catch (IllegalArgumentException error) {
             status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
@@ -643,15 +615,15 @@ final class GraphEditor {
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
-        var itemPath = GraphDefinition.automaticItemPath(nodes, links, previewAutoInput);
+        var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire,
-              awaitingMaterial, itemPath, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
+              awaitingMaterial, automaticNodes, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()));
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         var selectedNode = find(selected);
         Component note = status;
         if (note.getString().isEmpty() && selectedNode != null) {
-            note = automaticItemPort(selected, itemPath) ? Component.translatable("mcpl.graph.auto_item_selected")
+            note = automaticItemPort(selected, automaticNodes) ? Component.translatable("mcpl.graph.auto_item_selected")
                   : selectedNode.external() && !selectedNode.ports().isEmpty()
                   ? Component.translatable(inferredPorts.contains(selected) ? "mcpl.graph.auto_material" : "mcpl.graph.fixed_material")
                         .append(" · ").append(selectedNode.externalPort().material().name())
@@ -682,7 +654,7 @@ final class GraphEditor {
             default -> key;
         };
         var label = Component.translatable(role).append(" · ").append(automaticItemPort(pin.node().id(),
-              GraphDefinition.automaticItemPath(nodes, links, previewAutoInput))
+              GraphDefinition.downstream(links, previewAutoInputs))
               ? Component.translatable("mcpl.graph.auto_items") : port == null
               ? Component.translatable("mcpl.graph.auto_material") : port.material().name());
         if (port != null) label.append(port.discard() ? " ×" : port.overflow() ? " ↘" : "");

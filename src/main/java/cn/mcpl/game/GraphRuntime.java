@@ -66,22 +66,24 @@ final class GraphRuntime {
 
     private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange, CompoundTag saved) {
         this.definition = definition;
-        automaticItemLine = definition.automaticItemInput() == 0 ? null : new AutomaticItemLine(definition);
+        automaticItemLine = definition.automaticItemInputs().isEmpty() ? null : new AutomaticItemLine(definition);
         itemPortLayout = automaticMaterialChange ? previous.itemPortLayout : new Object();
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
-            var execution = saved == null ? GraphRecipes.executionNode(host.getLevel(), node) : restoreRecipe(node, saved);
+            var execution = saved != null ? restoreRecipe(node, saved)
+                  : automaticMaterialChange && old != null && old.definition().equals(node) ? old.execution()
+                  : GraphRecipes.executionNode(host.getLevel(), node);
             boolean retain = old != null && sameDevice(old.definition(), node);
             boolean sameStores = retain && sameMaterials(old.definition(), node);
             if (sameStores && old.execution().recipe().equals(execution.recipe())) {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.machine(), old.processor()));
                 continue;
             }
-            if (retain && !automaticMaterialChange) requireRetuneReady(old, node, sameStores);
+            if (retain) requireRetuneReady(old, node, sameStores);
             boolean itemMachine = !node.external() && node.machine().itemProcessor();
             var machine = itemMachine ? new ItemMachineRuntime(host, retain ? old.devices() : new DeviceBay(host, node.machine().device()),
                   node.id(), node.machine(), ResourceLocation.parse(execution.recipe()), node.inputItem(), node.outputItem(),
-                  retain ? old.machine() : null, sameStores) : null;
+                  retain ? old.machine() : null) : null;
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
@@ -147,8 +149,20 @@ final class GraphRuntime {
         boolean towerBusy = towers != null && towers.towers.values().stream().anyMatch(tower -> tower.batch != null
               || !sameStores && (occupied(tower.input) || occupied(tower.output)));
         boolean changedStock = !sameStores && old.definition().ports().stream().anyMatch(port ->
-              (old.machine() != null || !sameMaterial(port, next.port(port.id()))) && occupied(old.tanks().get(port.id())));
+              !sameMaterial(port, next.port(port.id())) && occupied(old.tanks().get(port.id())));
         if (working || towerBusy || changedStock) throw new GraphDraft.Problem("mcpl.graph.retune_busy", next.id());
+    }
+
+    boolean canRetuneMaterials(GraphDefinition next) {
+        try {
+            for (var node : next.nodes()) {
+                var current = nodes.get(node.id());
+                if (!sameMaterials(current.definition(), node)) requireRetuneReady(current, node, false);
+            }
+            return true;
+        } catch (GraphDraft.Problem busy) {
+            return false;
+        }
     }
 
     private static boolean occupied(Tank tank) { return tank.amount() > 0 || tank.reserved() > 0; }

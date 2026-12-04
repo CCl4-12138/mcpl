@@ -40,7 +40,7 @@ import org.jetbrains.annotations.Nullable;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = 100_000;
-    private static final int STATE_VERSION = 9;
+    private static final int STATE_VERSION = 10;
     final Battery battery = new Battery(BASE_CAPACITY);
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
@@ -419,17 +419,18 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
         setChanged();
     }
 
-    boolean isAutomaticItemInput(int id) { return graph.definition.automaticItemInput() == id && id != 0; }
+    boolean isAutomaticItemInput(int id) { return graph.automaticItemLine != null && graph.automaticItemLine.hasInput(id); }
 
     private int automaticItemInputId(LinePort port) {
         if (port == null || !port.input()) return 0;
-        int id = graph.definition.automaticItemInput();
-        return id != 0 && port.key().equals(Integer.toString(id)) ? id : 0;
+        int id = Integer.parseInt(port.key());
+        return isAutomaticItemInput(id) ? id : 0;
     }
 
     private GraphDefinition matchAutomaticItem(int id, ItemStack stack) {
-        if (!isAutomaticItemInput(id) || level == null || level.isClientSide || !graph.automaticItemLine.idle(graph)) return null;
-        return graph.automaticItemLine.variant(level, stack);
+        if (!isAutomaticItemInput(id) || level == null || level.isClientSide) return null;
+        var variant = graph.automaticItemLine.variant(level, id, stack);
+        return variant != null && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
     int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {

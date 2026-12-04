@@ -57,20 +57,23 @@ public final class GraphRecipes {
 
     static Node executionNode(Level level, Node node) {
         if (node.kind() != GraphDefinition.Kind.MACHINE) return node;
-        Node resolved = node;
+        if (!node.recipe().isEmpty() && operationIdentity(level, node) != null) return node;
         if (node.recipe().isEmpty()) {
-            var choice = matching(level, node, node.port(GraphDefinition.IN).material(), true).stream().findFirst().orElse(null);
-            if (choice != null) resolved = node.withRecipe(choice.id());
+            Node selected = null;
+            Object operation = null;
+            for (var choice : matching(level, node, node.port(GraphDefinition.IN).material(), true)) {
+                var candidate = node.withRecipe(choice.id());
+                var next = operationIdentity(level, candidate);
+                if (next == null) continue;
+                if (operation != null && !operation.equals(next)) throw new GraphDraft.Problem("mcpl.graph.draft_ambiguous_recipe", node.id());
+                if (selected == null) {
+                    selected = candidate;
+                    operation = next;
+                }
+            }
+            if (selected != null) return selected;
         }
-        boolean valid = false;
-        if (!resolved.recipe().isEmpty()) {
-            if (resolved.machine().itemProcessor()) {
-                var result = ItemMachineRuntime.recipeOutput(level, ResourceLocation.parse(resolved.recipe()), resolved.machine(), resolved.inputItem());
-                valid = !result.isEmpty() && ItemStack.isSameItemSameComponents(result, resolved.outputItem());
-            } else valid = resolve(level, resolved) != null;
-        }
-        if (!valid) throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
-        return resolved;
+        throw new IllegalArgumentException("Unavailable recipe or port layout for node " + node.id());
     }
 
     static List<Choice> matching(Level level, Node node, GraphMaterial input, boolean keepOutput) {
@@ -91,6 +94,21 @@ public final class GraphRecipes {
         var direct = level.getRecipeManager().byKey(id).orElse(null);
         if (direct != null || machine != Machine.SMELTING) return direct;
         return MekanismRecipeType.SMELTING.getRecipes(level).stream().filter(holder -> holder.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private record ItemOperation(long consumed, int produced) {}
+
+    static Object operationIdentity(Level level, Node node) {
+        if (!node.machine().itemProcessor()) return resolve(level, node);
+        var holder = holder(level, node.machine(), ResourceLocation.parse(node.recipe()));
+        if (holder == null || !(holder.value() instanceof ItemStackToItemStackRecipe recipe)
+              || recipe.getType() != recipeType(node.machine())) return null;
+        var input = node.inputItem();
+        long count = recipe.getInput().getNeededAmount(input);
+        if (count <= 0 || count > input.getMaxStackSize()) return null;
+        var output = recipe.getOutput(input.copyWithCount((int) count));
+        return output.isEmpty() || !ItemStack.isSameItemSameComponents(output, node.outputItem()) ? null
+              : new ItemOperation(count, output.getCount());
     }
 
     static Operation resolve(Level level, Node node) {

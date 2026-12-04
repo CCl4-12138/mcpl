@@ -20,7 +20,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int automaticItemInput,
+public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces,
                               Set<Integer> inferredPorts) {
     private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
@@ -134,19 +134,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
           Node.CODEC.listOf(0, MAX_NODES).fieldOf("nodes").forGetter(GraphDefinition::nodes),
           Link.CODEC.listOf(0, MAX_LINKS).fieldOf("links").forGetter(GraphDefinition::links),
           RelativeSide.CODEC.listOf(1, RelativeSide.values().length).fieldOf("energy_faces").forGetter(GraphDefinition::orderedEnergyFaces),
-          Codec.intRange(0, 65_535).optionalFieldOf("automatic_item_input", 0).forGetter(GraphDefinition::automaticItemInput),
           Codec.intRange(1, 65_535).listOf(0, MAX_PORTS).optionalFieldOf("inferred_ports")
                 .forGetter(graph -> Optional.of(graph.inferredPorts().stream().sorted().toList()))
-    ).apply(builder, (name, nodes, links, faces, automaticInput, inferred) ->
-          new GraphDefinition(name, nodes, links, Set.copyOf(faces), automaticInput,
-                inferred.map(Set::copyOf).orElseGet(() -> defaultInferredPorts(nodes, links, automaticInput)))));
-
-    public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces, int automaticItemInput) {
-        this(name, nodes, links, energyFaces, automaticItemInput, defaultInferredPorts(nodes, links, automaticItemInput));
-    }
+    ).apply(builder, (name, nodes, links, faces, inferred) ->
+          new GraphDefinition(name, nodes, links, Set.copyOf(faces), inferred.map(Set::copyOf).orElseGet(Set::of))));
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces) {
-        this(name, nodes, links, energyFaces, 0);
+        this(name, nodes, links, energyFaces, Set.of());
     }
 
     public GraphDefinition(String name, List<Node> nodes, List<Link> links) { this(name, nodes, links, ALL_ENERGY_FACES); }
@@ -162,52 +156,33 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         if (!nodes.stream().filter(Node::external).map(Node::id).collect(java.util.stream.Collectors.toSet()).containsAll(inferredPorts)) {
             throw new IllegalArgumentException("An inferred port must belong to an external node");
         }
-        if (automaticItemInput != 0) {
-            var path = automaticItemPath(nodes, links, automaticItemInput);
-            if (!inferredPorts.contains(automaticItemInput) || path.isEmpty() || path.getFirst().externalPort().material().medium() != Medium.ITEM
-                  || path.getLast().externalPort().material().medium() != Medium.ITEM) {
-                automaticItemInput = 0;
-            }
+    }
+
+    public Set<Integer> automaticItemInputs() { return automaticItemInputs(nodes, links, inferredPorts); }
+
+    public static Set<Integer> automaticItemInputs(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
+        var connected = new HashSet<Integer>();
+        for (var link : links) connected.add(link.from());
+        var roots = new HashSet<Integer>();
+        for (var node : nodes) {
+            if (node.kind() == Kind.INPUT && inferred.contains(node.id()) && connected.contains(node.id())
+                  && node.port(OUT) != null && node.port(OUT).material().medium() == Medium.ITEM) roots.add(node.id());
         }
-    }
-
-    public int automaticItemOutput() {
-        return automaticItemInput == 0 ? 0 : automaticItemPath().getLast().id();
-    }
-
-    public List<Node> automaticItemPath() {
-        return automaticItemInput == 0 ? List.of() : automaticItemPath(nodes, links, automaticItemInput);
+        return roots;
     }
 
     public boolean automaticItemPort(int id) {
-        return inferredPorts.contains(id) && (id == automaticItemInput || id == automaticItemOutput());
+        return inferredPorts.contains(id) && downstream(links, automaticItemInputs()).contains(id);
     }
 
-    private static Set<Integer> defaultInferredPorts(List<Node> nodes, List<Link> links, int inlet) {
-        if (inlet == 0) return Set.of();
-        var path = automaticItemPath(nodes, links, inlet);
-        return path.isEmpty() ? Set.of() : Set.of(inlet, path.getLast().id());
-    }
-
-    /** Follow the primary material pins. Reagents may enter through separate pins. */
-    public static List<Node> automaticItemPath(List<Node> nodes, List<Link> links, int inlet) {
-        var byId = new HashMap<Integer, Node>();
-        nodes.forEach(node -> byId.put(node.id(), node));
-        Node current = byId.get(inlet);
-        if (current == null || current.kind() != Kind.INPUT) return List.of();
-        var path = new ArrayList<Node>();
-        var seen = new HashSet<Integer>();
-        while (current != null && seen.add(current.id())) {
-            path.add(current);
-            if (current.kind() == Kind.OUTPUT) return path.size() >= 3 ? List.copyOf(path) : List.of();
-            int id = current.id();
-            var outgoing = links.stream().filter(link -> link.from() == id && OUT.equals(link.fromPort())).toList();
-            if (outgoing.size() != 1 || !IN.equals(outgoing.getFirst().toPort())) return List.of();
-            var edge = outgoing.getFirst();
-            if (links.stream().filter(link -> link.to() == edge.to() && IN.equals(link.toPort())).count() != 1) return List.of();
-            current = byId.get(edge.to());
+    public static Set<Integer> downstream(List<Link> links, Set<Integer> roots) {
+        var affected = new HashSet<>(roots);
+        var pending = new ArrayDeque<>(roots);
+        while (!pending.isEmpty()) {
+            int id = pending.removeFirst();
+            for (var link : links) if (link.from() == id && affected.add(link.to())) pending.addLast(link.to());
         }
-        return List.of();
+        return affected;
     }
 
     private static void validate(List<Node> nodes, List<Link> links) {
@@ -229,8 +204,6 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             }
         }
         if (external > MAX_PORTS) throw new IllegalArgumentException("Too many external ports");
-        var incoming = new HashMap<Integer, Integer>();
-        byId.keySet().forEach(id -> incoming.put(id, 0));
         var seen = new HashSet<Link>();
         for (Link link : links) {
             Node from = byId.get(link.from()), to = byId.get(link.to());
@@ -240,17 +213,31 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                   || !out.material().equals(in.material())) {
                 throw new IllegalArgumentException("Invalid link " + link.from() + "/" + link.fromPort() + " → " + link.to() + "/" + link.toPort());
             }
-            incoming.merge(to.id(), 1, Integer::sum);
+        }
+        topologicalOrder(nodes, links);
+    }
+
+    static List<Node> topologicalOrder(List<Node> nodes, List<Link> links) {
+        var byId = new HashMap<Integer, Node>();
+        var incoming = new HashMap<Integer, Integer>();
+        for (var node : nodes) {
+            if (byId.putIfAbsent(node.id(), node) != null) throw new IllegalArgumentException("Duplicate node");
+            incoming.put(node.id(), 0);
+        }
+        for (var link : links) {
+            if (!byId.containsKey(link.from()) || !byId.containsKey(link.to())) throw new IllegalArgumentException("Missing link endpoint");
+            incoming.merge(link.to(), 1, Integer::sum);
         }
         var ready = new ArrayDeque<Integer>();
-        incoming.forEach((id, count) -> { if (count == 0) ready.add(id); });
-        int visited = 0;
+        for (var node : nodes) if (incoming.get(node.id()) == 0) ready.addLast(node.id());
+        var order = new ArrayList<Node>(nodes.size());
         while (!ready.isEmpty()) {
             int current = ready.removeFirst();
-            visited++;
-            for (Link link : links) if (link.from() == current && incoming.merge(link.to(), -1, Integer::sum) == 0) ready.add(link.to());
+            order.add(byId.get(current));
+            for (var link : links) if (link.from() == current && incoming.merge(link.to(), -1, Integer::sum) == 0) ready.addLast(link.to());
         }
-        if (visited != nodes.size()) throw new IllegalArgumentException("Production graph contains a cycle");
+        if (order.size() != nodes.size()) throw new IllegalArgumentException("Production graph contains a cycle");
+        return order;
     }
 
     public static boolean canShareFace(Kind kind, GraphMaterial material, Node binding) {

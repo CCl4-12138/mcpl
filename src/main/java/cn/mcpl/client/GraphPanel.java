@@ -111,7 +111,7 @@ final class GraphPanel {
 
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
           int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link blockedWire,
-          boolean awaitingMaterial, List<Node> itemPath, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
+          boolean awaitingMaterial, Set<Integer> automaticNodes, Set<Integer> inferredPorts, IntPredicate waitingForMatch) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
@@ -130,7 +130,7 @@ final class GraphPanel {
             for (Node node : nodes) {
                 boolean firstBlocked = blockedWire != null && blockedWire.to() == node.id();
                 String detail = waitingForMatch.test(node.id()) ? "mcpl.graph.waiting_match"
-                      : automaticLabel(node, itemPath, inferredPorts);
+                      : automaticLabel(node, automaticNodes, inferredPorts);
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
                       firstBlocked ? problemColor : node.id() == selected ? FLOWING : IDLE, detail);
             }
@@ -163,8 +163,8 @@ final class GraphPanel {
             paint(graphics, segments, color);
             flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
-        boolean waitingForItems = menu.view().getBoolean("auto_items_idle");
-        var automaticNodes = waitingForItems ? graph.automaticItemPath() : List.<Node>of();
+        var automaticNodes = new java.util.HashSet<Integer>();
+        for (int id : menu.view().getIntArray("auto_idle_nodes")) automaticNodes.add(id);
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
@@ -263,6 +263,10 @@ final class GraphPanel {
         return false;
     }
 
+    static boolean automaticIdle(LineMenu menu, int node) {
+        return java.util.Arrays.binarySearch(menu.view().getIntArray("auto_idle_nodes"), node) >= 0;
+    }
+
     static Component bufferFlow(LineMenu menu, Node node, Port port) {
         long[] rates = menu.view().getLongArray("graph_flows");
         var links = menu.graphDefinition().links();
@@ -304,8 +308,8 @@ final class GraphPanel {
         graphics.drawString(font, flow.label(), bounds.left() + 3, bounds.top() + 2, flow.color(), false);
     }
 
-    private static String automaticLabel(Node node, List<Node> path, Set<Integer> inferredPorts) {
-        if (!path.contains(node)) return null;
+    private static String automaticLabel(Node node, Set<Integer> nodes, Set<Integer> inferredPorts) {
+        if (!nodes.contains(node.id())) return null;
         if (node.external()) return inferredPorts.contains(node.id()) ? "mcpl.graph.auto_items" : null;
         return node.recipe().isEmpty() ? "mcpl.graph.auto_recipe" : null;
     }

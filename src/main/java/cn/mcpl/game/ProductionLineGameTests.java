@@ -58,6 +58,112 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void fixedOutletDoesNotChooseBetweenConflictingRecipes(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var manager = level.getRecipeManager();
+        var original = List.copyOf(manager.getRecipes());
+        var changed = new java.util.ArrayList<>(original);
+        var newRecipe = new mekanism.api.recipes.basic.BasicCrushingRecipe(
+              mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess.item().from(Items.COBBLESTONE, 1),
+              new ItemStack(Items.SAND));
+        changed.add(new net.minecraft.world.item.crafting.RecipeHolder<>(ResourceLocation.parse("mcpl:forward_ambiguity_test"), newRecipe));
+        var nodes = List.of(
+              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:cobblestone", "", "left", 8, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.CRUSHING),
+              new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "minecraft:gravel", "", "", "right", 162, 40));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        try {
+            manager.replaceRecipes(changed);
+            mekanism.common.recipe.MekanismRecipeType.clearCache();
+            try {
+                GraphDraft.resolve(level, nodes, links);
+                helper.fail("A fixed outlet must not resolve an upstream recipe ambiguity");
+            } catch (GraphDraft.Problem issue) {
+                helper.assertTrue(issue.node() == 2 && issue.key().equals("mcpl.graph.draft_ambiguous_recipe"), "Expected to select a recipe at the crusher");
+            }
+            var withLock = List.of(nodes.getFirst(), nodes.get(1).withRecipe("mekanism:crushing/cobblestone_to_gravel"), nodes.getLast());
+            helper.assertTrue(GraphDraft.resolve(level, withLock, links).get(1).outputItem().is(Items.GRAVEL),
+                  "An explicit recipe lock should resolve the ambiguity");
+        } finally {
+            manager.replaceRecipes(original);
+            mekanism.common.recipe.MekanismRecipeType.clearCache();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void forwardInferenceResolvesHdpeInputsAndBothProductBranches(GameTestHelper helper) {
+        var preset = LineBlueprint.builtin("hdpe_pellets").graph();
+        var nodes = preset.nodes().stream().map(node -> node.kind() == GraphDefinition.Kind.INPUT ? node
+              : node.withRecipe("").withPorts(List.of(), node.face())).toList();
+        var inferred = GraphDraft.compile(helper.getLevel(), preset.name(), nodes, preset.links(), preset.energyFaces(), Set.of(), Set.of());
+        helper.assertTrue(inferred.nodes().stream().map(GraphDefinition.Node::ports).toList()
+              .equals(preset.nodes().stream().map(GraphDefinition.Node::ports).toList()),
+              "Two configured inlets should resolve the whole branched HDPE graph");
+        var missing = nodes.stream().map(node -> node.kind() == GraphDefinition.Kind.INPUT && node.outputItem().is(Items.BAMBOO)
+              ? node.withPorts(List.of(), node.face()) : node).toList();
+        var layout = GraphDraft.preview(helper.getLevel(), missing, preset.links(), Set.of(), Set.of());
+        helper.assertTrue(layout.nodes().stream().anyMatch(node -> !node.external()
+              && node.machine() == GraphDefinition.Machine.SEPARATING && !node.ports().isEmpty())
+              && layout.nodes().stream().filter(node -> !node.external() && node.machine() == GraphDefinition.Machine.REACTING)
+                    .allMatch(node -> node.ports().isEmpty()), "A known branch should preview while the merge waits for a missing input");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void automaticInletsResolveBranchesWithoutRetuningIndependentWork(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var nodes = List.of(
+              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, "", "minecraft:cobblestone", "", "left", 8, 40),
+              new GraphDefinition.Node(2, GraphDefinition.Kind.INPUT, "", "minecraft:cobblestone", "", "back", 8, 110),
+              new GraphDefinition.Node(3, GraphDefinition.Kind.MACHINE, "minecraft:cobblestone", "minecraft:gravel", "", "", 86, 40,
+                    GraphDefinition.Machine.CRUSHING),
+              new GraphDefinition.Node(4, GraphDefinition.Kind.MACHINE, "minecraft:cobblestone", "minecraft:gravel", "", "", 86, 110,
+                    GraphDefinition.Machine.CRUSHING),
+              new GraphDefinition.Node(5, GraphDefinition.Kind.OUTPUT, "", "", "", "front", 162, 40),
+              new GraphDefinition.Node(6, GraphDefinition.Kind.OUTPUT, "", "", "", "right", 162, 75),
+              new GraphDefinition.Node(7, GraphDefinition.Kind.OUTPUT, "", "", "", "top", 162, 110));
+        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, 4), new GraphDefinition.Link(3, 5),
+              new GraphDefinition.Link(3, 6), new GraphDefinition.Link(4, 7));
+        var graph = GraphDraft.compile(helper.getLevel(), "Two automatic branches", nodes, links, GraphDefinition.EMPTY.energyFaces(),
+              Set.of(1, 2, 5, 6, 7), Set.of());
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
+        helper.assertTrue(line.graph.definition.automaticItemInputs().equals(Set.of(1, 2)), "Both inlets should be automatic");
+        for (int id : List.of(3, 4)) {
+            helper.assertTrue(line.graph.nodes.get(id).devices().installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER)
+                  .equals("mcpl.ok.installed"), "Could not install crusher");
+        }
+        var left = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var back = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
+        helper.assertTrue(back.insertItem(0, new ItemStack(Items.COBBLESTONE), false).isEmpty(), "The second inlet rejected its feed");
+        biomassTick(line, helper.getLevel());
+        var unrelated = line.graph.nodes.get(4);
+        var batch = unrelated.devices().groups().iterator().next().batch;
+        helper.assertTrue(batch != null, "The second branch should already be processing");
+        var previous = line.graph;
+        helper.assertTrue(left.insertItem(0, new ItemStack(Items.GRAVEL), true).isEmpty() && line.graph == previous,
+              "A simulated insert should leave all branches untouched");
+        helper.assertTrue(left.insertItem(0, new ItemStack(Items.GRAVEL), false).isEmpty()
+              && line.graph.nodes.get(5).definition().inputItem().is(Items.SAND)
+              && line.graph.nodes.get(6).definition().inputItem().is(Items.SAND), "Both destinations should follow the changed material");
+        helper.assertTrue(line.graph.nodes.get(4).machine() == unrelated.machine()
+              && unrelated.devices().groups().iterator().next().batch == batch
+              && line.graph.nodes.get(7).definition().inputItem().is(Items.GRAVEL), "Independent in-flight work must stay on its current recipe");
+
+        var merged = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 5));
+        var feed = line.graph.definition.nodes().stream().filter(node -> Set.of(1, 2, 3, 5).contains(node.id())).toList();
+        try {
+            GraphDraft.compile(helper.getLevel(), "Conflicting merge", feed, merged, GraphDefinition.EMPTY.energyFaces(), Set.of(5), Set.of(3, 5));
+            helper.fail("Different materials must not share one input pin");
+        } catch (GraphDraft.Problem issue) {
+            helper.assertTrue(issue.node() == 3 && issue.wire().equals(merged.get(1)), "The conflicting source wire should be reported");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void automaticItemLineSwitchesBetweenNonOreInputs(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
@@ -68,7 +174,7 @@ public final class ProductionLineGameTests {
                     GraphDefinition.Machine.CRUSHING),
               new GraphDefinition.Node(3, GraphDefinition.Kind.OUTPUT, "minecraft:gravel", "", "", "right", 162, 40));
         var graph = new GraphDefinition("Automatic stone crushing", nodes, List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3)),
-              Set.of(RelativeSide.BACK), 1);
+              Set.of(RelativeSide.BACK), Set.of(1, 3));
         var blueprint = LineBlueprint.decode(new LineBlueprint(graph).encode());
         helper.assertTrue(blueprint.graph().equals(graph) && blueprint.graph().nodes().getFirst().machine() == null,
               "Automatic inlet or port node type changed across blueprint encoding");
@@ -422,7 +528,7 @@ public final class ProductionLineGameTests {
         var registries = helper.getLevel().registryAccess();
         var current = empty.saveCustomOnly(registries);
         var outdated = current.copy();
-        outdated.getCompound("mcpl_state").putInt("version", 8);
+        outdated.getCompound("mcpl_state").putInt("version", 9);
         restored.loadWithComponents(outdated, registries);
         helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive(),
               "An outdated controller snapshot should be inactive");
@@ -433,7 +539,7 @@ public final class ProductionLineGameTests {
 
         try {
             LineBlueprint.decode("""
-                  {"version":2,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
+                  {"version":3,"graph":{"name":"","nodes":[],"links":[],"energy_faces":["back"]}}
                   """);
             helper.fail("Obsolete blueprint version was accepted");
         } catch (IllegalArgumentException expected) {
@@ -441,7 +547,7 @@ public final class ProductionLineGameTests {
         }
         try {
             LineBlueprint.decode("""
-                  {"version":3,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
+                  {"version":4,"graph":{"name":"","nodes":[],"links":[],"energy_face":"back"}}
                   """);
             helper.fail("Obsolete power binding was accepted");
         } catch (IllegalArgumentException expected) {
@@ -1240,14 +1346,12 @@ public final class ProductionLineGameTests {
 
         var rawIron = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:raw_iron"));
         var outlet = external(3, false, rawIron, "right", 160, 40);
-        var result = GraphDraft.resolve(helper.getLevel(), List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)));
-        helper.assertTrue(result.getFirst().externalPort().material().equals(rawIron)
-              && !result.getFirst().face().equals(outlet.face()), "An inlet can infer material from its outlet and must pick a compatible face");
+        expectDraftProblem(helper, List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)), "mcpl.graph.draft_need_material");
         helper.succeed();
     }
 
     @GameTest(template = "internal_test")
-    public static void evaporationWiresResolveFromEitherExternalMaterial(GameTestHelper helper) {
+    public static void evaporationWiresResolveFromInletOnly(GameTestHelper helper) {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         var brine = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:brine"));
         var lithium = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("mekanism:lithium"));
@@ -1263,12 +1367,12 @@ public final class ProductionLineGameTests {
             helper.assertTrue(waiting.awaitingMaterial() && wires.contains(waiting.wire()),
                   "Ambiguous recipes should keep the draft link and report a pending material");
         }
-        var brineLine = GraphDraft.resolve(level, List.of(inlet, tower, external(3, false, brine, "right", 160, 40)), wires);
-        helper.assertTrue(brineLine.getFirst().externalPort().material().equals(water) && brineLine.get(1).recipe().isEmpty(),
-              "Specifying brine output should infer ordinary water without locking a recipe");
-        var lithiumLine = GraphDraft.resolve(level, List.of(inlet, tower, external(3, false, lithium, "right", 160, 40)), wires);
-        helper.assertTrue(lithiumLine.getFirst().externalPort().material().equals(brine) && lithiumLine.get(1).recipe().isEmpty(),
-              "Specifying lithium output should infer ordinary brine, ignoring equivalent flowing brine");
+        expectDraftProblem(helper, List.of(inlet, tower, external(3, false, brine, "right", 160, 40)), wires,
+              "mcpl.graph.draft_need_material");
+        expectDraftProblem(helper, List.of(inlet, tower, external(3, false, lithium, "right", 160, 40)), wires,
+              "mcpl.graph.draft_need_material");
+        var byWater = GraphDraft.resolve(level, List.of(external(1, true, water, "left", 10, 40), tower, outlet), wires);
+        helper.assertTrue(byWater.getLast().externalPort().material().equals(brine), "Water should resolve downstream to brine");
         var byInput = GraphDraft.resolve(level, List.of(external(1, true, brine, "left", 10, 40), tower, outlet), wires);
         helper.assertTrue(byInput.getLast().externalPort().material().equals(lithium),
               "Specifying brine input should infer lithium output");
@@ -1321,18 +1425,19 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void unboundQuintuplingBlueprintSwitchesBothItemPorts(GameTestHelper helper) {
         var preset = LineBlueprint.builtin("ore_5x").graph();
-        var draft = preset.nodes().stream().map(node -> node.withRecipe("").withPorts(List.of(), node.face())).toList();
+        var draft = preset.nodes().stream().map(node -> node.kind() == GraphDefinition.Kind.INPUT && node.id() != 1
+              ? node : node.withRecipe("").withPorts(List.of(), node.face())).toList();
         var graph = GraphDraft.compile(helper.getLevel(), "Unbound quintuple ore", draft, preset.links(), preset.energyFaces(),
               java.util.Set.of(), java.util.Set.of());
-        helper.assertTrue(graph.automaticItemOutput() == 14 && graph.automaticItemPath().size() == 10,
+        helper.assertTrue(graph.automaticItemPort(14) && GraphDefinition.downstream(graph.links(), graph.automaticItemInputs()).size() == 10,
               "The automatic inlet and outlet were not paired through the complete processing chain");
-        helper.assertTrue(graph.inferredPorts().size() == 6 && graph.nodes().stream().noneMatch(node -> !node.recipe().isEmpty()),
-              "The fivefold graph should derive all external materials and machine recipes from wiring");
+        helper.assertTrue(graph.inferredPorts().equals(Set.of(1, 14)) && graph.nodes().stream().noneMatch(node -> !node.recipe().isEmpty()),
+              "The fivefold graph should retain fixed reagents and infer all machine recipes");
         helper.assertTrue(graph.nodes().stream().anyMatch(node -> node.external() && node.externalPort().material().fluid() == Fluids.WATER),
-              "An inferred water inlet should use ordinary source water");
+              "The fixed water inlet should use ordinary source water");
         var disconnected = new GraphDefinition(graph.name(), graph.nodes(), preset.links().stream().filter(link -> link.to() != 14).toList(),
-              preset.energyFaces(), preset.automaticItemInput());
-        helper.assertTrue(disconnected.automaticItemInput() == 0 && disconnected.nodes().equals(graph.nodes()),
+              preset.energyFaces(), preset.inferredPorts());
+        helper.assertTrue(!disconnected.automaticItemPort(14) && disconnected.nodes().equals(graph.nodes()),
               "An inactive automatic binding should preserve its typed graph and allow editing");
         var line = loadTestBlueprint(helper, new LineBlueprint(graph));
         var inletFace = graph.nodes().stream().filter(node -> node.id() == 1).findFirst().orElseThrow().side().getDirection(line.facing());
@@ -1375,7 +1480,7 @@ public final class ProductionLineGameTests {
                   "The mismatch should identify the original inlet wire and first unavailable machine");
         }
         var forcedGold = constrainOre(helper, original, goldOre);
-        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticItemInput() == 0
+        helper.assertTrue(forcedGold.links().equals(originalLinks) && forcedGold.automaticItemInputs().isEmpty()
               && forcedGold.nodes().getLast().inputItem().is(Items.GOLD_INGOT), "A fixed material should recompile along the existing wires");
         helper.assertTrue(oreIn(line).insertItem(0, new ItemStack(Blocks.IRON_ORE), false).isEmpty(), "Could not load the current ore");
         try {
@@ -1398,7 +1503,7 @@ public final class ProductionLineGameTests {
         var fixedOutput = GraphDraft.compile(helper.getLevel(), original.name(), forcedGold.nodes(), originalLinks, original.energyFaces(),
               java.util.Set.of(1), java.util.Set.of(1));
         line.replaceGraph(fixedOutput);
-        helper.assertTrue(fixedOutput.automaticItemInput() == 1 && !fixedOutput.automaticItemPort(14)
+        helper.assertTrue(fixedOutput.automaticItemInputs().contains(1) && !fixedOutput.automaticItemPort(14)
               && !oreIn(line).isItemValid(0, new ItemStack(Blocks.IRON_ORE)) && oreIn(line).isItemValid(0, new ItemStack(Blocks.GOLD_ORE)),
               "An automatic inlet must honor a fixed output");
         var inferredOutput = GraphDraft.compile(helper.getLevel(), fixedOutput.name(), fixedOutput.nodes(), fixedOutput.links(),
@@ -1416,8 +1521,7 @@ public final class ProductionLineGameTests {
     private static GraphDefinition constrainOre(GameTestHelper helper, GraphDefinition graph, GraphMaterial ore) {
         var nodes = graph.nodes().stream().map(node -> node.id() == 1
               ? node.withPorts(List.of(new GraphDefinition.Port(GraphDefinition.OUT, false, ore)), node.face()) : node).toList();
-        var affected = graph.automaticItemPath().stream().filter(node -> node.id() != 1).map(GraphDefinition.Node::id)
-              .collect(java.util.stream.Collectors.toSet());
+        var affected = GraphDefinition.downstream(graph.links(), Set.of(1));
         return GraphDraft.compile(helper.getLevel(), graph.name(), nodes, graph.links(), graph.energyFaces(), java.util.Set.of(14), affected);
     }
 
@@ -1445,7 +1549,7 @@ public final class ProductionLineGameTests {
         var graph = line.graph.definition;
         var selected = line.graph.nodes.get(10).execution().recipe();
         line.replaceGraph(new GraphDefinition(graph.name(), graph.nodes().stream().map(node -> node.id() == 10 ? node.withRecipe(selected) : node).toList(),
-              graph.links(), graph.energyFaces(), graph.automaticItemInput()));
+              graph.links(), graph.energyFaces(), graph.inferredPorts()));
         helper.assertTrue(!oreIn(line).insertItem(0, copper, false).isEmpty(), "An incompatible locked recipe must reject a material switch");
         line.replaceGraph(graph);
         helper.assertTrue(oreIn(line).insertItem(0, copper, false).isEmpty(), "Unlocking the recipe did not permit a new ore");
@@ -2089,7 +2193,7 @@ public final class ProductionLineGameTests {
             helper.assertTrue(builtin.nodes().stream().flatMap(node -> node.ports().stream()).noneMatch(port -> port.discard() || port.overflow()),
                   "The built-in blueprint must keep byproducts: " + id);
             if (id.startsWith("ore_")) {
-                helper.assertTrue(builtin.automaticItemPort(builtin.automaticItemInput()) && builtin.automaticItemPort(builtin.automaticItemOutput()),
+                helper.assertTrue(builtin.automaticItemInputs().equals(Set.of(1)) && builtin.automaticItemPort(14),
                       "The ore input and output must still support automatic switching: " + id);
             }
             line.replaceGraph(GraphDefinition.EMPTY);

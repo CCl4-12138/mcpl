@@ -55,10 +55,8 @@ final class LineDashboard {
         chemicalTanks.clear();
         var ports = menu.ports().stream().filter(port -> port.medium() != TransmissionType.ENERGY).toList();
         var definition = menu.graphDefinition();
-        int output = definition.automaticItemOutput();
-        automaticItems = definition.automaticItemInput() == 0 ? Set.of() : definition.inferredPorts().contains(output)
-              ? Set.of(Integer.toString(definition.automaticItemInput()), Integer.toString(output))
-              : Set.of(Integer.toString(definition.automaticItemInput()));
+        automaticItems = ports.stream().filter(port -> definition.automaticItemPort(Integer.parseInt(port.key())))
+              .map(LinePort::key).collect(java.util.stream.Collectors.toSet());
         inputs = ports.stream().filter(LinePort::input).toList();
         outputs = ports.stream().filter(port -> !port.input()).toList();
         for (LinePort port : ports) {
@@ -187,7 +185,7 @@ final class LineDashboard {
     static Component faceLabel(String face) { return Component.translatable("mcpl.side.face." + face); }
 
     private Component name(LinePort port) {
-        if (automaticItems.contains(port.key()) && menu.view().getBoolean("auto_items_idle")) {
+        if (automaticItems.contains(port.key()) && GraphPanel.automaticIdle(menu, Integer.parseInt(port.key()))) {
             return Component.translatable("mcpl.graph.auto_item_short");
         }
         return switch (port.medium()) {

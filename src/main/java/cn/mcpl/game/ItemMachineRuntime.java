@@ -35,7 +35,7 @@ final class ItemMachineRuntime {
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
     ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, ResourceLocation recipeId,
-          ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous, boolean sameStores) {
+          ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous) {
         this.host = host;
         this.devices = devices;
         this.node = node;
@@ -46,8 +46,8 @@ final class ItemMachineRuntime {
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
         long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
-        input = sameStores && previous != null ? previous.input : new Tank(capacity, maximum);
-        output = sameStores && previous != null ? previous.output : new Tank(capacity, maximum);
+        input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem) ? previous.input : new Tank(capacity, maximum);
+        output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem) ? previous.output : new Tank(capacity, maximum);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
     }
 
@@ -55,13 +55,6 @@ final class ItemMachineRuntime {
         var holder = GraphRecipes.holder(level, machine, id);
         var actual = holder == null ? null : holder.value();
         return actual instanceof ItemStackToItemStackRecipe recipe && recipe.getType() == GraphRecipes.recipeType(machine) ? recipe : null;
-    }
-
-    static ItemStack recipeOutput(Level level, ResourceLocation id, Machine machine, ItemStack ingredient) {
-        var recipe = recipe(level, id, machine);
-        if (recipe == null) return ItemStack.EMPTY;
-        long needed = recipe.getInput().getNeededAmount(ingredient);
-        return needed <= 0 || needed > ingredient.getMaxStackSize() ? ItemStack.EMPTY : recipe.getOutput(ingredient.copyWithCount((int) needed));
     }
 
     Process recipe(Level level) {

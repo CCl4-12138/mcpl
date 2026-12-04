@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "graph": {
     "name": "Fissile Fuel",
     "energy_faces": ["front", "back", "left", "right", "top", "bottom"],

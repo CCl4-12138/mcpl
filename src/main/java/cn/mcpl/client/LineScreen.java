@@ -151,7 +151,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             if (automatic) {
                 var title = Component.translatable(node.kind() == GraphDefinition.Kind.INPUT ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet");
                 var face = LineDashboard.faceLabel(node.face());
-                return menu.view().getBoolean("auto_items_idle") ? List.of(title, amount, face)
+                return GraphPanel.automaticIdle(menu, node.id()) ? List.of(title, amount, face)
                       : List.of(title, item.getHoverName(), amount, face);
             }
             return node.external() ? List.of(item.getHoverName(), amount, LineDashboard.faceLabel(node.face()))

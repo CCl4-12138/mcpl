@@ -457,7 +457,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.put("graph", graph.definitionTag());
-        view.putBoolean("auto_items_idle", graph.automaticItemLine != null && graph.automaticItemLine.idle(graph));
+        view.putIntArray("auto_idle_nodes", graph.automaticItemLine == null ? new int[0] : graph.automaticItemLine.idleNodes(graph));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
