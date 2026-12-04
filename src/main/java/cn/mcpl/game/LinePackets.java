@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 public final class LinePackets {
     private LinePackets() {}
 
-    public record Command(int menu, long session, int sequence, int action, int target, int amount, int options, long revision) implements CustomPacketPayload {
+    public record Command(int menu, long session, int sequence, int action, int target, int amount, long options, long revision) implements CustomPacketPayload {
         static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "command"));
         static final StreamCodec<RegistryFriendlyByteBuf, Command> CODEC = StreamCodec.of(
               (buf, data) -> {
@@ -21,9 +21,9 @@ public final class LinePackets {
                   buf.writeVarInt(data.action);
                   buf.writeVarInt(data.target);
                   buf.writeVarInt(data.amount);
-                  buf.writeVarInt(data.options);
+                  buf.writeVarLong(data.options);
                   buf.writeLong(data.revision);
-              }, buf -> new Command(buf.readVarInt(), buf.readLong(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readLong()));
+              }, buf -> new Command(buf.readVarInt(), buf.readLong(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarLong(), buf.readLong()));
         @Override public Type<Command> type() { return TYPE; }
     }
 
@@ -108,7 +108,7 @@ public final class LinePackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("23");
+        var registrar = event.registrar("24");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);

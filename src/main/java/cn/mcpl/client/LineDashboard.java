@@ -32,7 +32,7 @@ final class LineDashboard {
     private static final int TEXT = 0xff333333;
     private static final int TANK_Y = 33;
     private static final int TANK_WIDTH = 18;
-    private static final int TANK_HEIGHT = 52;
+    private static final int TANK_HEIGHT = 42;
     private static final int PORT_SPACING = 24;
     private static final int GRAPH_INPUT_X = 9;
     private static final int GRAPH_OUTPUT_X = 143;
@@ -113,7 +113,9 @@ final class LineDashboard {
                 addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.ITEM) {
                 screen.addGraphSlot(addWidget, node, node.externalPort(), x, 52);
+                continue;
             }
+            addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x - 1, TANK_Y + TANK_HEIGHT + 1));
         }
     }
 
@@ -139,7 +141,7 @@ final class LineDashboard {
         if (result.startsWith("mcpl.error.")) return result;
         if (view.getLong("session") == 0) return "mcpl.reason.idle";
         if (menu.graphDefinition().nodes().isEmpty()) return "mcpl.line.empty";
-        if (view.getBoolean("paused")) return "mcpl.status.paused";
+        if (view.getBoolean("paused")) return result.equals("mcpl.ok.dumped") ? result : "mcpl.status.paused";
         if (!view.getBoolean("enabled")) return "mcpl.dashboard.redstone_wait";
         if (view.getBoolean("output_active")) return "mcpl.dashboard.producing";
         if (view.getBoolean("processing")) return "mcpl.dashboard.processing";

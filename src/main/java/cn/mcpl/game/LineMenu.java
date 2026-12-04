@@ -100,7 +100,7 @@ public final class LineMenu extends AbstractContainerMenu {
         }
         view = state;
     }
-    public LinePackets.Command request(int action, int target, int amount, int options) {
+    public LinePackets.Command request(int action, int target, int amount, long options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
     }
 
@@ -181,10 +181,11 @@ public final class LineMenu extends AbstractContainerMenu {
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP)
               && packet.revision() != line.graphRevision()) return;
-        lastSequence = packet.sequence();
         int target = packet.target();
         int count = packet.amount();
-        int settings = packet.options();
+        int settings = (int) packet.options();
+        if (packet.action() != GRAPH_DUMP && settings != packet.options()) return;
+        lastSequence = packet.sequence();
         if (packet.action() == MOVE_PLAYER_ITEM) {
             quickMoveStack(player, target);
             broadcastChanges();
@@ -253,8 +254,11 @@ public final class LineMenu extends AbstractContainerMenu {
                 resultNode = nodeKey(target);
                 yield line.setRotaryMode(target - GRAPH_TARGET, settings);
             }
-            case GRAPH_DRAIN -> LineRecovery.graphDrain(line, target, count, getCarried(), this::setCarried);
-            case GRAPH_DUMP -> LineRecovery.graphDump(line, target, count, settings);
+            case GRAPH_DRAIN, GRAPH_DUMP -> {
+                resultNode = Integer.toString(target >>> 4);
+                yield packet.action() == GRAPH_DUMP ? LineRecovery.graphDump(line, target, count, packet.options())
+                      : LineRecovery.graphDrain(line, target, count, getCarried(), this::setCarried);
+            }
             case PACK -> line.pack(player);
             default -> "mcpl.error.selection";
         };

@@ -210,7 +210,7 @@ final class LineMachinePanel {
     private void addTankGauge(LineScreen screen, Consumer<GuiElement> addWidget, GraphDefinition.Port port, int x, GaugeType style) {
         var target = graphNode;
         int y = 63;
-        int height = 38;
+        int height = 30;
         String key = port.id();
         String capacity = key + "_capacity";
         if (port.material().medium() == Medium.FLUID) {
@@ -232,6 +232,7 @@ final class LineMachinePanel {
             };
             addWidget.accept(gauge);
         }
+        addWidget.accept(new LineTankDumpButton(screen, target, port, x - 1, y + height + 1));
     }
 
     private List<Component> tankTooltip(GraphDefinition.Node target, GraphDefinition.Port port) {
@@ -450,8 +451,8 @@ final class LineMachinePanel {
                 int x = materialX(input, i, ports.size());
                 boolean enabled = graphNode.portEnabled(pin.id());
                 if (!enabled) {
-                    graphics.fill(x - 9, 63, x + 9, 101, 0xff909090);
-                    graphics.renderOutline(x - 9, 63, 18, 38, 0xff717171);
+                    graphics.fill(x - 9, 63, x + 9, 93, 0xff909090);
+                    graphics.renderOutline(x - 9, 63, 18, 30, 0xff717171);
                 }
                 Component label = port != null && enabled ? GraphPanel.materialLabel(menu, graphNode, port)
                       : pin.media().iterator().next().nameLabel();

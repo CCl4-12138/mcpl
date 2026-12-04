@@ -5,10 +5,10 @@ import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.LineMenu;
 import java.util.List;
 import mekanism.client.gui.element.button.MekanismButton;
-import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 
@@ -19,6 +19,7 @@ final class LineTankWindow extends GuiWindow {
     private final List<String> stores;
     private final GraphDefinition.Node node;
     private final long graphRevision;
+    private final MekanismButton dump;
     private int selected;
 
     LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId, String portId) {
@@ -32,17 +33,20 @@ final class LineTankWindow extends GuiWindow {
         graphRevision = screen.getMenu().view().getLong("graph_revision");
         button(9, 25, 18, Component.literal("<"), () -> selected = Math.floorMod(selected - 1, stores.size()));
         button(131, 25, 18, Component.literal(">"), () -> selected = (selected + 1) % stores.size());
-        button(9, 61, 77, Component.translatable("mcpl.buffer.take"), () -> send(LineMenu.GRAPH_DRAIN, 0));
-        button(90, 61, 59, Component.translatable("mcpl.buffer.dump"), this::confirmDump);
+        button(9, 61, 77, Component.translatable("mcpl.buffer.take"), this::drain);
+        dump = button(90, 61, 59, Component.translatable("mcpl.buffer.dump"),
+              () -> LineTankDumpButton.confirm(screen, node, port(), towerId, amount(), graphRevision));
     }
 
-    private void button(int x, int y, int width, Component label, Runnable action) {
-        addChild(new MekanismButton(screen, relativeX + x, relativeY + y, width, 16, label,
-              (button, mx, my) -> { action.run(); return true; }));
+    private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
+        var button = new MekanismButton(screen, relativeX + x, relativeY + y, width, 16, label,
+              (source, mx, my) -> { action.run(); return true; });
+        addChild(button);
+        return button;
     }
 
-    private int selection() {
-        return node.portSelection(node.port(stores.get(selected)));
+    private GraphDefinition.Port port() {
+        return node.port(stores.get(selected));
     }
 
     private long amount() {
@@ -56,23 +60,9 @@ final class LineTankWindow extends GuiWindow {
         return 0;
     }
 
-    private Component label() {
-        return GraphPanel.materialLabel(screen.getMenu(), node, node.port(stores.get(selected)));
-    }
-
-    private void confirmDump() {
-        long amount = amount();
-        if (amount <= 0 || amount > Integer.MAX_VALUE) return;
-        int index = selection();
-        GuiConfirmationDialog.show(screen, Component.translatable("mcpl.buffer.dump_confirm", label(), amount),
-              () -> send(LineMenu.GRAPH_DUMP, index, (int) amount), GuiConfirmationDialog.DialogType.DANGER);
-    }
-
-    private void send(int action, int options) { send(action, selection(), options); }
-
-    private void send(int action, int selection, int options) {
+    private void drain() {
         if (graphRevision == screen.getMenu().view().getLong("graph_revision")) {
-            screen.send(action, selection, towerId, options);
+            screen.send(LineMenu.GRAPH_DRAIN, node.portSelection(port()), towerId, 0);
         }
     }
 
@@ -81,10 +71,17 @@ final class LineTankWindow extends GuiWindow {
         String title = node.machine() == GraphDefinition.Machine.EVAPORATING
               ? towerId == 0 ? "mcpl.tower.node_tanks" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";
         line(graphics, Component.translatable(title), 9);
-        line(graphics, label(), 29);
-        line(graphics, Component.literal(amount() + " mB"), 46);
-        String result = screen.getMenu().view().getString("result");
-        line(graphics, Component.translatable(result.isEmpty() ? "mcpl.recover.needs_pause" : result), 85);
+        var view = screen.getMenu().view();
+        long stock = amount();
+        String reason = LineTankDumpButton.unavailableReason(screen, port(), stock, graphRevision);
+        dump.active = reason == null;
+        dump.setTooltip(reason == null ? null : Tooltip.create(Component.translatable(reason)));
+        line(graphics, GraphPanel.materialLabel(screen.getMenu(), node, port()), 29);
+        line(graphics, Component.literal(stock + " mB"), 46);
+        String result = Integer.toString(node.id()).equals(view.getString("result_node")) ? view.getString("result") : "";
+        if (!result.isEmpty() || !view.getBoolean("paused")) {
+            line(graphics, Component.translatable(result.isEmpty() ? "mcpl.recover.needs_pause" : result), 85);
+        }
     }
 
     private void line(GuiGraphics graphics, Component component, int y) {

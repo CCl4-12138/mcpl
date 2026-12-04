@@ -9,6 +9,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.authlib.GameProfile;
 import com.mojang.serialization.JsonOps;
+import io.netty.buffer.Unpooled;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -31,6 +32,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -330,6 +332,43 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void transportConservesWaterAcrossCombinedBranches(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var nodes = List.of(external(1, true, water, "left", 10, 40), external(2, true, water, "back", 10, 90),
+              external(3, false, water, "front", 160, 40), external(4, false, water, "right", 160, 90));
+        var links = List.of(new GraphDefinition.Link(1, 3).withPriority(10), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, 4));
+        line.replaceGraph(new GraphDefinition("Combined water branches", nodes, links));
+        var graph = line.graph;
+        var first = graph.nodes.get(1).output();
+        var second = graph.nodes.get(2).output();
+        var preferred = graph.nodes.get(3).input();
+        var other = graph.nodes.get(4).input();
+        preferred.insert(preferred.capacity() - 40, false);
+        other.insert(other.capacity() - 120, false);
+        first.insert(100, false);
+        second.insert(60, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 40 && graph.moved(1) == 0 && graph.moved(2) == 60 && graph.moved(3) == 60
+              && first.amount() == 0 && second.amount() == 0 && preferred.space() == 0 && other.space() == 0,
+              "Full preferred branch did not route remaining water through both equal-priority links");
+
+        first.insert(25, false);
+        second.insert(15, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(first.amount() == 25 && second.amount() == 15 && graph.moved(2) == 0 && graph.moved(3) == 0,
+              "Full outlets consumed or reported water that never moved");
+        other.extract(30, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(2) == 15 && graph.moved(3) == 15 && first.amount() == 10 && second.amount() == 0 && other.space() == 0,
+              "Reopened outlet did not fairly divide the available space");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void recipeReplacementKeepsInFlightBatchAndAppliesOnlyToNewWork(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "enrichment");
@@ -573,6 +612,111 @@ public final class ProductionLineGameTests {
         helper.assertTrue(LineRecovery.graphDump(line, water, 0, 2_500).equals("mcpl.error.selection")
               && LineRecovery.graphDump(line, water, 0, 1_500).equals("mcpl.ok.dumped") && tank.amount() == 0,
               "Tank dump ignored the confirmed quantity");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void dumpCommandTargetsOnlyTheConfirmedTank(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var brine = material(Medium.FLUID, "mekanism:brine");
+        var oxygen = material(Medium.CHEMICAL, "mekanism:oxygen");
+        var waste = material(Medium.CHEMICAL, "mekanism:spent_nuclear_waste");
+        var towerNode = graphMachine(1, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40);
+        var outlet = external(2, false, oxygen, "front", 160, 40);
+        var protectedOutlet = external(3, false, waste, "right", 160, 90);
+        line.replaceGraph(new GraphDefinition("Tank dump", List.of(towerNode, outlet, protectedOutlet), List.of()));
+        line.togglePause();
+        var towers = line.graph.nodes.get(1);
+        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, Integer.MAX_VALUE);
+        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, Integer.MAX_VALUE);
+        towers.towers().towers.put(1, first);
+        towers.towers().towers.put(2, second);
+        first.input.insert(21, false);
+        first.output.insert(55, false);
+        second.output.insert(80, false);
+        var oxygenTank = line.graph.nodes.get(2).input();
+        oxygenTank.insert(450, false);
+        var wasteTank = line.graph.nodes.get(3).input();
+        wasteTank.insert(99, false);
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = towerNode.portSelection(towerNode.port(GraphDefinition.OUT));
+        menu.command(player, menu.request(LineMenu.GRAPH_DUMP, target, 1, 55));
+        helper.assertTrue(first.output.amount() == 0 && second.output.amount() == 80 && first.input.amount() == 21,
+              "Single tower dump affected other tanks");
+
+        var chemistry = menu.request(LineMenu.GRAPH_DUMP, outlet.portSelection(outlet.externalPort()), 0, 450);
+        menu.command(player, new LinePackets.Command(chemistry.menu(), chemistry.session(), chemistry.sequence(),
+              chemistry.action(), chemistry.target(), chemistry.amount(), chemistry.options(), chemistry.revision() - 1));
+        helper.assertTrue(oxygenTank.amount() == 450, "A stale graph revision could dump a chemical outlet");
+        menu.command(player, chemistry);
+        menu.command(player, menu.request(LineMenu.GRAPH_DUMP, protectedOutlet.portSelection(protectedOutlet.externalPort()), 0, 99));
+        helper.assertTrue(oxygenTank.amount() == 0 && wasteTank.amount() == 99 && oxygen.canDump() && !waste.canDump(),
+              "Chemical dump or waste protection did not match the UI");
+
+        first.output.insert(1_500_000_000, false);
+        second.output.insert(1_500_000_000, false);
+        long all = towers.output().amount();
+        helper.assertTrue(all > Integer.MAX_VALUE, "The fixture did not exceed the old message limit");
+        var request = menu.request(LineMenu.GRAPH_DUMP, target, 0, all);
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        try {
+            LinePackets.Command.CODEC.encode(buf, request);
+            var decoded = LinePackets.Command.CODEC.decode(buf);
+            helper.assertTrue(decoded.equals(request), "Large dump confirmation did not survive packet encoding");
+            menu.command(player, decoded);
+        } finally {
+            buf.release();
+        }
+        helper.assertTrue(first.output.amount() == 0 && second.output.amount() == 0 && first.input.amount() == 21 && wasteTank.amount() == 99,
+              "Aggregate tower dump did not empty only the product tanks");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void dumpingReactionByproductKeepsTheInFlightBatch(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var reactor = LineBlueprint.builtin("hdpe_pellets").graph().nodes().stream().filter(node -> node.id() == 5).findFirst().orElseThrow();
+        line.replaceGraph(new GraphDefinition("Reaction dump", List.of(reactor), List.of()));
+        var machine = line.graph.nodes.get(5);
+        var type = Type.REACTION_CHAMBER;
+        helper.assertTrue(machine.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install the reaction chamber");
+        var operation = GraphRecipes.resolve(helper.getLevel(), reactor);
+        operation.inputs().forEach((port, quantity) -> machine.tanks().get(port).insert(quantity, false));
+        long produced = operation.outputs().get(GraphRecipes.SECONDARY);
+        var ethene = machine.tanks().get(GraphRecipes.SECONDARY);
+        ethene.insert(70, false);
+        line.battery.add(line.battery.capacity(), false);
+        line.graph.tick(line, helper.getLevel());
+        var group = machine.devices().groups().iterator().next();
+        var batch = group.batch;
+        helper.assertTrue(batch != null && batch.remaining() == 1 && ethene.amount() == 70 && ethene.reserved() == produced,
+              "Reaction did not start with a reserved chemical output");
+
+        line.togglePause();
+        var progress = batch.state();
+        int selection = reactor.portSelection(reactor.port(GraphRecipes.SECONDARY));
+        helper.assertTrue(LineRecovery.graphDump(line, selection, 0, 70).equals("mcpl.ok.dumped"),
+              "Could not dump the existing reaction byproduct");
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(group.batch == batch && batch.state().equals(progress) && ethene.amount() == 0 && ethene.reserved() == produced,
+              "Dumping stock changed the paused batch or released its reservation");
+        line.togglePause();
+        for (int tick = 0; tick <= batch.period(); tick++) line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(group.batch == null && ethene.amount() == produced && ethene.reserved() == 0
+              && machine.output().amount() == operation.outputs().get(GraphDefinition.OUT),
+              "The resumed batch did not settle both of its outputs exactly once");
         helper.succeed();
     }
 

@@ -60,6 +60,14 @@ public record GraphMaterial(Medium medium, ResourceLocation id) {
         };
     }
 
+    public boolean canDump() {
+        return switch (medium) {
+            case ITEM -> false;
+            case FLUID -> true;
+            case CHEMICAL -> ChemicalDisposal.canDiscard(new ChemicalStack(chemical(), 1));
+        };
+    }
+
     Tank newTank(long capacity) {
         return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, this::chemical) : new Tank(capacity);
     }

@@ -163,7 +163,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
           }));
     }
 
-    private long graphCount(GraphDefinition.Node node, String key) {
+    long graphCount(GraphDefinition.Node node, String key) {
         return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(key);
     }
 
@@ -200,7 +200,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     void refreshMachinePanel() { openPage(Page.MACHINE); }
 
-    void send(int action, int target, int count, int options) {
+    void send(int action, int target, int count, long options) {
         if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
     }
     @Override public boolean mouseClicked(double x, double y, int button) {

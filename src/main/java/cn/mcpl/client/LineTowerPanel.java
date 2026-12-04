@@ -77,6 +77,8 @@ final class LineTowerPanel {
         rows.clear();
         addWidget.accept(gauge(screen, true, 14));
         addWidget.accept(gauge(screen, false, 133));
+        addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.IN), 13, 91));
+        addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.OUT), 132, 91));
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
               .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), Component.translatable("mcpl.tower.heater_help")))
@@ -122,7 +124,7 @@ final class LineTowerPanel {
         var tank = isInput ? input : output;
         var style = GaugeType.STANDARD.with(isInput ? DataType.INPUT : DataType.OUTPUT);
         String key = isInput ? GraphDefinition.IN : GraphDefinition.OUT;
-        return new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, 48, 18, 50) {
+        return new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, 48, 18, 42) {
             @Override public List<Component> getTooltipText() {
                 var name = GraphPanel.materialLabel(menu, graphNode, graphNode.port(key));
                 var amount = Component.translatable("mcpl.gauge.amount", tankView().getLong(key), capacity(isInput));
