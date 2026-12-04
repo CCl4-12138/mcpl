@@ -12,7 +12,7 @@ public final class DeviceGroup {
         }
 
         public Spec {
-            if (type.isBlank() || speed < 0 || speed > 8 || energy < 0 || energy > 8 || tier < 0 || tier > 4
+            if (type.isBlank() || speed < 0 || speed > 8 || energy < 0 || energy > 8 || tier < 0 || tier > 8
                   || chemical < 0 || chemical > 8) {
                 throw new IllegalArgumentException("Invalid device specification");
             }

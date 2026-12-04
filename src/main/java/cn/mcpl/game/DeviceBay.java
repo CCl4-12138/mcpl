@@ -367,7 +367,7 @@ final class DeviceBay {
     }
 
     String convertFactoryGroups(Type type, List<FactoryInstallers.Target> plan, int from) {
-        if (!type.supportsFactories() || !accepts(type) || plan.isEmpty() || from < 0 || from > 3) return "mcpl.error.selection";
+        if (!accepts(type) || plan.isEmpty() || from < 0 || from >= type.tierCount() - 1) return "mcpl.error.selection";
         record Conversion(Group source, Spec destination, int count) {}
         var changes = new ArrayList<Conversion>();
         var newGroups = new HashSet<Spec>();

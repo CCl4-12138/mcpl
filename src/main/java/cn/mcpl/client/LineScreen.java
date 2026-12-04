@@ -15,7 +15,6 @@ import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.render.MekanismRenderer;
 import mekanism.common.lib.transmitter.TransmissionType;
-import mekanism.common.item.ItemTierInstaller;
 import mekanism.common.util.MekanismUtils;
 import mekanism.common.util.MekanismUtils.ResourceType;
 import net.minecraft.client.gui.GuiGraphics;
@@ -277,7 +276,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
             if (machine.depositFromInventory(slotId)) return;
-            if (machine.type().supportsFactories() && slot.getItem().getItem() instanceof ItemTierInstaller) {
+            if (machine.type().installerSource(slot.getItem()) >= 0) {
                 send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
                 return;
             }

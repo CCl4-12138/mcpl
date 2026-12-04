@@ -7,6 +7,8 @@ import java.util.Set;
 import mekanism.api.Upgrade;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.component.UpgradeAware;
+import mekanism.common.block.attribute.Attribute;
+import mekanism.common.block.attribute.AttributeEnergy;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.content.blocktype.FactoryType;
@@ -18,8 +20,10 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public final class MekDevices {
     private MekDevices() {}
@@ -79,29 +83,49 @@ public final class MekDevices {
                 default -> null;
             };
         }
-        public boolean supportsFactories() { return factoryType() != null; }
+        public boolean supportsFactories() { return factoryItem(1) != Items.AIR; }
+
+        private Item factoryItem(int tier) {
+            FactoryType nativeFactory = factoryType();
+            if (tier <= MekAddonFactories.STANDARD_COUNT && nativeFactory != null) {
+                return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], nativeFactory).asItem();
+            }
+            return MekAddonFactories.factory(this, nativeFactory, tier);
+        }
+
         public Item item(int tier) {
             if (tier == 0) return item();
-            if (!supportsFactories()) throw new IllegalArgumentException("Device has no factory tiers");
-            return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], factoryType()).asItem();
+            Item factory = tier > 0 && tier <= MekAddonFactories.MAX_TIER ? factoryItem(tier) : Items.AIR;
+            if (factory == Items.AIR) throw new IllegalArgumentException("Unavailable factory tier");
+            return factory;
         }
 
         int tierOf(ItemStack stack) {
             if (stack.is(item())) return 0;
-            if (supportsFactories()) {
-                for (int tier = 1; tier <= FactoryTier.values().length; tier++) {
-                    if (stack.is(item(tier))) return tier;
-                }
+            for (int tier = 1; tier <= MekAddonFactories.MAX_TIER; tier++) {
+                Item factory = factoryItem(tier);
+                if (factory == Items.AIR) break;
+                if (stack.is(factory)) return tier;
             }
             return -1;
         }
 
         public int tierCount() {
-            return supportsFactories() ? 1 + FactoryTier.values().length : 1;
+            int tier = 1;
+            while (tier <= MekAddonFactories.MAX_TIER && factoryItem(tier) != Items.AIR) tier++;
+            return tier;
         }
 
         public int channels(int tier) {
-            return tier == 0 ? 1 : FactoryTier.values()[tier - 1].processes;
+            return 1 + tier * 2;
+        }
+
+        public int installerSource(ItemStack stack) {
+            for (int from = 0, last = tierCount() - 1; from < last; from++) {
+                Item installer = factoryInstaller(from);
+                if (installer != Items.AIR && ItemStack.isSameItemSameComponents(new ItemStack(installer), stack)) return from;
+            }
+            return -1;
         }
         public boolean supports(Upgrade upgrade) {
             return switch (upgrade) {
@@ -113,7 +137,7 @@ public final class MekDevices {
             };
         }
         public boolean valid(Spec spec) {
-            return path.equals(spec.type()) && (spec.tier() == 0 || supportsFactories()) && (standard || spec.speed() == 0 && spec.energy() == 0)
+            return path.equals(spec.type()) && (spec.tier() == 0 || factoryItem(spec.tier()) != Items.AIR) && (standard || spec.speed() == 0 && spec.energy() == 0)
                   && (supports(Upgrade.CHEMICAL) || spec.chemical() == 0) && (filter || !spec.filter()) && (muffling || !spec.muffling());
         }
 
@@ -122,6 +146,9 @@ public final class MekDevices {
         }
 
         public long capacity(Spec spec) {
+            if (spec.tier() != 0) {
+                return checked(factoryEnergy(spec).getStorage() * Math.pow(multiplier(), spec.energy() / 8.0));
+            }
             long base = switch (this) {
                 case PUMP -> MekanismConfig.storage.electricPump.get();
                 case SEPARATOR -> MekanismConfig.storage.electrolyticSeparator.get();
@@ -148,10 +175,12 @@ public final class MekDevices {
                 case NUCLEOSYNTHESIZER -> MekanismConfig.storage.antiprotonicNucleosynthesizer.get();
                 default -> 0;
             };
-            if (spec.tier() != 0) {
-                base = checked(Math.max(base * 0.5, baseUsage(this)) * channels(spec.tier()));
-            }
             return checked(base * Math.pow(multiplier(), spec.energy() / 8.0));
+        }
+
+        private AttributeEnergy factoryEnergy(Spec spec) {
+            var block = ((BlockItem) item(spec.tier())).getBlock();
+            return Attribute.get(block, AttributeEnergy.class);
         }
     }
 
@@ -283,7 +312,12 @@ public final class MekDevices {
             case 1 -> MekanismItems.ADVANCED_TIER_INSTALLER.asItem();
             case 2 -> MekanismItems.ELITE_TIER_INSTALLER.asItem();
             case 3 -> MekanismItems.ULTIMATE_TIER_INSTALLER.asItem();
-            default -> throw new IllegalArgumentException("Invalid factory installer tier");
+            default -> {
+                if (fromTier < MekAddonFactories.STANDARD_COUNT || fromTier >= MekAddonFactories.MAX_TIER) {
+                    throw new IllegalArgumentException("Invalid factory installer tier");
+                }
+                yield MekAddonFactories.installer(fromTier);
+            }
         };
     }
 
@@ -312,7 +346,8 @@ public final class MekDevices {
     }
 
     public static long stepCost(Type type, Spec spec, long recipeEnergy) {
-        return checked(Math.ceil(Math.addExact(baseUsage(type), recipeEnergy)
+        long base = spec.tier() == 0 ? baseUsage(type) : type.factoryEnergy(spec).getUsage();
+        return checked(Math.ceil(Math.addExact(base, recipeEnergy)
               * Math.pow(multiplier(), (2 * spec.speed() - spec.energy()) / 8.0)));
     }
 

@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 final class FactoryInstallers {
     static final int INSTALL_TICKS = SharedConstants.TICKS_PER_SECOND;
@@ -47,18 +48,15 @@ final class FactoryInstallers {
     }
 
     int deposit(ItemStack source) {
-        for (int tier = 0; tier < 4; tier++) {
-            var prototype = new ItemStack(MekDevices.factoryInstaller(tier));
-            if (!ItemStack.isSameItemSameComponents(prototype, source) || stock != 0 && from != tier) continue;
-            int count = Math.min(source.getCount(), prototype.getMaxStackSize() - stock);
-            if (count > 0) {
-                from = tier;
-                stock += count;
-                host.setChanged();
-            }
-            return count;
+        int tier = type.installerSource(source);
+        if (tier < 0 || (stock != 0 && from != tier)) return 0;
+        int count = Math.min(source.getCount(), source.getMaxStackSize() - stock);
+        if (count > 0) {
+            from = tier;
+            stock += count;
+            host.setChanged();
         }
-        return 0;
+        return count;
     }
 
     void withdraw(int count) {
@@ -146,7 +144,9 @@ final class FactoryInstallers {
     void load(CompoundTag data) {
         from = data.getInt("source_tier");
         stock = data.getInt("stock");
-        if (from < 0 || from > 3 || stock < 0 || stock > new ItemStack(MekDevices.factoryInstaller(from)).getMaxStackSize()) {
+        if (stock == 0) from = 0;
+        if (from < 0 || from >= type.tierCount() - 1 || stock < 0 || MekDevices.factoryInstaller(from) == Items.AIR
+              || stock > new ItemStack(MekDevices.factoryInstaller(from)).getMaxStackSize()) {
             throw new IllegalArgumentException("Invalid saved installer stack");
         }
         var targets = new ArrayList<Target>();

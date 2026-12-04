@@ -52,6 +52,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -3724,6 +3725,86 @@ public final class ProductionLineGameTests {
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(resumed.devices().forceStack(type, 1, 1, returned::set).equals("mcpl.ok.force_removed")
               && returned.get().is(type.item(1)), "Returning a factory lost its grade");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void extrasFactoryTiersAreOptionalAndPreserveWork(GameTestHelper helper) {
+        var type = Type.ENRICHER;
+        boolean loaded = ModList.get().isLoaded("mekanism_extras");
+        helper.assertTrue(type.tierCount() == (loaded ? 9 : 5), "The equipment page exposed the wrong enrichment tiers");
+        if (!loaded) {
+            helper.succeed();
+            return;
+        }
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "enrichment");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(ResourceLocation.parse("mekanism_extras:absolute_enriching_factory"));
+        var node = line.graph.nodes.get(2);
+        helper.assertTrue(item != Items.AIR && type.item(5) == item
+              && node.devices().installShared(new ItemStack(item), 1, type).equals("mcpl.ok.installed"), "Could not admit the Extra factory");
+        line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 33), false);
+        biomassTick(line, helper.getLevel());
+        var group = node.devices().groups.firstEntry().getValue();
+        helper.assertTrue(group.channels() == 11 && group.batch != null && group.batch.participants() == 11,
+              "The absolute factory did not start eleven lanes");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var resumed = restored.graph.nodes.get(2);
+        helper.assertTrue(!restored.frozen() && resumed.devices().groups.firstEntry().getValue().batch.participants() == 11,
+              "Saving and reloading lost Extra equipment or its active lanes");
+        for (int tick = 0; tick < group.batch.period(); tick++) biomassTick(restored, helper.getLevel());
+        var output = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(output.getCount() == 44 && resumed.devices().forceStack(type, 5, 1, cursor::set).equals("mcpl.ok.force_removed")
+              && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get()),
+              "The absolute factory did not produce the recipe output or return its original item");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void moreMachineReactionFactoryIsOptionalAndUsesThreeLanes(GameTestHelper helper) {
+        var type = Type.REACTION_CHAMBER;
+        boolean loaded = ModList.get().isLoaded("mekmm");
+        boolean extra = ModList.get().isLoaded("mekanism_extras");
+        helper.assertTrue(type.tierCount() == (loaded ? extra ? 9 : 5 : 1) && type.supportsFactories() == loaded,
+              "The reaction equipment page exposed tiers that are not registered");
+        if (!loaded) {
+            helper.succeed();
+            return;
+        }
+        var origin = new BlockPos(1, 1, 1);
+        var destination = new BlockPos(3, 1, 1);
+        placeGraph(helper, origin, "ethene");
+        helper.setBlock(destination, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        LineBlockEntity restored = helper.getBlockEntity(destination);
+        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(ResourceLocation.parse("mekmm:basic_pressurised_reacting_factory"));
+        var node = line.graph.nodes.get(5);
+        helper.assertTrue(item != Items.AIR && item == type.item(1)
+              && node.devices().installShared(new ItemStack(item), 1, type).equals("mcpl.ok.installed"), "Could not admit the MekMM factory");
+        node.input().insert(6, false);
+        node.tanks().get(GraphRecipes.FLUID_IN).insert(2_000, false);
+        node.tanks().get(GraphRecipes.SECOND_IN).insert(300, false);
+        biomassTick(line, helper.getLevel());
+        var factory = node.devices().groups.firstEntry().getValue();
+        helper.assertTrue(factory.channels() == 3 && factory.batch != null && factory.batch.participants() == 3 && factory.batch.period() == 100,
+              "The reaction factory did not reserve three complete native recipe operations");
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var resumed = restored.graph.nodes.get(5);
+        helper.assertTrue(!restored.frozen() && resumed.devices().groups.firstEntry().getValue().batch.participants() == 3,
+              "Saving and reloading lost the reaction factory or its reserved operations");
+        for (int tick = 0; tick < factory.batch.period(); tick++) biomassTick(restored, helper.getLevel());
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(restored.graph.portTank(6).amount() == 300 && restored.graph.portTank(7).amount() == 3
+              && resumed.devices().forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
+              && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get()),
+              "The reaction factory did not produce both outputs and return its original item");
         helper.succeed();
     }
 

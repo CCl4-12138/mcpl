@@ -331,7 +331,9 @@ final class GraphMachine {
                 int lanes = group.count() * group.channels();
                 group.batch = BatchSaves.load(entry, node, tanks, lanes);
             }
-            if (installers != null) installers.load(state.getCompound("installers"));
+            var savedInstallers = state.getCompound("installers");
+            if (installers != null) installers.load(savedInstallers);
+            else if (savedInstallers.getInt("stock") > 0) throw new IllegalArgumentException("Unavailable factory installers");
         }
     }
 }

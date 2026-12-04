@@ -401,7 +401,8 @@ final class LineMachinePanel {
     private static int upgradeX(int index) { return 52 + 32 * index; }
 
     static Component tierLabel(int tier) {
-        return tier < 5 ? Component.translatable("mcpl.factory.tier." + tier) : Component.translatable("mcpl.machine.extra_tier", tier);
+        return Component.translatableWithFallback("mcpl.factory.tier." + tier,
+              Component.translatable("mcpl.machine.extra_tier", tier).getString());
     }
 
     private record StackInfo(int count, int idle, int upgraded, int minLevel, int maxLevel) {}
