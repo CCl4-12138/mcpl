@@ -3,6 +3,7 @@ package cn.mcpl;
 import cn.mcpl.game.LineBlock;
 import cn.mcpl.game.LineBlockEntity;
 import cn.mcpl.game.LineMenu;
+import cn.mcpl.game.McplConfig;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.MenuType;
@@ -15,7 +16,9 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.flag.FeatureFlags;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -39,7 +42,8 @@ public final class McplMod {
     public static final java.util.function.Supplier<MenuType<LineMenu>> LINE_MENU = MENUS.register(CONTROLLER_ID,
           () -> new MenuType<>(LineMenu::openClient, FeatureFlags.DEFAULT_FLAGS));
 
-    public McplMod(IEventBus bus) {
+    public McplMod(IEventBus bus, ModContainer container) {
+        container.registerConfig(ModConfig.Type.SERVER, McplConfig.SPEC);
         BLOCKS.register(bus);
         ITEMS.register(bus);
         CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()

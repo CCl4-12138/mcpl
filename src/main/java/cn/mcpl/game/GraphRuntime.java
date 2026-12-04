@@ -203,6 +203,17 @@ final class GraphRuntime {
     List<DeviceBay> deviceBays() { return nodes.values().stream().map(NodeState::devices).filter(java.util.Objects::nonNull).toList(); }
     int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().towers.size()).sum(); }
 
+    Map<Tank, Long> deviceTankCapacities(DeviceBay bay) {
+        var tanks = new LinkedHashMap<Tank, Long>();
+        for (var node : nodes.values()) {
+            if (node.devices() != bay) continue;
+            node.tanks().values().forEach(tank -> tanks.put(tank, tank.capacity()));
+            portStorage.addBufferCapacities(tanks);
+            break;
+        }
+        return tanks;
+    }
+
     Tank tank(LinePort port) { return portTank(Integer.parseInt(port.key())); }
     Tank portTank(int node) { return portStorage.tank(node); }
     Tank visibleTank(NodeState node, String port) {

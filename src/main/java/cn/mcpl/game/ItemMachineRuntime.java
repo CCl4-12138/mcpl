@@ -46,7 +46,7 @@ final class ItemMachineRuntime {
         this.inputItem = inputItem;
         this.outputItem = outputItem;
         LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
-        long maximum = (long) BUFFER_CAPACITY * DeviceBay.MAX_DEVICES * FactoryTier.ULTIMATE.processes;
+        long maximum = (long) BUFFER_CAPACITY * McplConfig.HARD_NODE_DEVICE_LIMIT * FactoryTier.ULTIMATE.processes;
         input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem) ? previous.input : new Tank(capacity, maximum);
         output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem) ? previous.output : new Tank(capacity, maximum);
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;

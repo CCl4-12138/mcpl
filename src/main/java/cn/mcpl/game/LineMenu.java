@@ -36,6 +36,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_APPLY = 28;
     public static final int FACTORY_CANCEL = 29;
     public static final int STACK_REMOVE = 31;
+    public static final int REMOVE_HALF = 8;
     public static final int STACK_ALLOCATE = 32;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
@@ -198,11 +199,12 @@ public final class LineMenu extends AbstractContainerMenu {
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
             case STACK_REMOVE -> {
                 Type type = nodeType(target);
-                if (type == null || settings < 0 || settings > 4 || !getCarried().isEmpty()) {
+                int tier = settings & ~REMOVE_HALF;
+                if (type == null || tier < 0 || tier >= type.tierCount() || !getCarried().isEmpty()) {
                     yield "mcpl.error.selection";
                 }
                 resultNode = nodeKey(target);
-                yield nodeBay(target).forceStack(type, settings, count, this::setCarried);
+                yield nodeBay(target).forceStack(type, tier, count, (settings & REMOVE_HALF) != 0, this::setCarried);
             }
             case STACK_ALLOCATE -> {
                 Type type = nodeType(target);
@@ -292,9 +294,10 @@ public final class LineMenu extends AbstractContainerMenu {
         resultNode = nodeKey(node);
         Slot slot = source == -1 ? null : slots.get(source);
         ItemStack stack = slot == null ? getCarried() : slot.getItem();
-        int installed = count == 0 ? Math.min(stack.getCount(), line.deviceSlotsRemaining()) : count;
-        if (count == 0 && !stack.isEmpty() && installed == 0) return "mcpl.error.device_limit";
-        String status = nodeBay(node).installShared(stack, installed, type);
+        var bay = nodeBay(node);
+        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining()) : count;
+        if (count == 0 && !stack.isEmpty() && installed == 0) return bay.installLimit(1);
+        String status = bay.installShared(stack, installed, type);
         if (status.equals("mcpl.ok.installed")) {
             ItemStack remainder = stack.copyWithCount(stack.getCount() - installed);
             if (slot == null) setCarried(remainder);
@@ -476,7 +479,8 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.putInt("device_count", line.deviceCount());
-        view.putInt("device_limit", DeviceBay.MAX_DEVICES);
+        view.putInt("device_limit", McplConfig.controllerDeviceLimit());
+        view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
         view.put("graph", graph.definitionTag());
         var knownMaterials = graph.knownMaterials();
         var states = new CompoundTag();

@@ -21,7 +21,6 @@ import net.minecraft.world.item.ItemStack;
 
 final class DeviceBay {
     static final int MAX_GROUPS = 32;
-    static final int MAX_DEVICES = 256;
     static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
           .filter(java.util.Objects::nonNull).toList();
     final UpgradePool upgrades = new UpgradePool();
@@ -52,6 +51,15 @@ final class DeviceBay {
     }
 
     boolean accepts(Type type) { return nodeDevice == type; }
+
+    int deviceSlotsRemaining() {
+        return Math.min(host.deviceSlotsRemaining(), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
+    }
+
+    String installLimit(int count) {
+        if (count > host.deviceSlotsRemaining()) return "mcpl.error.device_limit";
+        return count > Math.max(0, McplConfig.nodeDeviceLimit() - count()) ? "mcpl.error.node_device_limit" : "";
+    }
 
     Collection<Group> groups() { return groups.values(); }
     int allocated(Type type, Upgrade upgrade) {
@@ -215,7 +223,8 @@ final class DeviceBay {
             if (admission.type() != expected) return "mcpl.error.node_machine";
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             Group destination = find(target);
-            if (count > host.deviceSlotsRemaining()) return "mcpl.error.device_limit";
+            String limit = installLimit(count);
+            if (!limit.isEmpty()) return limit;
             if (destination == null && (groups.size() >= MAX_GROUPS || nextId == Integer.MAX_VALUE)) return "mcpl.error.limit";
             var imported = MekDevices.counts(admission.spec());
             for (var entry : imported.entrySet()) {
@@ -238,15 +247,16 @@ final class DeviceBay {
     }
 
     String forceStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
+        return forceStack(type, tier, count, false, receive);
+    }
+
+    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!accepts(type)) return "mcpl.error.node_machine";
         List<Group> candidates = groups.values().stream().filter(group -> group.spec().tier() == tier).toList();
         if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
-        if (candidates.stream().anyMatch(group -> !ChemicalDisposal.canDiscard(group.batch))) {
-            return "mcpl.error.protected_material";
-        }
         ItemStack stack = new ItemStack(type.item(tier));
-        stack.setCount(Math.min(count, stack.getMaxStackSize()));
+        stack.setCount(Math.min(half ? Math.ceilDiv(count, 2) : count, stack.getMaxStackSize()));
         long capacity = capacity();
         var removals = new LinkedHashMap<Group, Integer>();
         int remaining = stack.getCount();
@@ -263,6 +273,11 @@ final class DeviceBay {
             remaining -= removed;
         }
         for (var removal : removals.entrySet()) capacity -= type.capacity(removal.getKey().spec()) * removal.getValue();
+        if (removals.entrySet().stream().anyMatch(removal -> removal.getValue() > removal.getKey().idle()
+              && !ChemicalDisposal.canDiscard(removal.getKey().batch))) {
+            return "mcpl.error.protected_material";
+        }
+        var previousCapacities = host.graph.deviceTankCapacities(this);
         host.discardEnergyAbove(capacity);
         host.battery.setCapacity(capacity);
         removals.forEach((group, removed) -> {
@@ -275,6 +290,9 @@ final class DeviceBay {
         });
         Allocation target = allocation(type);
         if (target != null && !validAllocation(type, target)) cancelAllocation(type);
+        previousCapacities.forEach((tank, previousCapacity) -> {
+            if (tank.capacity() < previousCapacity) ChemicalDisposal.trimExcess(tank);
+        });
         receive.accept(stack);
         host.setChanged();
         return "mcpl.ok.force_removed";
@@ -403,7 +421,7 @@ final class DeviceBay {
             int count = tag.getInt("count");
             total = Math.addExact(total, count);
             if (!MekDevices.type(spec.type()).valid(spec) || !accepts(MekDevices.type(spec.type()))
-                  || total > MAX_DEVICES || groups.putIfAbsent(id, new Group(new DeviceGroup(id, spec, count))) != null) {
+                  || total > McplConfig.HARD_NODE_DEVICE_LIMIT || groups.putIfAbsent(id, new Group(new DeviceGroup(id, spec, count))) != null) {
                 throw new IllegalArgumentException("Invalid saved group");
             }
             highest = Math.max(highest, id);

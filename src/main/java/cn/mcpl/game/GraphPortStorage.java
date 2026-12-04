@@ -61,6 +61,15 @@ final class GraphPortStorage {
         return Math.max(base, neighbors.getOrDefault(node, List.of()).stream().distinct().mapToLong(Tank::capacity).sum());
     }
 
+    void addBufferCapacities(Map<Tank, Long> capacities) {
+        neighbors.forEach((node, tanks) -> {
+            if (tanks.stream().anyMatch(capacities::containsKey)) {
+                Tank buffer = buffers.get(node);
+                capacities.put(buffer, buffer.capacity());
+            }
+        });
+    }
+
     Direct direct(int node) {
         var binding = direct.get(node);
         return binding != null && buffers.get(node).amount() == 0 ? binding : null;

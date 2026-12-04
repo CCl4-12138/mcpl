@@ -24,6 +24,11 @@ final class ChemicalDisposal {
 
     static boolean canDiscard(ChemicalStack stack) { return !protectedMaterial(stack); }
 
+    static void trimExcess(Tank tank) {
+        long excess = tank.amount() - Math.max(0, tank.capacity() - tank.reserved());
+        if (excess > 0 && canDiscard(tank)) tank.extract(excess, false);
+    }
+
     private static boolean protectedMaterial(ChemicalStack stack) {
         return !stack.isEmpty() && (stack.isRadioactive() || stack.is(MekanismChemicals.NUCLEAR_WASTE)
               || stack.is(MekanismChemicals.SPENT_NUCLEAR_WASTE));

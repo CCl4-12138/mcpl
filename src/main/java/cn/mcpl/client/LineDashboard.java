@@ -68,13 +68,13 @@ final class LineDashboard {
         if (view == displayed) return;
         displayed = view;
         fluidTanks.forEach((port, tank) -> {
-            long capacity = Math.max(port.capacity(view), port.amount(view));
-            long amount = port.amount(view);
+            long capacity = port.capacity(view);
+            long amount = Math.min(port.amount(view), capacity);
             int rendered = capacity <= Integer.MAX_VALUE ? (int) amount
-                  : (int) Math.round(displayedFluid(port.capacity(view)) * Math.min(1, amount / (double) Math.max(1, port.capacity(view))));
+                  : (int) Math.round(Integer.MAX_VALUE * (amount / (double) capacity));
             tank.setStack(new FluidStack(port.fluid(), rendered));
         });
-        chemicalTanks.forEach((port, tank) -> tank.setStack(new ChemicalStack(port.chemical(), port.amount(view))));
+        chemicalTanks.forEach((port, tank) -> tank.setStack(new ChemicalStack(port.chemical(), Math.min(port.amount(view), port.capacity(view)))));
     }
 
     void addGauges(LineScreen screen, Consumer<GuiElement> addWidget) {

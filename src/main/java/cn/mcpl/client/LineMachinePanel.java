@@ -31,6 +31,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
 
 final class LineMachinePanel {
     static final int WIDTH = 240;
@@ -120,6 +121,16 @@ final class LineMachinePanel {
             int selected = rank;
             int x = machineX(rank - first);
             addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 11, 61) {
+                @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
+                    if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && menu.getCarried().isEmpty()
+                          && mouseX >= getX() + borderSize() && mouseY >= getY() + borderSize()
+                          && mouseX < getRight() - borderSize() && mouseY < getBottom() - borderSize()) {
+                        useMachineSlot(selected, true);
+                        return true;
+                    }
+                    return super.mouseClicked(mouseX, mouseY, button);
+                }
+
                 @Override protected void drawContents(GuiGraphics graphics) {
                     int count = stackInfo(selected).count();
                     if (count > 0) gui().renderItemWithOverlay(graphics, new ItemStack(type().item(selected)),
@@ -127,7 +138,7 @@ final class LineMachinePanel {
                 }
             }
                   .hover(slot -> machineTooltip(selected)).setRenderHover(true)
-                  .click((element, mx, my) -> useMachineSlot(selected)));
+                  .click((element, mx, my) -> useMachineSlot(selected, false)));
             addButton(screen, addWidget, x, 82, 40, tierLabel(rank), () -> chooseTier(selected));
         }
         if (type().supportsFactories()) addInstaller(screen, addWidget);
@@ -296,7 +307,7 @@ final class LineMachinePanel {
         requestedLevel = -1;
     }
 
-    private boolean useMachineSlot(int rank) {
+    private boolean useMachineSlot(int rank, boolean half) {
         chooseTier(rank);
         if (!menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
@@ -304,7 +315,7 @@ final class LineMachinePanel {
             return true;
         }
         int count = stackInfo(rank).count();
-        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, rank);
+        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, half ? rank | LineMenu.REMOVE_HALF : rank);
         return true;
     }
 
@@ -482,8 +493,9 @@ final class LineMachinePanel {
             centered(graphics, font, label, 90, 116, 114);
         }
         var view = menu.view();
-        centered(graphics, font, Component.translatable("mcpl.machine.controller_device_count",
-              view.getInt("device_count"), view.getInt("device_limit")), WIDTH / 2, 129, WIDTH - 16);
+        var limits = Component.translatable("mcpl.machine.node_device_count", stackInfo(ALL_TIERS).count(), view.getInt("node_device_limit"))
+              .append(" · ").append(Component.translatable("mcpl.machine.controller_device_count", view.getInt("device_count"), view.getInt("device_limit")));
+        centered(graphics, font, limits, WIDTH / 2, 129, WIDTH - 16);
     }
 
     private void drawUpgrades(GuiGraphics graphics, Font font) {

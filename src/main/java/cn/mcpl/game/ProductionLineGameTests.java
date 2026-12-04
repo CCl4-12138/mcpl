@@ -515,6 +515,10 @@ public final class ProductionLineGameTests {
 
     @GameTest(template = "internal_test")
     public static void profileFullGraphAndMenu(GameTestHelper helper) {
+        withDeviceLimits(64, McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, () -> profileMaximumGraph(helper));
+    }
+
+    private static void profileMaximumGraph(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -540,11 +544,12 @@ public final class ProductionLineGameTests {
         line.replaceGraph(new GraphDefinition("Full graph profile", nodes, links));
         var type = Type.ENRICHER;
         for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
-            int count = id <= 10 ? 15 : 14;
+            int nodesLeft = GraphDefinition.MAX_NODES - id + 1;
+            int count = Math.ceilDiv(line.deviceSlotsRemaining(), nodesLeft);
             helper.assertTrue(line.graph.nodes.get(id).devices().installShared(new ItemStack(type.item(4), count), count, type)
                   .equals("mcpl.ok.installed"), "Could not install full factory fleet");
         }
-        helper.assertTrue(line.deviceCount() == DeviceBay.MAX_DEVICES, "Fixture does not reach the device limit");
+        helper.assertTrue(line.deviceCount() == McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, "Fixture does not reach the hard device limit");
         var world = helper.getLevel();
         var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
         var menu = new LineMenu(1, player.getInventory(), line);
@@ -602,7 +607,7 @@ public final class ProductionLineGameTests {
             helper.setBlock(restoredPos, McplMod.CONTROLLER.get());
             LineBlockEntity restored = helper.getBlockEntity(restoredPos);
             restored.loadWithComponents(unpackedData.copyTag(), world.registryAccess());
-            helper.assertTrue(!restored.frozen() && restored.deviceCount() == DeviceBay.MAX_DEVICES
+            helper.assertTrue(!restored.frozen() && restored.deviceCount() == McplConfig.HARD_CONTROLLER_DEVICE_LIMIT
                   && restored.graph.save().equals(line.graph.save()), "The maximum-size controller could not be restored");
             java.util.Arrays.sort(workTimes);
             java.util.Arrays.sort(menuTimes);
@@ -1481,7 +1486,7 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void factoryBuffersKeepOverflowAndReservationsAfterRemoval(GameTestHelper helper) {
+    public static void factoryBuffersTrimOverflowAndKeepReservationsAfterRemoval(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
@@ -1506,10 +1511,10 @@ public final class ProductionLineGameTests {
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var loaded = restored.graph.nodes.get(2).machine();
-        helper.assertTrue(loaded.input.amount() == 4 * base - 9 && loaded.output.amount() == 4 * base
+        helper.assertTrue(loaded.input.amount() == 3 * base && loaded.output.amount() == 3 * base - 12
               && loaded.output.capacity() == 3 * base && loaded.output.reserved() == 12 && loaded.output.space() == 0,
-              "Reloading a reduced buffer must preserve stock and active output reservations");
-        loaded.output.extract(base + 13, false);
+              "Reloading must keep only stock that fits the reduced capacity and preserve active output reservations");
+        loaded.output.extract(1, false);
         helper.assertTrue(loaded.output.space() == 1 && loaded.output.insert(2, false) == 1,
               "The buffer must accept new stock when space opens after accounting for reservations");
         helper.succeed();
@@ -3018,6 +3023,10 @@ public final class ProductionLineGameTests {
               "Rejected force removal changed a protected batch or drained energy");
         helper.assertTrue(protectedGroup.batch.cancel(), "Could not recover the protected batch inputs");
         protectedGroup.batch = null;
+        var overCapacityWaste = new ChemicalStore(() -> 5, 10, () -> MekanismChemicals.SPENT_NUCLEAR_WASTE);
+        overCapacityWaste.restore(10);
+        ChemicalDisposal.trimExcess(overCapacityWaste);
+        helper.assertTrue(overCapacityWaste.amount() == 10, "Shrinking storage must not void protected waste");
         helper.succeed();
     }
 
@@ -3462,17 +3471,19 @@ public final class ProductionLineGameTests {
 
     @GameTest(template = "internal_test")
     public static void rotaryInstallationUsesAvailableControllerSlots(GameTestHelper helper) {
+        withDeviceLimits(64, 67, () -> rotaryInstallationNearLimit(helper));
+    }
+
+    private static void rotaryInstallationNearLimit(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(pos);
         var pumps = line.graph.nodes.get(2).devices();
         int remaining = 3;
-        for (int pending = DeviceBay.MAX_DEVICES - remaining; pending > 0; ) {
-            int count = Math.min(pending, new ItemStack(Type.PUMP.item()).getMaxStackSize());
-            helper.assertTrue(pumps.installShared(new ItemStack(Type.PUMP.item(), count), count, Type.PUMP).equals("mcpl.ok.installed"),
-                  "Could not fill the controller with pump stacks");
-            pending -= count;
-        }
+        int pumpCount = McplConfig.controllerDeviceLimit() - remaining;
+        helper.assertTrue(pumps.installShared(new ItemStack(Type.PUMP.item(), pumpCount), pumpCount, Type.PUMP).equals("mcpl.ok.installed")
+              && pumps.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.error.node_device_limit"),
+              "The pump node should stop at its own cap with space still available on the controller");
         var rotary = line.graph.nodes.get(7).devices();
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = line.getBlockPos().getCenter();
@@ -3487,7 +3498,7 @@ public final class ProductionLineGameTests {
         menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, 0));
         var view = menu.buildView();
         helper.assertTrue(rotary.count() == remaining && slot.getItem().getCount() == 5
-              && view.getInt("device_count") == DeviceBay.MAX_DEVICES && view.getInt("device_limit") == DeviceBay.MAX_DEVICES,
+              && view.getInt("device_count") == 67 && view.getInt("device_limit") == 67 && view.getInt("node_device_limit") == 64,
               "Shift-install must fill the available device slots and preserve the remainder");
 
         menu.setCarried(stack.copy());
@@ -3504,7 +3515,79 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void rightClickTakesHalfAndTrimsPumpAndSharedWaterStorage(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var pump = line.graph.nodes.get(2);
+        var downstream = line.graph.nodes.get(3).input();
+        helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 9), 9, Type.PUMP).equals("mcpl.ok.installed"),
+              "Could not install nine pumps");
+        var water = line.graph.portTank(1);
+        helper.assertTrue(water != pump.input() && water.insert(10_000_000, false) == 10_000_000
+              && pump.input().insert(9_000_000, false) == 9_000_000, "The shared inlet and pump tank must start full");
+        downstream.insert(15_000, false);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = LineMenu.GRAPH_TARGET + 2;
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 8, LineMenu.REMOVE_HALF));
+        helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9 && water.amount() == 10_000_000,
+              "A stale device count must refuse removal without trimming water");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        helper.assertTrue(menu.getCarried().is(Type.PUMP.item()) && menu.getCarried().getCount() == 5 && pump.devices().count() == 4,
+              "Right-click with nine pumps should return five and keep four installed");
+        helper.assertTrue(water.amount() == 5_000_000 && water.capacity() == 5_000_000
+              && pump.input().amount() == 4_000_000 && pump.input().capacity() == 4_000_000
+              && downstream.amount() == 15_000, "Removing pumps must trim only the tanks they shrank");
+        var view = menu.buildView().getCompound("graph_nodes").getCompound("1");
+        helper.assertTrue(view.getLong(GraphDefinition.OUT) == 5_000_000 && view.getLong(GraphDefinition.OUT + "_capacity") == 5_000_000,
+              "The dashboard did not receive the trimmed balance");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void reducingConfiguredLimitsPreservesExistingControllers(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        placeGraph(helper, pos, "enrichment");
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var type = Type.ENRICHER;
+        withDeviceLimits(6, 8, () -> {
+            var node = line.graph.nodes.get(2);
+            helper.assertTrue(node.devices().installShared(new ItemStack(type.item(), 6), 6, type).equals("mcpl.ok.installed"),
+                  "Could not install the configured node maximum");
+            node.input().insert(17, false);
+            var registries = helper.getLevel().registryAccess();
+            var saved = line.saveCustomOnly(registries);
+            withDeviceLimits(2, 4, () -> {
+                restored.loadWithComponents(saved, registries);
+                var reloaded = restored.graph.nodes.get(2);
+                helper.assertTrue(!restored.frozen() && restored.deviceCount() == 6 && reloaded.input().amount() == 17
+                      && reloaded.devices().deviceSlotsRemaining() == 0, "A lower limit must leave existing equipment and stock intact");
+                var stack = new ItemStack(type.item());
+                helper.assertTrue(reloaded.devices().installShared(stack, 1, type).equals("mcpl.error.device_limit")
+                      && reloaded.devices().forceStack(type, 0, 6, true, ignored -> {}).equals("mcpl.ok.force_removed")
+                      && reloaded.devices().installShared(stack, 1, type).equals("mcpl.error.node_device_limit")
+                      && reloaded.devices().forceStack(type, 0, 3, true, ignored -> {}).equals("mcpl.ok.force_removed")
+                      && reloaded.devices().installShared(stack, 1, type).equals("mcpl.ok.installed"),
+                      "The controller must resume admitting devices below both configured limits");
+            });
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void largeGradeRetrievalKeepsRemainingProgress(GameTestHelper helper) {
+        withDeviceLimits(128, 256, () -> verifyLargeGradeRetrieval(helper));
+    }
+
+    private static void verifyLargeGradeRetrieval(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
         placeGraph(helper, origin, "fusion_fuel");
@@ -3544,5 +3627,18 @@ public final class ProductionLineGameTests {
               && cursor.get().getCount() == 6 && reloadedPump.devices().groups.isEmpty() && reloadedPump.output().reserved() == 0,
               "The remaining machines did not come off on the next click");
         helper.succeed();
+    }
+
+    private static void withDeviceLimits(int node, int controller, Runnable test) {
+        int previousNode = McplConfig.nodeDeviceLimit();
+        int previousController = McplConfig.controllerDeviceLimit();
+        McplConfig.NODE_DEVICES.set(node);
+        McplConfig.CONTROLLER_DEVICES.set(controller);
+        try {
+            test.run();
+        } finally {
+            McplConfig.NODE_DEVICES.set(previousNode);
+            McplConfig.CONTROLLER_DEVICES.set(previousController);
+        }
     }
 }
