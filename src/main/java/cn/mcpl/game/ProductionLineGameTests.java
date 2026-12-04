@@ -1487,6 +1487,67 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void onlyFedPortsShowMaterialsAcrossAllMachineTypes(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
+        var menu = new LineMenu(1, inventory, line);
+        for (var type : GraphDefinition.Machine.values()) {
+            var choices = GraphRecipes.choices(level, type);
+            verifyMachinePortLabels(helper, line, menu, draftNode(1, GraphDefinition.Kind.MACHINE, type), choices);
+            if (type == GraphDefinition.Machine.ROTARY) {
+                verifyMachinePortLabels(helper, line, menu,
+                      draftNode(1, GraphDefinition.Kind.MACHINE, type).withRotaryMode(RotaryMode.CONDENSING), choices);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void verifyMachinePortLabels(GameTestHelper helper, LineBlockEntity line, LineMenu menu,
+          GraphDefinition.Node machine, List<GraphRecipes.Choice> choices) {
+        var choice = choices.stream().filter(candidate -> candidate.ports().stream()
+              .anyMatch(port -> port.id().equals(machine.processingInput()))
+              && GraphRecipes.operationIdentity(helper.getLevel(), machine.withPorts(candidate.ports(), "").withRecipe(candidate.id())) != null)
+              .findFirst().orElseThrow();
+        var configured = machine.withPorts(choice.ports(), "");
+        var nodes = new java.util.ArrayList<>(List.of(configured));
+        var links = new java.util.ArrayList<GraphDefinition.Link>();
+        var automatic = new java.util.HashSet<Integer>();
+        var inputs = configured.ports().stream().filter(GraphDefinition.Port::input).toList();
+        for (var input : inputs) {
+            int id = nodes.size() + 1;
+            nodes.add(external(id, true, input.material(), RelativeSide.values()[id - 2].getSerializedName(), 10, 30 + 30 * id));
+            links.add(new GraphDefinition.Link(id, GraphDefinition.OUT, machine.id(), input.id()));
+            automatic.add(id);
+        }
+        var output = configured.ports().stream().filter(port -> !port.input()).findFirst().orElseThrow();
+        int outlet = nodes.size() + 1;
+        nodes.add(external(outlet, false, output.material(), RelativeSide.values()[outlet - 2].getSerializedName(), 225, 40));
+        links.add(new GraphDefinition.Link(machine.id(), output.id(), outlet, GraphDefinition.IN));
+        automatic.add(outlet);
+        String name = machine.machine().name();
+        line.replaceGraph(new GraphDefinition(name, nodes, links, GraphDefinition.EMPTY.energyFaces(), automatic));
+        var state = menu.buildView().getCompound("graph_nodes");
+        helper.assertTrue(state.getCompound("1").getInt("pending_materials") == (1 << configured.ports().size()) - 1
+              && state.getCompound(Integer.toString(outlet)).getInt("pending_materials") == 1,
+              name + " must hide all sample ports before feeding");
+        int known = 0;
+        for (int i = 0; i < inputs.size(); i++) {
+            line.graph.nodes.get(i + 2).output().insert(1, false);
+            known |= 1 << configured.ports().indexOf(inputs.get(i));
+            boolean complete = i == inputs.size() - 1;
+            int pending = complete ? 0 : ((1 << configured.ports().size()) - 1) & ~known;
+            state = menu.buildView().getCompound("graph_nodes");
+            helper.assertTrue(state.getCompound("1").getInt("pending_materials") == pending
+                  && state.getCompound(Integer.toString(outlet)).getInt("pending_materials") == (complete ? 0 : 1),
+                  name + " exposed an unfed input or hid a known material after feeding " + inputs.get(i).id());
+        }
+        for (int i = 0; i < inputs.size(); i++) line.graph.nodes.get(i + 2).output().extract(1, false);
+    }
+
+    @GameTest(template = "internal_test")
     public static void automaticChemicalInletSwitchesWasherSlurry(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());

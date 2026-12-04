@@ -124,7 +124,7 @@ final class LineTowerPanel {
         String key = isInput ? GraphDefinition.IN : GraphDefinition.OUT;
         return new GuiFluidGauge(() -> tank, () -> List.of(tank), style, screen, x, 48, 18, 50) {
             @Override public List<Component> getTooltipText() {
-                var name = new FluidStack(fluid(isInput), 1).getHoverName();
+                var name = GraphPanel.materialLabel(menu, graphNode, graphNode.port(key));
                 var amount = Component.translatable("mcpl.gauge.amount", tankView().getLong(key), capacity(isInput));
                 return List.of(Component.translatable(isInput ? "mcpl.graph.buffer_input" : "mcpl.tower.total_output", name),
                       amount, GraphPanel.bufferFlow(menu, graphNode, graphNode.port(key)));
@@ -270,8 +270,7 @@ final class LineTowerPanel {
 
     void draw(GuiGraphics graphics, Font font) {
         centered(graphics, font, Component.translatable("block.mekanism.thermal_evaporation_controller"), WIDTH / 2, 9, WIDTH - 18);
-        centered(graphics, font, new FluidStack(fluid(true), 1).getHoverName().copy().append(" → ")
-              .append(new FluidStack(fluid(false), 1).getHoverName()), 83, 39, 156);
+        centered(graphics, font, recipeLabel(), 83, 39, 156);
         graphics.fill(171, 46, 172, 222, 0xff969696);
         if (selectedId == 0) {
             centered(graphics, font, Component.translatable("mcpl.tower.empty"), 87, 87, 98);
@@ -284,6 +283,11 @@ final class LineTowerPanel {
         centered(graphics, font, Component.translatable("mcpl.tower.count", entries.size(), TowerAssembly.MAX_PER_NODE), 205, 167, 72);
         String result = result();
         if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), 86, 133, 156);
+    }
+
+    private Component recipeLabel() {
+        return GraphPanel.materialLabel(menu, graphNode, graphNode.port(GraphDefinition.IN)).copy().append(" → ")
+              .append(GraphPanel.materialLabel(menu, graphNode, graphNode.port(GraphDefinition.OUT)));
     }
 
     private String result() {

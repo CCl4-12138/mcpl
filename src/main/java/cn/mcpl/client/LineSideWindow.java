@@ -207,7 +207,8 @@ final class LineSideWindow extends GuiWindow {
             if (port.medium() == TransmissionType.ENERGY) {
                 tooltip.add(Component.translatable("mcpl.side.role.energy"));
             } else if (graphNode != null) {
-                Component label = nodeLabel(graphNode, screen.getMenu().graphDefinition().automaticPort(graphNode.id()));
+                Component label = nodeLabel(graphNode, screen.getMenu().graphDefinition().automaticPort(graphNode.id())
+                      || GraphPanel.materialPending(screen.getMenu(), graphNode, graphNode.externalPort()));
                 tooltip.add(Component.translatable("mcpl.side.binding", graphNode.id(), label));
             }
         }

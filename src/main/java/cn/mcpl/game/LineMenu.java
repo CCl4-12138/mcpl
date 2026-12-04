@@ -465,10 +465,16 @@ public final class LineMenu extends AbstractContainerMenu {
     private void putGraph(CompoundTag view) {
         var graph = line.graph;
         view.put("graph", graph.definitionTag());
-        view.putIntArray("auto_idle_nodes", graph.automaticLine == null ? new int[0] : graph.automaticLine.idleNodes(graph));
+        var knownMaterials = graph.knownMaterials();
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
+            int pending = 0;
+            var ports = node.definition().ports();
+            for (int index = 0; index < ports.size(); index++) {
+                if (!knownMaterials.get(id).containsKey(ports.get(index).id())) pending |= 1 << index;
+            }
+            state.putInt("pending_materials", pending);
             node.tanks().forEach((key, tank) -> {
                 state.putLong(key, tank.amount());
                 state.putLong(key + "_capacity", tank.capacity());

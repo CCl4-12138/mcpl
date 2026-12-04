@@ -3,10 +3,13 @@ package cn.mcpl.game;
 import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Tank;
 import cn.mcpl.game.GraphDefinition.Kind;
+import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Node;
+import cn.mcpl.game.GraphDefinition.Port;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -33,6 +36,7 @@ final class GraphRuntime {
     final List<LinePort> energyPorts;
     final AutomaticMaterialLine automaticLine;
     final Object portLayout;
+    private final List<Link> activeLinks;
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final GraphTransport internalTransport;
@@ -66,7 +70,8 @@ final class GraphRuntime {
 
     private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange, CompoundTag saved) {
         this.definition = definition;
-        automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition);
+        activeLinks = definition.links().stream().filter(definition::linkEnabled).toList();
+        automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
         portLayout = automaticMaterialChange ? previous.portLayout : new Object();
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
@@ -132,6 +137,17 @@ final class GraphRuntime {
         String id = saved.getCompound("nodes").getCompound(Integer.toString(node.id())).getString("resolved_recipe");
         if (id.isEmpty() || ResourceLocation.tryParse(id) == null) throw new IllegalArgumentException("Invalid saved automatic recipe");
         return node.withRecipe(id);
+    }
+
+    Map<Integer, Map<String, GraphMaterial>> knownMaterials() {
+        var fed = automaticLine == null ? Set.<Integer>of() : automaticLine.fedInputs(this);
+        return GraphDraft.knownMaterials(definition.nodes(), activeLinks, definition.inferredPorts(), (node, port) ->
+              fed.contains(node.id()) || hasPortStock(nodes.get(node.id()), port));
+    }
+
+    static boolean hasPortStock(NodeState node, Port port) {
+        if (occupied(node.tanks().get(port.id()))) return true;
+        return port.input() && node.towers() != null && node.towers().towers.values().stream().anyMatch(tower -> occupied(tower.input));
     }
 
     private static boolean sameDevice(Node a, Node b) {

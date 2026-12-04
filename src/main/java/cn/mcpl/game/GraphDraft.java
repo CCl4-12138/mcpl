@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import mekanism.api.RelativeSide;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
@@ -122,6 +123,11 @@ public final class GraphDraft {
 
     /** Identifies draft materials backed by an explicit choice or a known upstream material. */
     public static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
+        return knownMaterials(nodes, links, inferred, (node, port) -> false);
+    }
+
+    static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred,
+          BiPredicate<Node, Port> observed) {
         var known = new HashMap<Integer, Map<String, GraphMaterial>>();
         for (var node : GraphDefinition.topologicalOrder(nodes, links)) {
             var materials = new HashMap<String, GraphMaterial>();
@@ -131,16 +137,14 @@ public final class GraphDraft {
                 var supplied = known.get(link.from()).get(link.fromPort());
                 if (supplied != null && matches(node.port(link.toPort()), supplied)) materials.put(link.toPort(), supplied);
             }
-            if (node.external()) {
-                if (!inferred.contains(node.id()) && !node.ports().isEmpty()) {
-                    var port = node.externalPort();
+            for (var port : node.ports()) {
+                boolean fixed = node.external() ? !inferred.contains(node.id()) : !node.recipe().isEmpty() && node.portEnabled(port.id());
+                if (fixed || observed.test(node, port)) {
                     materials.put(port.id(), port.material());
                 }
-                continue;
             }
             for (var port : node.ports()) {
-                if (!node.recipe().isEmpty() && node.portEnabled(port.id())
-                      || !port.input() && hasKnownInputs(node, port, materials)) {
+                if (!node.external() && !port.input() && hasKnownInputs(node, port, materials)) {
                     materials.put(port.id(), port.material());
                 }
             }

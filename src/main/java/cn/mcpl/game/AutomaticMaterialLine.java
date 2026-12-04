@@ -2,6 +2,7 @@ package cn.mcpl.game;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -12,37 +13,36 @@ final class AutomaticMaterialLine {
     private record Feed(int inlet, GraphMaterial material) {}
 
     private final GraphDefinition definition;
+    private final List<GraphDefinition.Link> activeLinks;
     private final Map<Integer, Set<Integer>> branches = new HashMap<>();
     private final Map<Feed, Optional<GraphDefinition>> variants = new HashMap<>();
     private long variantTick = Long.MIN_VALUE;
 
-    AutomaticMaterialLine(GraphDefinition definition) {
+    AutomaticMaterialLine(GraphDefinition definition, List<GraphDefinition.Link> activeLinks) {
         this.definition = definition;
-        for (int root : definition.automaticInputs()) branches.put(root, GraphDefinition.downstream(definition.links(), Set.of(root)));
+        this.activeLinks = activeLinks;
+        for (int root : definition.automaticInputs()) branches.put(root, GraphDefinition.downstream(activeLinks, Set.of(root)));
     }
 
     boolean hasInput(int id) { return branches.containsKey(id); }
 
-    int[] idleNodes(GraphRuntime runtime) {
-        var idle = new HashSet<Integer>();
-        var busy = new HashSet<Integer>();
-        for (var branch : branches.values()) {
-            if (branch.stream().allMatch(id -> idle(runtime.nodes.get(id), branch))) idle.addAll(branch);
-            else busy.addAll(branch);
-        }
-        idle.removeAll(busy);
-        return idle.stream().mapToInt(Integer::intValue).sorted().toArray();
+    Set<Integer> fedInputs(GraphRuntime runtime) {
+        var fed = new HashSet<Integer>();
+        branches.forEach((inlet, branch) -> {
+            if (branch.stream().anyMatch(id -> !idle(runtime.nodes.get(id), branch))) fed.add(inlet);
+        });
+        return fed;
     }
 
     private boolean idle(GraphRuntime.NodeState node, Set<Integer> branch) {
         for (var port : node.definition().ports()) {
+            if (!node.definition().portEnabled(port.id())) continue;
             if (port.input()) {
-                var links = definition.links().stream().filter(link ->
+                var links = activeLinks.stream().filter(link ->
                       link.to() == node.definition().id() && link.toPort().equals(port.id())).toList();
                 if (!links.isEmpty() && links.stream().noneMatch(link -> branch.contains(link.from()))) continue;
             }
-            var tank = node.tanks().get(port.id());
-            if (tank.amount() != 0 || tank.reserved() != 0) return false;
+            if (GraphRuntime.hasPortStock(node, port)) return false;
         }
         if (node.towers() != null && node.towers().towers.values().stream().anyMatch(tower -> tower.batch != null)) return false;
         return node.devices() == null || node.devices().groups().stream().noneMatch(group -> group.batch != null);

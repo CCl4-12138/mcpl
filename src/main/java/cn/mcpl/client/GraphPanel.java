@@ -174,14 +174,15 @@ final class GraphPanel {
             paint(graphics, segments, color);
             flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
-        var automaticNodes = new java.util.HashSet<Integer>();
-        for (int id : menu.view().getIntArray("auto_idle_nodes")) automaticNodes.add(id);
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
             occupied.add(new ScreenRectangle(x, y, CARD_WIDTH, CARD_HEIGHT));
+            var port = displayPort(node);
+            String detail = node.rotaryMode() != null ? modeKey(node.rotaryMode())
+                  : port == null || !materialPending(menu, node, port) ? null
+                  : node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
             drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4,
-                  blocked(menu, node) ? BLOCKED : IDLE,
-                  node.rotaryMode() == null ? automaticLabel(node, automaticNodes, graph.inferredPorts()) : modeKey(node.rotaryMode()));
+                  blocked(menu, node) ? BLOCKED : IDLE, detail);
         }
         Flow hovered = null;
         for (var flow : flows) {
@@ -261,7 +262,8 @@ final class GraphPanel {
             var input = state.getCompound("ports").getCompound(link.toPort());
             if (target.kind() == GraphDefinition.Kind.OUTPUT) {
                 tooltip.add(Component.translatable("mcpl.diagnostic.extracted", rateText(state.getLong("extracted"), material.medium())));
-            } else if (input.contains("nominal")) {
+            } else if (input.contains("nominal") && !materialPending(menu, from, port)
+                  && !materialPending(menu, target, target.port(link.toPort()))) {
                 tooltip.add(Component.translatable("mcpl.diagnostic.demand", rateText(input.getLong("nominal"), material.medium())));
             }
             String reason = state.getString("reason");
@@ -284,23 +286,17 @@ final class GraphPanel {
         return false;
     }
 
-    static boolean automaticIdle(LineMenu menu, int node) {
-        return java.util.Arrays.binarySearch(menu.view().getIntArray("auto_idle_nodes"), node) >= 0;
-    }
-
     static Component materialLabel(LineMenu menu, Node node, Port port) {
         return materialPending(menu, node, port) ? Component.translatable("mcpl.graph.waiting_match") : port.material().name();
     }
 
     static boolean materialPending(LineMenu menu, Node node, Port port) {
-        if (!automaticIdle(menu, node.id())) return false;
-        var graph = menu.graphDefinition();
-        if (!usesAutomaticMaterial(node, graph.inferredPorts())) return false;
-        if (!port.input() || node.external()) return true;
-        // A fixed source still determines the material of this input while the other inputs wait.
-        return graph.links().stream().filter(link -> link.to() == node.id() && link.toPort().equals(port.id()))
-              .noneMatch(link -> graph.nodes().stream().anyMatch(source -> source.id() == link.from()
-                    && !usesAutomaticMaterial(source, graph.inferredPorts())));
+        return materialPending(menu, node.id(), node.ports().indexOf(port));
+    }
+
+    static boolean materialPending(LineMenu menu, int node, int index) {
+        int pending = menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node)).getInt("pending_materials");
+        return index >= 0 && (pending & (1 << index)) != 0;
     }
 
     static Component bufferFlow(LineMenu menu, Node node, Port port) {
@@ -381,8 +377,7 @@ final class GraphPanel {
         Component title = node.external() ? externalTitle(node.kind(), node.externalMedium())
               : GraphEditor.machineTitle(node.machine());
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
-        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(node.processingOutput());
-        if (port == null && !node.external()) port = node.port(cn.mcpl.game.GraphRecipes.SECONDARY);
+        var port = displayPort(node);
         var icon = port == null || detailKey != null ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
         String detail = detailKey != null ? Component.translatable(detailKey).getString()
@@ -390,6 +385,12 @@ final class GraphPanel {
               : port.material().name().getString();
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
               x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
+    }
+
+    static Port displayPort(Node node) {
+        if (node.external()) return node.ports().stream().findFirst().orElse(null);
+        var port = node.port(node.processingOutput());
+        return port == null ? node.port(cn.mcpl.game.GraphRecipes.SECONDARY) : port;
     }
 
     static PortPin pin(Node node, String id) {

@@ -397,8 +397,7 @@ final class GraphEditor {
     }
 
     private boolean pendingMaterial(Node node) {
-        var port = node.external() ? node.ports().stream().findFirst().orElse(null) : node.port(node.processingOutput());
-        if (port == null && !node.external()) port = node.port(GraphRecipes.SECONDARY);
+        var port = GraphPanel.displayPort(node);
         return port != null && !knownMaterials.getOrDefault(node.id(), Map.of()).containsKey(port.id());
     }
 
