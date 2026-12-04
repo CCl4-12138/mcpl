@@ -34,7 +34,7 @@ import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
-@EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT)
 public final class LineScreen extends GuiMekanism<LineMenu> {
     static int adjustmentStep() {
         return (Screen.hasShiftDown() ? 8 : 1) * (Screen.hasControlDown() ? 5 : 1);
