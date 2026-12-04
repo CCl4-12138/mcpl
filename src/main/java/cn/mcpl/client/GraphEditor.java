@@ -47,11 +47,14 @@ final class GraphEditor {
     private String name;
     private final EnumSet<RelativeSide> energyFaces = EnumSet.noneOf(RelativeSide.class);
     private GuiTextField nameField;
+    private GuiTextField priorityField;
+    private MekanismButton resetPriorityButton;
     private MekanismButton configureButton;
     private MekanismButton portButton;
     private MekanismButton removeButton;
     private int selected;
     private String portKey;
+    private Link selectedWire;
     private GraphPanel.PortPin source;
     private boolean startingWire;
     private int dragX;
@@ -92,6 +95,7 @@ final class GraphEditor {
         if (nameField != null) nameField.setText(name);
         if (find(selected) == null) selected = 0;
         portKey = null;
+        selectedWire = null;
         source = null;
         submitted = false;
         refreshNodeButtons();
@@ -115,6 +119,21 @@ final class GraphEditor {
         add.accept(configureButton);
         add.accept(removeButton);
         add.accept(portButton);
+        String priorityText = selectedWire == null ? "" : priorityField.getText();
+        priorityField = new GuiTextField(screen, 65, 218, 44, 15);
+        priorityField.setMaxLength(5);
+        priorityField.setInputValidator(c -> c == '-' || c >= '0' && c <= '9');
+        priorityField.setText(priorityText);
+        priorityField.setEnterHandler(() -> {
+            if (commitPriority() && selectedWire != null) priorityField.setText(Integer.toString(selectedWire.priority()));
+        });
+        priorityField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.priority_range", Link.MIN_PRIORITY, Link.MAX_PRIORITY)));
+        resetPriorityButton = button(115, 218, 72, "mcpl.graph.priority_reset", () -> {
+            priorityField.setText("0");
+            commitPriority();
+        });
+        add.accept(priorityField);
+        add.accept(resetPriorityButton);
         add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::openEnergyFaces));
         add.accept(button(255, 218, 56, "mcpl.blueprint.menu", this::openBlueprints));
         refreshNodeButtons();
@@ -168,12 +187,42 @@ final class GraphEditor {
     private void select(Node node, String port) {
         selected = node == null ? 0 : node.id();
         portKey = port;
+        selectedWire = null;
         status = Component.empty();
         refreshNodeButtons();
     }
 
+    private void selectWire(Link wire) {
+        selected = 0;
+        portKey = null;
+        selectedWire = wire;
+        status = Component.empty();
+        priorityField.setText(Integer.toString(wire.priority()));
+        refreshNodeButtons();
+    }
+
+    private boolean commitPriority() {
+        if (selectedWire == null) return true;
+        Link updated;
+        try {
+            updated = selectedWire.withPriority(Integer.parseInt(priorityField.getText()));
+        } catch (IllegalArgumentException invalid) {
+            status = Component.translatable("mcpl.graph.priority_range", Link.MIN_PRIORITY, Link.MAX_PRIORITY);
+            return false;
+        }
+        if (!updated.equals(selectedWire)) {
+            links.set(links.indexOf(selectedWire), updated);
+            if (selectedWire.equals(blockedWire)) blockedWire = updated;
+            selectedWire = updated;
+        }
+        status = Component.empty();
+        return true;
+    }
+
     private void refreshNodeButtons() {
         if (configureButton == null) return;
+        priorityField.visible = priorityField.active = resetPriorityButton.visible = resetPriorityButton.active = selectedWire != null;
+        if (selectedWire == null) priorityField.setFocused(false);
         var node = selectedNode();
         configureButton.visible = configureButton.active = node != null;
         removeButton.visible = removeButton.active = node != null;
@@ -211,6 +260,8 @@ final class GraphEditor {
         if (button == 1) {
             var wire = GraphPanel.linkAt(nodes, links, x, y);
             if (wire != null) {
+                if (wire.equals(selectedWire)) select(null, null);
+                else if (!commitPriority()) return true;
                 links.remove(wire);
                 reconsiderDownstream(wire.to());
                 refreshPreview();
@@ -220,6 +271,7 @@ final class GraphEditor {
             return true;
         }
         if (button != 0) return false;
+        if (!commitPriority()) return true;
         var pin = GraphPanel.portAt(nodes, x, y);
         if (pin != null) {
             select(pin.node(), pin.port().id());
@@ -231,6 +283,13 @@ final class GraphEditor {
         }
         if (source != null) source = null;
         var node = GraphPanel.hit(nodes, x, y);
+        if (node == null) {
+            var wire = GraphPanel.linkAt(nodes, links, x, y);
+            if (wire != null) {
+                selectWire(wire);
+                return true;
+            }
+        }
         select(node, null);
         if (node != null) {
             dragX = (int) x - node.x();
@@ -560,6 +619,7 @@ final class GraphEditor {
     }
 
     private void apply() {
+        if (!commitPriority()) return;
         try {
             menu.requestGraph(draft(), revision);
             submit();
@@ -571,6 +631,7 @@ final class GraphEditor {
     }
 
     private void copy() {
+        if (!commitPriority()) return;
         try {
             Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft()).encode());
             message("mcpl.blueprint.copied");
@@ -659,11 +720,14 @@ final class GraphEditor {
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
         GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
-        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire,
+        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, blockedWire, selectedWire,
               awaitingMaterial, automaticNodes, inferredPorts, id -> blockedWire != null && canReach(blockedWire.to(), id, new HashSet<>()),
               this::pendingMaterial);
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
+        if (selectedWire != null) {
+            graphics.drawString(font, Component.translatable("mcpl.graph.priority_title"), 8, 222, 0xff333333, false);
+        }
         var selectedNode = find(selected);
         Component note = status;
         if (note.getString().isEmpty() && selectedNode != null) {
@@ -677,7 +741,8 @@ final class GraphEditor {
                               ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe"));
         }
         if (note.getString().isEmpty()) {
-            note = Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length);
+            note = selectedWire == null ? Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length)
+                  : Component.translatable("mcpl.graph.link_help");
         }
         graphics.drawString(font, font.plainSubstrByWidth(note.getString(), screen.getXSize() - 16), 8, 238, 0xff333333, false);
     }
@@ -685,8 +750,11 @@ final class GraphEditor {
     void tooltip(GuiGraphics graphics, int x, int y) {
         var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
         if (pin == null) {
-            if (blockedWire != null && blockedWire.equals(GraphPanel.linkAt(nodes, links, x - screen.getGuiLeft(), y - screen.getGuiTop()))) {
-                graphics.renderTooltip(screen.font(), Component.translatable(awaitingMaterial ? "mcpl.graph.pending_wire" : "mcpl.graph.blocked_wire"), x, y);
+            var wire = GraphPanel.linkAt(nodes, links, x - screen.getGuiLeft(), y - screen.getGuiTop());
+            if (wire != null) {
+                var detail = Component.translatable(wire.equals(blockedWire) ? awaitingMaterial ? "mcpl.graph.pending_wire" : "mcpl.graph.blocked_wire"
+                      : "mcpl.graph.link_help");
+                graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
             }
             return;
         }
