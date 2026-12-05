@@ -11,7 +11,7 @@ MCPL 是 Mekanism 的附属模组。用一个**通用产线控制器**容纳多�
 - JEI 19.x 可选，支持拖入物料和选用配方。装有 Just Enough Characters 时，内置物料和机器搜索支持拼音。
 - 客户端和服务器装有 Jade 时，准星指向已命名的控制器，提示标题显示当前产线名称。单人游戏只需在实例中安装 Jade。 [Jade](https://modrinth.com/mod/jade)
 
-当前版本为 `1.1.0`。按下文的构建命令生成 JAR，将 `build/libs/` 下的 `mcpl-neoforge-1.21.1-1.1.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。带 `-sources` 后缀的 JAR 供开发时阅读源码。
+当前版本为 `1.2.0`。按下文的构建命令生成 JAR，将 `build/libs/` 下的 `mcpl-neoforge-1.21.1-1.2.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。带 `-sources` 后缀的 JAR 供开发时阅读源码。
 
 ## 快速上手
 
