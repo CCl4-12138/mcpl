@@ -88,7 +88,7 @@ tasks.named('wrapper', Wrapper).configure {
 }
 
 tasks.named('jar') {
-    exclude '**/ProductionLineGameTests.class', 'data/mcpl/structure/internal_test.nbt'
+    exclude '**/ProductionLineGameTests.class', '**/ProductionLineGameTests$*.class', 'data/mcpl/structure/internal_test.nbt'
     manifest.attributes(
         'Implementation-Title': mod_name,
         'Implementation-Version': project.version

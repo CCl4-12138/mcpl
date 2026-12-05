@@ -43,7 +43,9 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
@@ -60,6 +62,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -160,6 +163,60 @@ public final class ProductionLineGameTests {
         } catch (CommandSyntaxException expected) {
             helper.succeed();
         }
+    }
+
+    @GameTest(template = "internal_test")
+    public static void debugMenuChecksServerPermissionAndFillsCurrentController(GameTestHelper helper) throws CommandSyntaxException {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        var player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "mcpl_debug_gui")) {
+            @Override protected int getPermissionLevel() { return 2; }
+        };
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        helper.assertTrue(menu != null, "Could not open the debug test menu");
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        helper.assertTrue(!menu.view().getBoolean("debug_enabled"), "The initial menu exposed debug controls");
+        menu.command(player, menu.debugFillRequest(2, 1, 1));
+        helper.assertTrue(line.deviceCount() == 0 && line.graph.towerCount() == 0, "The menu filled without debug mode");
+
+        var source = player.createCommandSourceStack().withSuppressedOutput();
+        var commands = level.getServer().getCommands().getDispatcher();
+        commands.execute("mcpl debug on", source);
+        menu.acceptView(menu.buildView());
+        helper.assertTrue(menu.view().getBoolean("debug_enabled")
+              && menu.view().getInt("debug_speed_limit") == MekDevices.upgradeLimit(Upgrade.SPEED),
+              "The menu did not sync debug mode and its upgrade limit");
+        var stale = menu.debugFillRequest(2, 1, 1);
+        menu.command(player, new LinePackets.Command(stale.menu(), stale.session(), stale.sequence(), stale.action(),
+              stale.target(), stale.amount(), stale.options(), stale.revision() - 1));
+        helper.assertTrue(line.deviceCount() == 0, "A stale debug request changed the controller");
+
+        var request = menu.debugFillRequest(2, 1, 1);
+        menu.command(player, request);
+        var view = menu.buildView();
+        var reply = view.getCompound("debug_reply");
+        var feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();
+        var pump = line.graph.nodes.get(2).devices();
+        helper.assertTrue(reply.getInt("sequence") == request.sequence() && feedback.size() == 1
+              && line.deviceCount() == 10 && line.graph.towerCount() == 4 && pump.allocated(Type.PUMP, Upgrade.SPEED) == 2
+              && pump.allocated(Type.PUMP, Upgrade.ENERGY) == 2, "The active menu did not install the requested devices or return its result");
+
+        commands.execute("mcpl debug off", source);
+        var blocked = menu.debugFillRequest(6, 2, 2);
+        menu.command(player, blocked);
+        view = menu.buildView();
+        reply = view.getCompound("debug_reply");
+        feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();
+        helper.assertTrue(!view.getBoolean("debug_enabled") && reply.getInt("sequence") == blocked.sequence()
+              && feedback.getFirst().getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents message
+              && message.getKey().equals("mcpl.debug.required"), "The server accepted a menu request after debug mode was disabled");
+        menu.removed(player);
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")

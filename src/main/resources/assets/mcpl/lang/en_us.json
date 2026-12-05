@@ -427,5 +427,12 @@
   "mcpl.debug.controller": "There is no available, loaded line controller at that position.",
   "mcpl.debug.upgrade_limit": "Each machine can take up to %s speed upgrades and %s energy upgrades.",
   "mcpl.debug.filled": "Installed %s machines and built %s evaporation towers. Skipped %s equipped nodes.",
-  "mcpl.debug.node_result": "Node %s · %s"
+  "mcpl.debug.node_result": "Node %s · %s",
+  "mcpl.debug.title": "Debug Setup",
+  "mcpl.debug.hint": "Equip empty machine and tower nodes.",
+  "mcpl.debug.device_count": "Per node %s / %s",
+  "mcpl.debug.speed_count": "Speed %s / %s",
+  "mcpl.debug.energy_count": "Energy %s / %s",
+  "mcpl.debug.install": "Install devices",
+  "mcpl.debug.installing": "Installing devices…"
 }

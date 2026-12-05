@@ -427,5 +427,12 @@
   "mcpl.debug.controller": "该位置没有可操作的已加载产线控制器。",
   "mcpl.debug.upgrade_limit": "每台设备最多可装 %s 件速度升级和 %s 件能量升级。",
   "mcpl.debug.filled": "已装入 %s 台机器、组装 %s 座蒸馏塔，跳过 %s 个已装机的节点。",
-  "mcpl.debug.node_result": "节点 %s · %s"
+  "mcpl.debug.node_result": "节点 %s · %s",
+  "mcpl.debug.title": "调试装机",
+  "mcpl.debug.hint": "一键装配空设备节点。",
+  "mcpl.debug.device_count": "每节点 %s / %s 台",
+  "mcpl.debug.speed_count": "每台速度 %s / %s",
+  "mcpl.debug.energy_count": "每台能量 %s / %s",
+  "mcpl.debug.install": "一键装机",
+  "mcpl.debug.installing": "正在装机…"
 }

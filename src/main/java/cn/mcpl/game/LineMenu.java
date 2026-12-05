@@ -3,10 +3,15 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import java.util.ArrayList;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -40,6 +45,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_DUMP = 36;
     public static final int ROTARY_MODE = 37;
     public static final int GRAPH_CONTAINER = 38;
+    public static final int DEBUG_FILL = 39;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -48,6 +54,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private String result = "";
     private String resultNode = "";
     private String editError = "";
+    private CompoundTag debugReply = new CompoundTag();
     private int lastSequence;
     private int nextSequence;
     private int updateDelay;
@@ -101,6 +108,10 @@ public final class LineMenu extends AbstractContainerMenu {
     }
     public LinePackets.Command request(int action, int target, int amount, long options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
+    }
+
+    public LinePackets.Command debugFillRequest(int count, int speed, int energy) {
+        return request(DEBUG_FILL, energy, count, speed);
     }
 
     LinePackets.UpgradePlan upgradeRequest(int node, java.util.List<UpgradeTarget> targets) {
@@ -197,6 +208,13 @@ public final class LineMenu extends AbstractContainerMenu {
 
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
+        if (packet.action() == DEBUG_FILL) {
+            lastSequence = packet.sequence();
+            debugFill(player, packet);
+            updateDelay = 0;
+            broadcastChanges();
+            return;
+        }
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
               || packet.action() == GRAPH_CONTAINER)
@@ -269,6 +287,27 @@ public final class LineMenu extends AbstractContainerMenu {
         };
         updateDelay = 0;
         broadcastChanges();
+    }
+
+    private void debugFill(Player player, LinePackets.Command packet) {
+        var feedback = new ArrayList<Component>();
+        if (!LineDebugCommands.enabled(player)) {
+            feedback.add(Component.translatable("mcpl.debug.required"));
+        } else if (packet.revision() != line.graphRevision()) {
+            feedback.add(Component.translatable("mcpl.graph.stale"));
+        } else if ((int) packet.options() != packet.options()) {
+            feedback.add(Component.translatable("mcpl.error.selection"));
+        } else {
+            try {
+                var result = LineDebugCommands.fillController(line, packet.amount(), (int) packet.options(), packet.target(), feedback::add);
+                feedback.addFirst(result.summary());
+            } catch (CommandSyntaxException error) {
+                feedback.add(ComponentUtils.fromMessage(error.getRawMessage()));
+            }
+        }
+        debugReply = new CompoundTag();
+        debugReply.putInt("sequence", packet.sequence());
+        debugReply.put("messages", ComponentSerialization.CODEC.listOf().encodeStart(NbtOps.INSTANCE, feedback).getOrThrow());
     }
 
     private @Nullable TowerBay towerBay(int target) {
@@ -452,6 +491,12 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("result_node", resultNode);
         data.putLong("graph_revision", line.graphRevision());
         data.putString("graph_error", editError);
+        if (LineDebugCommands.enabled(owner) && !line.frozen()) {
+            data.putBoolean("debug_enabled", true);
+            data.putInt("debug_speed_limit", MekDevices.upgradeLimit(Upgrade.SPEED));
+            data.putInt("debug_energy_limit", MekDevices.upgradeLimit(Upgrade.ENERGY));
+        }
+        if (!debugReply.isEmpty()) data.put("debug_reply", debugReply);
         if (!line.frozen()) putGraph(data);
         return data;
     }

@@ -54,6 +54,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private GraphEditor editor;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.ITEM;
+    private boolean debugVisible;
     private GraphDefinition displayedGraph = GraphDefinition.EMPTY;
     private GraphDefinition.Node selectedGraphTower;
     private static final int INK = 0xff263a3e;
@@ -74,6 +75,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override protected void init() {
+        debugVisible = showDebug();
         imageWidth = switch (page) {
             case CONTROLLER -> LineDashboard.width(menu.graphDefinition());
             case MACHINE -> LineMachinePanel.WIDTH;
@@ -81,7 +83,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             case TOWER -> LineTowerPanel.WIDTH;
         };
         imageHeight = switch (page) {
-            case CONTROLLER, TOWER -> LineDashboard.HEIGHT;
+            case CONTROLLER -> LineDashboard.HEIGHT + (debugVisible ? 18 : 0);
+            case TOWER -> LineDashboard.HEIGHT;
             case MACHINE -> LineMachinePanel.HEIGHT;
             case FLOW -> GraphPanel.HEIGHT;
             case EDIT -> GraphEditor.HEIGHT;
@@ -118,6 +121,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 44) / 2, 121, 44, () -> openPage(Page.FLOW));
             addNativeControl("mcpl.dashboard.pack", "mcpl.control.pack", 8, 121, 56, () -> send(LineMenu.PACK, 0, 0, 0));
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", imageWidth - 64, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            if (debugVisible) {
+                addNativeControl("mcpl.debug.title", "mcpl.debug.hint", (imageWidth - 94) / 2, LineDashboard.HEIGHT - 3, 94, () -> {
+                    if (getWindows().isEmpty() && showDebug()) addWindow(new LineDebugWindow(this));
+                });
+            }
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
@@ -294,6 +302,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     GraphEditor graphEditor() { return page == Page.EDIT ? editor : null; }
 
+    private boolean showDebug() {
+        return page == Page.CONTROLLER && menu.view().getBoolean("debug_enabled");
+    }
+
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
         if (displayedGraph != menu.graphDefinition()) {
             displayedGraph = menu.graphDefinition();
@@ -301,6 +313,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             else if (page == Page.MACHINE && getWindows().isEmpty() && machine.refreshNode(displayedGraph)) refreshMachinePanel();
             else if (page == Page.TOWER || page == Page.MACHINE) openPage(Page.FLOW);
         }
+        if (debugVisible != showDebug()) openPage(Page.CONTROLLER);
         if (page == Page.CONTROLLER) dashboard.sync();
         if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
