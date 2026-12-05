@@ -20,6 +20,7 @@ import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.containers.item.AttachedItems;
+import mekanism.common.config.MekanismConfig;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.registries.MekanismBlocks;
@@ -48,6 +49,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
@@ -1693,6 +1695,133 @@ public final class ProductionLineGameTests {
         helper.assertTrue(warmCopy.heat == warm.heat && coldCopy.heaterHeat == cold.heaterHeat && warmCopy.batch != null
               && coldCopy.batch == null && restored.graph.nodes.get(2).output().reserved() > 0,
               "Packing lost heat or reserved work across independently installed nodes");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void worldPumpChecksAndReservesWaterBeforeProcessing(GameTestHelper helper) {
+        var pos = new BlockPos(1, 2, 1);
+        var source = pos.below();
+        var copy = new BlockPos(3, 2, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var level = helper.getLevel();
+        var heavy = material(Medium.FLUID, "mekanism:heavy_water");
+        var choices = GraphRecipes.choices(level, GraphDefinition.Machine.PUMP);
+        var world = choices.stream().filter(choice -> choice.id().equals(GraphRecipes.WORLD_PUMP.toString())).findFirst().orElseThrow();
+        var pump = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, world.ports(), world.id(), "", 10, 40,
+              GraphDefinition.Machine.PUMP, null, null);
+        var outlet = GraphDefinition.Node.external(2, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "right", 80, 40);
+        var definition = GraphDraft.compile(level, "World pump", List.of(pump, outlet), List.of(new GraphDefinition.Link(1, 2)),
+              GraphDefinition.EMPTY.energyFaces(), Set.of(2), Set.of());
+        helper.assertTrue(definition.nodes().getLast().externalPort().material().equals(heavy), "The world pump must infer heavy water at its outlet");
+        line.replaceGraph(definition);
+        var graph = line.graph;
+        var node = graph.nodes.get(1);
+        var spec = Type.PUMP.spec(0, 0, true, false);
+        helper.assertTrue(node.input() == null && graph.portTank(2) == node.output(), "World mode must only expose its heavy water outlet");
+        helper.assertTrue(node.devices().installShared(MekDevices.make(spec, 2), 2, Type.PUMP).equals("mcpl.ok.installed"), "Could not place two pumps");
+        node.devices().planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1);
+        var group = node.devices().groups().iterator().next();
+        var setting = MekanismConfig.general.pumpInfiniteFluidSources;
+        var waterRule = level.getGameRules().getRule(GameRules.RULE_WATER_SOURCE_CONVERSION);
+        boolean previousSetting = setting.get(), previousRule = waterRule.get();
+        try {
+            setting.set(false);
+            waterRule.set(false, level.getServer());
+            helper.setBlock(source, Blocks.WATER);
+            graph.tick(line, level);
+            helper.assertTrue(group.batch == null && helper.getBlockState(source).is(Blocks.WATER), "No power must leave the source in place");
+            line.battery.add(line.battery.capacity(), false);
+            node.output().insert(node.output().capacity(), false);
+            graph.tick(line, level);
+            helper.assertTrue(group.batch == null && helper.getBlockState(source).is(Blocks.WATER), "A full outlet must leave the source in place");
+            node.output().extract(node.output().amount(), false);
+            graph.tick(line, level);
+            long yield = MekDevices.pumpHeavyWaterAmount(spec);
+            helper.assertTrue(group.batch != null && !helper.getBlockState(source).is(Blocks.WATER) && node.output().reserved() == yield,
+                  "One finite water source must only start one operation");
+            var registries = level.registryAccess();
+            restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+            restored.battery.add(restored.battery.capacity(), false);
+            for (int tick = 1; tick < MekDevices.pumpPeriod(spec); tick++) restored.graph.tick(restored, level);
+            helper.assertTrue(restored.graph.portTank(2).amount() == yield, "Reserved world-water work must finish after save and load without a new source");
+            helper.setBlock(source, Blocks.WATER);
+            waterRule.set(true, level.getServer());
+            line.battery.add(line.battery.capacity(), false);
+            for (int tick = 1; tick < MekDevices.pumpPeriod(spec) * 2; tick++) graph.tick(line, level);
+            helper.assertTrue(graph.portTank(2).amount() == 3 * yield && helper.getBlockState(source).is(Blocks.WATER),
+                  "A renewable source must stay in place and supply both pumps");
+        } finally {
+            setting.set(previousSetting);
+            waterRule.set(previousRule, level.getServer());
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void advancedPumpUsesNativeYieldAndOptionalMembrane(GameTestHelper helper) {
+        var level = helper.getLevel();
+        int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
+        var choices = GraphRecipes.choices(level, GraphDefinition.Machine.PUMP);
+        var membraneRecipe = choices.stream().filter(choice -> choice.id().equals(GraphRecipes.MEMBRANE_PUMP.toString())).findFirst();
+        var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
+        boolean installed = ModList.get().isLoaded("mekanism_extras");
+        helper.assertTrue(Type.PUMP.available(variant) == installed && membraneRecipe.isPresent() == installed && membrane.isPresent() == installed,
+              "The advanced pump, membrane upgrade, and recipe must be available only with Extras");
+        if (!installed) {
+            helper.succeed();
+            return;
+        }
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var heavy = material(Medium.FLUID, "mekanism:heavy_water");
+        var standard = Type.PUMP.spec(0, 0, true, false);
+        var advanced = standard.withTier(variant);
+        line.replaceGraph(new GraphDefinition("Mixed pumps", List.of(external(1, true, water, "left", 10, 40),
+              graphMachine(2, GraphDefinition.Machine.PUMP, GraphRecipes.FILTERED_PUMP.toString(), water, heavy, 80, 40)),
+              List.of(new GraphDefinition.Link(1, 2))));
+        var pump = line.graph.nodes.get(2);
+        for (var spec : List.of(standard, advanced)) {
+            helper.assertTrue(pump.devices().installShared(MekDevices.make(spec, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+                  "The standard and advanced pump must both fit inside the same node");
+        }
+        pump.devices().planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1);
+        pump.input().insert(2_000, false);
+        line.battery.add(line.battery.capacity(), false);
+        for (int tick = 0; tick < MekDevices.pumpPeriod(advanced); tick++) line.graph.tick(line, level);
+        helper.assertTrue(pump.input().amount() == 0 && pump.output().capacity() == 11_000_000
+              && pump.output().amount() == MekDevices.pumpHeavyWaterAmount(standard) + MekDevices.pumpHeavyWaterAmount(advanced),
+              "Mixed pumps must contribute their own native yield and output capacity");
+
+        var recipe = membraneRecipe.orElseThrow();
+        var upgrade = membrane.orElseThrow();
+        var input = recipe.ports().getFirst().material();
+        var output = recipe.ports().getLast().material();
+        restored.replaceGraph(new GraphDefinition("Ionic membrane", List.of(
+              graphMachine(1, GraphDefinition.Machine.PUMP, recipe.id(), input, output, 10, 40)), List.of()));
+        var conversion = restored.graph.nodes.get(1);
+        var bare = Type.PUMP.spec(0, 0, false, false).withTier(variant);
+        var fitted = MekDevices.withUpgrade(bare, upgrade, 1);
+        helper.assertTrue(MekDevices.read(MekDevices.make(fitted, 1)).spec().equals(fitted), "A membrane-equipped item must be normalized correctly");
+        helper.assertTrue(conversion.devices().installShared(MekDevices.make(fitted, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+              "Could not install the advanced pump with its membrane");
+        restored.battery.add(restored.battery.capacity(), false);
+        conversion.input().insert(1_050, false);
+        restored.graph.tick(restored, level);
+        helper.assertTrue(conversion.input().amount() == 1_050, "A membrane in the shared stock must not start the conversion");
+        conversion.devices().planNodeAllocation(Type.PUMP, 1, upgrade, 1);
+        for (int tick = 0; tick < MekDevices.pumpPeriod(bare); tick++) restored.graph.tick(restored, level);
+        helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 1_000
+              && DeviceBay.readSpec(DeviceBay.writeSpec(fitted)).equals(fitted),
+              "A fitted pump must consume one bucket of feed and produce one bucket of fuel");
         helper.succeed();
     }
 

@@ -395,6 +395,7 @@ final class LineMachinePanel {
         var variants = new ArrayList<Integer>();
         for (int tier = 0; tier < type().tierCount(); tier++) variants.add(tier);
         if (type().available(DeviceGroup.LARGE_VARIANT)) variants.add(DeviceGroup.LARGE_VARIANT);
+        if (type().available(DeviceGroup.ADVANCED_PUMP_VARIANT)) variants.add(DeviceGroup.ADVANCED_PUMP_VARIANT);
         return variants;
     }
 
@@ -405,6 +406,7 @@ final class LineMachinePanel {
 
     static Component tierLabel(int tier) {
         if (tier == DeviceGroup.LARGE_VARIANT) return Component.translatable("mcpl.machine.large_variant");
+        if (tier == DeviceGroup.ADVANCED_PUMP_VARIANT) return Component.translatable("mcpl.machine.advanced_pump_variant");
         return Component.translatableWithFallback("mcpl.factory.tier." + tier,
               Component.translatable("mcpl.machine.extra_tier", tier).getString());
     }

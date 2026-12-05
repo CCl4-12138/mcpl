@@ -62,7 +62,12 @@ final class GraphCapacity {
                   ? SolarConditions.measureVariants(level, host.getBlockPos(), node.devices().groups()) : SolarConditions.VariantRates.ZERO;
             for (var group : node.devices().groups()) {
                 var spec = group.spec();
-                if (definition.machine() == Machine.PUMP && !spec.filter()) continue;
+                var groupOperation = operation;
+                if (definition.machine() == Machine.PUMP) {
+                    if (!GraphRecipes.eligiblePump(node.execution(), spec)) continue;
+                    groupOperation = GraphRecipes.pumpYield(node.execution(), operation, spec);
+                    if (groupOperation == null) continue;
+                }
                 int period = 1;
                 double operations;
                 switch (definition.machine()) {
@@ -79,7 +84,7 @@ final class GraphCapacity {
                     }
                 }
                 double batch = definition.machine() == Machine.ACTIVATING ? Math.max(group.operationsFor(group.count()), operations) : operations * period;
-                addRecipeRates(estimates, node, operation, group, period, operations, batch);
+                addRecipeRates(estimates, node, groupOperation, group, period, operations, batch);
             }
         }
         return estimates;

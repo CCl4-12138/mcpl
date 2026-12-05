@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import mekanism.api.Upgrade;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.component.UpgradeAware;
@@ -105,6 +106,7 @@ public final class MekDevices {
 
         private Item variant(int tier) {
             if (tier == DeviceGroup.LARGE_VARIANT) return MekLargeMachines.item(this);
+            if (tier == DeviceGroup.ADVANCED_PUMP_VARIANT) return this == PUMP ? MekAddonFactories.advancedPump() : Items.AIR;
             return tier > 0 && tier <= MekAddonFactories.MAX_TIER ? factoryItem(tier) : Items.AIR;
         }
 
@@ -113,6 +115,7 @@ public final class MekDevices {
         public int tierOf(ItemStack stack) {
             if (stack.is(item())) return 0;
             if (!stack.isEmpty() && stack.is(MekLargeMachines.item(this))) return DeviceGroup.LARGE_VARIANT;
+            if (!stack.isEmpty() && stack.is(variant(DeviceGroup.ADVANCED_PUMP_VARIANT))) return DeviceGroup.ADVANCED_PUMP_VARIANT;
             for (int tier = 1; tier <= MekAddonFactories.MAX_TIER; tier++) {
                 Item factory = factoryItem(tier);
                 if (factory == Items.AIR) break;
@@ -128,7 +131,7 @@ public final class MekDevices {
         }
 
         public int channels(int tier) {
-            return tier == DeviceGroup.LARGE_VARIANT ? 1 : 1 + tier * 2;
+            return tier == DeviceGroup.LARGE_VARIANT || tier == DeviceGroup.ADVANCED_PUMP_VARIANT ? 1 : 1 + tier * 2;
         }
 
         public int installerSource(ItemStack stack) {
@@ -139,7 +142,7 @@ public final class MekDevices {
             return -1;
         }
         public boolean supports(Upgrade upgrade) {
-            return supports(0, upgrade) || supports(DeviceGroup.LARGE_VARIANT, upgrade)
+            return supports(0, upgrade) || supports(DeviceGroup.LARGE_VARIANT, upgrade) || supports(DeviceGroup.ADVANCED_PUMP_VARIANT, upgrade)
                   || isStackingUpgrade(upgrade) && supports(tierCount() - 1, upgrade);
         }
 
@@ -154,6 +157,10 @@ public final class MekDevices {
         }
 
         public boolean supports(int tier, Upgrade upgrade) {
+            if (tier == DeviceGroup.ADVANCED_PUMP_VARIANT) {
+                return available(tier) && (upgrade == Upgrade.SPEED || upgrade == Upgrade.ENERGY || upgrade == Upgrade.FILTER
+                      || isMembraneUpgrade(upgrade));
+            }
             if (tier == DeviceGroup.LARGE_VARIANT) {
                 if (!standardSupports(upgrade) && !(this == ACTIVATOR && (upgrade == Upgrade.SPEED || upgrade == Upgrade.MUFFLING))) return false;
                 if (!(variant(tier) instanceof BlockItem block)) return false;
@@ -174,6 +181,7 @@ public final class MekDevices {
                   && validLevel(spec.tier(), Upgrade.SPEED, spec.speed()) && validLevel(spec.tier(), Upgrade.ENERGY, spec.energy())
                   && validLevel(spec.tier(), Upgrade.CHEMICAL, spec.chemical())
                   && (!spec.filter() || supports(spec.tier(), Upgrade.FILTER)) && (!spec.muffling() || supports(spec.tier(), Upgrade.MUFFLING))
+                  && (!spec.membrane() || supports(spec.tier(), UpgradeItems.MEMBRANE))
                   && (spec.stack() == 0 || stackingUpgrade() != null && spec.stack() <= upgradeLimit(stackingUpgrade())
                         && supports(spec.tier(), stackingUpgrade()));
         }
@@ -268,9 +276,11 @@ public final class MekDevices {
             }
         }
         Upgrade stacking = stackingUpgrade();
+        Upgrade membrane = UpgradeItems.MEMBRANE;
         Spec spec = new Spec(type.key(), upgrade.getUpgradeCount(Upgrade.SPEED), upgrade.getUpgradeCount(Upgrade.ENERGY),
               upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0, tier,
-              upgrade.getUpgradeCount(Upgrade.CHEMICAL), stacking == null ? 0 : upgrade.getUpgradeCount(stacking));
+              upgrade.getUpgradeCount(Upgrade.CHEMICAL), stacking == null ? 0 : upgrade.getUpgradeCount(stacking),
+              membrane != null && upgrade.getUpgradeCount(membrane) != 0);
         if (!type.valid(spec)) throw new IllegalArgumentException("mcpl.error.upgrades");
         long energy = 0;
         var attached = stack.get(MekanismDataComponents.ATTACHED_ENERGY);
@@ -294,7 +304,7 @@ public final class MekDevices {
               MekanismDataComponents.ATTACHED_ITEMS.get(), MekanismDataComponents.ATTACHED_FLUIDS.get(),
               MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
         for (var entry : stack.getComponentsPatch().entrySet()) {
-            if (tier > 0 && tier != DeviceGroup.LARGE_VARIANT && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
+            if (tier > 0 && tier <= MekAddonFactories.MAX_TIER && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
             if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
         }
     }
@@ -314,6 +324,7 @@ public final class MekDevices {
         if (spec.filter()) map.put(Upgrade.FILTER, 1);
         if (spec.muffling()) map.put(Upgrade.MUFFLING, 1);
         if (spec.stack() > 0) map.put(stackingUpgrade(), spec.stack());
+        if (spec.membrane()) map.put(UpgradeItems.MEMBRANE, 1);
         return map;
     }
 
@@ -321,20 +332,23 @@ public final class MekDevices {
         return switch (upgrade) {
             case SPEED, ENERGY, CHEMICAL -> upgrade.getMax();
             case FILTER, MUFFLING -> 1;
-            default -> isStackingUpgrade(upgrade) ? Math.min(8, upgrade.getMax()) : 0;
+            default -> isStackingUpgrade(upgrade) ? Math.min(8, upgrade.getMax()) : isMembraneUpgrade(upgrade) ? 1 : 0;
         };
     }
 
     public static Spec withUpgrade(Spec spec, Upgrade upgrade, int level) {
         return switch (upgrade) {
-            case SPEED -> new Spec(spec.type(), level, spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack());
-            case ENERGY -> new Spec(spec.type(), spec.speed(), level, spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack());
-            case CHEMICAL -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), level, spec.stack());
-            case FILTER -> new Spec(spec.type(), spec.speed(), spec.energy(), level != 0, spec.muffling(), spec.tier(), spec.chemical(), spec.stack());
-            case MUFFLING -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), level != 0, spec.tier(), spec.chemical(), spec.stack());
+            case SPEED -> new Spec(spec.type(), level, spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
+            case ENERGY -> new Spec(spec.type(), spec.speed(), level, spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
+            case CHEMICAL -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), level, spec.stack(), spec.membrane());
+            case FILTER -> new Spec(spec.type(), spec.speed(), spec.energy(), level != 0, spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
+            case MUFFLING -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), level != 0, spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
             default -> {
+                if (isMembraneUpgrade(upgrade)) {
+                    yield new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), level != 0);
+                }
                 if (!isStackingUpgrade(upgrade)) throw new IllegalArgumentException("Unsupported node upgrade");
-                yield new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), level);
+                yield new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), level, spec.membrane());
             }
         };
     }
@@ -344,12 +358,15 @@ public final class MekDevices {
     }
 
     public static boolean isStackingUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == stackingUpgrade(); }
+    public static boolean isMembraneUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == UpgradeItems.MEMBRANE; }
 
     private static Upgrade stackingUpgrade() { return UpgradeItems.STACK; }
 
     private static final class UpgradeItems {
         private static final Upgrade STACK = Arrays.stream(Upgrade.values())
               .filter(upgrade -> upgrade.getSerializedName().equals("stack")).findFirst().orElse(null);
+        private static final Upgrade MEMBRANE = Arrays.stream(Upgrade.values())
+              .filter(upgrade -> upgrade.getSerializedName().equals("ionic_membrane")).findFirst().orElse(null);
         private static final Map<Upgrade, Item> ALL = registeredItems();
 
         private static Map<Upgrade, Item> registeredItems() {
@@ -360,12 +377,31 @@ public final class MekDevices {
             items.put(Upgrade.FILTER, MekanismItems.FILTER_UPGRADE.get());
             items.put(Upgrade.MUFFLING, MekanismItems.MUFFLING_UPGRADE.get());
             if (STACK != null && MekAddonFactories.stackingItem() != Items.AIR) items.put(STACK, MekAddonFactories.stackingItem());
+            if (MEMBRANE != null && MekAddonFactories.ionicMembraneItem() != Items.AIR) items.put(MEMBRANE, MekAddonFactories.ionicMembraneItem());
             return Map.copyOf(items);
         }
     }
 
     public static int pumpPeriod(Spec spec) {
         return progressPeriod(spec, 19);
+    }
+
+    public static int pumpHeavyWaterAmount(Spec spec) {
+        return spec.advancedPump() ? AdvancedPumpConfig.HEAVY_WATER.getAsInt() : MekanismConfig.general.pumpHeavyWaterAmount.get();
+    }
+
+    private static final class AdvancedPumpConfig {
+        private static final IntSupplier HEAVY_WATER = heavyWaterSetting();
+
+        private static IntSupplier heavyWaterSetting() {
+            try {
+                var config = Class.forName("com.jerry.mekextras.common.config.ExtraConfig");
+                var general = config.getField("extraGeneralConfig").get(null);
+                return (IntSupplier) general.getClass().getField("pumpHeavyWaterAmount").get(general);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Cannot read Mekanism Extras advanced pump configuration", error);
+            }
+        }
     }
 
     public static int itemProcessingPeriod(Spec spec) {

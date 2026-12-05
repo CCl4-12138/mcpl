@@ -12,6 +12,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
@@ -28,6 +29,9 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.BucketPickup;
+import net.minecraft.world.level.material.Fluids;
 
 final class GraphMachine {
     private final LineBlockEntity host;
@@ -45,9 +49,9 @@ final class GraphMachine {
         installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
     }
 
-    boolean acceptsInput() {
+    boolean acceptsInput(Node node) {
         if (towers != null) return !towers.towers.isEmpty();
-        return devices.groups().stream().anyMatch(group -> MekDevices.type(group.spec().type()) != Type.PUMP || group.spec().filter());
+        return devices.groups().stream().anyMatch(group -> node.machine() != Machine.PUMP || GraphRecipes.eligiblePump(node, group.spec()));
     }
 
     long bufferCapacity(GraphDefinition.Port port, long perUnit) {
@@ -59,8 +63,9 @@ final class GraphMachine {
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
-        if (reason.equals("ready") && !acceptsInput()) {
-            reason = towers != null ? "tower" : node.machine() == GraphDefinition.Machine.PUMP ? "filter" : "machine";
+        if (reason.equals("ready") && !acceptsInput(node)) {
+            reason = towers != null ? "tower" : node.machine() != Machine.PUMP ? "machine"
+                  : GraphRecipes.usesMembrane(node) ? "membrane" : "filter";
         }
         if (towers != null) {
             collectTowers(node, tanks, operation, power);
@@ -69,7 +74,7 @@ final class GraphMachine {
         devices.finishMaintenance();
         if (installers != null) installers.tick();
         if (!host.canRun()) return;
-        Process process = operation == null ? null : process(node, operation, tanks);
+        Process process = operation == null || node.machine() == Machine.PUMP ? null : process(node, operation, tanks);
         if (reason.equals("ready") && process != null) reason = processReason(process);
         var sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING
               ? SolarConditions.measureVariants(level, host.getBlockPos(), devices.groups()) : SolarConditions.VariantRates.ZERO;
@@ -77,7 +82,7 @@ final class GraphMachine {
         for (var group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
             switch (node.machine()) {
-                case PUMP -> queuePump(node, group, process, power);
+                case PUMP -> queuePump(node, group, operation, tanks, level, power);
                 case ACTIVATING -> runActivation(group, process, sunlight.forGroup(group));
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
@@ -89,8 +94,37 @@ final class GraphMachine {
         }
     }
 
-    private void queuePump(Node node, DeviceBay.Group group, Process process, LinePower power) {
-        if (group.spec().filter()) queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), 1, 0, power);
+    private void queuePump(Node node, DeviceBay.Group group, GraphRecipes.Operation operation, Map<String, Tank> tanks, Level level, LinePower power) {
+        if (group.batch != null) {
+            queueProgress(node, group, null, group.batch.period(), 1, 0, power);
+            return;
+        }
+        if (operation == null || !GraphRecipes.eligiblePump(node, group.spec())) return;
+        var yield = GraphRecipes.pumpYield(node, operation, group.spec());
+        if (yield == null) return;
+        Process process = process(node, yield, tanks);
+        if (reason.equals("ready")) reason = processReason(process);
+        int period = MekDevices.pumpPeriod(group.spec());
+        if (!GraphRecipes.usesWorldWater(node)) {
+            queueProgress(node, group, process, period, 1, 0, power);
+        } else {
+            if (!waterSource(level, false)) {
+                if (reason.equals("ready")) reason = "water_source";
+                return;
+            }
+            boolean consume = MekanismConfig.general.pumpInfiniteFluidSources.get()
+                  || !level.getGameRules().getBoolean(GameRules.RULE_WATER_SOURCE_CONVERSION);
+            queueProgress(node, group, process, period, 1, 0, power, consume ? 1 : Integer.MAX_VALUE,
+                  () -> waterSource(level, consume));
+        }
+    }
+
+    private boolean waterSource(Level level, boolean consume) {
+        var pos = host.getBlockPos().below();
+        var state = level.getBlockState(pos);
+        var fluid = state.getFluidState();
+        return fluid.isSource() && fluid.getType() == Fluids.WATER && state.getBlock() instanceof BucketPickup bucket
+              && (!consume || !bucket.pickupBlock(null, level, pos, state).isEmpty());
     }
 
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
@@ -134,6 +168,11 @@ final class GraphMachine {
     }
 
     private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy, LinePower power) {
+        queueProgress(node, group, process, period, operations, recipeEnergy, power, Integer.MAX_VALUE, null);
+    }
+
+    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy,
+          LinePower power, int startLimit, BooleanSupplier startAllowed) {
         var batch = group.batch;
         if (batch == null && process == null) return;
         long cost;
@@ -144,17 +183,17 @@ final class GraphMachine {
             return;
         }
         int ticks = batch == null ? period : batch.period();
-        int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, (long) group.count() * group.channels() * operations))
+        int maximum = batch == null ? (int) process.limit(Math.min(startLimit, (long) group.count() * group.channels() * operations))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery.stored()) reason = "power";
-        if (batch == null && ticks == 1) {
+        if (batch == null && ticks == 1 && startAllowed == null) {
             power.request(node.id(), group.id(), cost, maximum, grant -> execute(process, grant, cost));
             return;
         }
         power.request(node.id(), group.id(), cost, maximum, grant -> {
             if (group.batch == null) {
                 int admitted = (int) process.limit(maximum);
-                if (admitted == 0) return;
+                if (admitted == 0 || startAllowed != null && !startAllowed.getAsBoolean()) return;
                 group.batch = Batch.start(process, admitted, ticks, cost);
             }
             int steps = Math.min(grant, group.batch.remaining());

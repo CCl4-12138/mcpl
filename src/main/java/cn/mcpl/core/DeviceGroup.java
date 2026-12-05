@@ -3,8 +3,13 @@ package cn.mcpl.core;
 /** A normalized group is an asset count. Devices admitted during a round do not join that round. */
 public final class DeviceGroup {
     public static final int LARGE_VARIANT = 9;
+    public static final int ADVANCED_PUMP_VARIANT = 10;
 
-    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack) {
+    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack, boolean membrane) {
+        public Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack) {
+            this(type, speed, energy, filter, muffling, tier, chemical, stack, false);
+        }
+
         public Spec(String type, int speed, int energy, boolean filter, boolean muffling) {
             this(type, speed, energy, filter, muffling, 0);
         }
@@ -18,13 +23,14 @@ public final class DeviceGroup {
         }
 
         public Spec {
-            if (type.isBlank() || speed < 0 || energy < 0 || tier < 0 || tier > LARGE_VARIANT || chemical < 0 || stack < 0 || stack > 8) {
+            if (type.isBlank() || speed < 0 || energy < 0 || tier < 0 || tier > ADVANCED_PUMP_VARIANT || chemical < 0 || stack < 0 || stack > 8) {
                 throw new IllegalArgumentException("Invalid device specification");
             }
         }
 
-        public Spec withTier(int tier) { return new Spec(type, speed, energy, filter, muffling, tier, chemical, stack); }
+        public Spec withTier(int tier) { return new Spec(type, speed, energy, filter, muffling, tier, chemical, stack, membrane); }
         public boolean large() { return tier == LARGE_VARIANT; }
+        public boolean advancedPump() { return tier == ADVANCED_PUMP_VARIANT; }
     }
 
     private final int id;

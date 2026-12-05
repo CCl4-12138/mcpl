@@ -7,7 +7,7 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
     public Process {
         inputs = Map.copyOf(inputs);
         outputs = Map.copyOf(outputs);
-        if (inputs.isEmpty() || outputs.isEmpty()
+        if (outputs.isEmpty()
               || inputs.values().stream().anyMatch(n -> n <= 0)
               || outputs.values().stream().anyMatch(n -> n <= 0)
               || inputs.keySet().stream().anyMatch(outputs::containsKey)) {

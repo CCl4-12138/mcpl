@@ -457,7 +457,8 @@ final class DeviceBay {
         long capacity = 0;
         for (Group group : groups.values()) {
             long perDevice = group.spec().large() && port.material().medium() != GraphMaterial.Medium.ITEM
-                  ? MekDevices.largeTankCapacity(nodeDevice, port.input()) : perChannel * group.operationsPerDevice();
+                  ? MekDevices.largeTankCapacity(nodeDevice, port.input())
+                  : group.spec().advancedPump() && !port.input() ? 10_000_000L : perChannel * group.operationsPerDevice();
             capacity += group.count() * perDevice;
         }
         return capacity > 0 ? capacity : perChannel;
@@ -553,6 +554,7 @@ final class DeviceBay {
         tag.putInt("energy", spec.energy());
         if (spec.chemical() != 0) tag.putInt("chemical", spec.chemical());
         if (spec.stack() != 0) tag.putInt("stack", spec.stack());
+        if (spec.membrane()) tag.putBoolean("membrane", true);
         tag.putBoolean("filter", spec.filter());
         tag.putBoolean("quiet", spec.muffling());
         if (spec.tier() != 0) tag.putInt("tier", spec.tier());
@@ -561,6 +563,6 @@ final class DeviceBay {
 
     static Spec readSpec(CompoundTag tag) {
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"));
+              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"), tag.getBoolean("membrane"));
     }
 }

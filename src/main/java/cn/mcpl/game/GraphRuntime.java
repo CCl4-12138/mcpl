@@ -25,7 +25,7 @@ final class GraphRuntime {
         FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
         boolean acceptsInput() {
             if (machine != null) return !machine.devices.groups().isEmpty();
-            return processor == null || processor.acceptsInput();
+            return processor == null || processor.acceptsInput(execution);
         }
     }
 

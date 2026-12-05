@@ -354,6 +354,9 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                                     : port.id().equals(direction.output) && port.material().medium() == direction.outputMedium));
         }
         Port input = node.port(IN), output = node.port(OUT);
+        if (node.machine() == Machine.PUMP && GraphRecipes.usesWorldWater(node)) {
+            return node.ports().size() == 1 && matchesPort(output, false, Medium.FLUID) && !output.discard() && !output.overflow();
+        }
         if (node.machine() == Machine.SAWING) {
             var secondary = node.port(GraphRecipes.SECONDARY);
             int outputs = (output == null ? 0 : 1) + (secondary == null ? 0 : 1);

@@ -1,5 +1,8 @@
 package cn.mcpl.game;
 
+import cn.mcpl.core.DeviceGroup;
+import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.integration.MekDevices;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
@@ -29,7 +32,6 @@ import mekanism.api.recipes.basic.BasicSawmillRecipe;
 import mekanism.api.recipes.ingredients.ChemicalStackIngredient;
 import mekanism.api.recipes.ingredients.FluidStackIngredient;
 import mekanism.api.recipes.ingredients.ItemStackIngredient;
-import mekanism.common.config.MekanismConfig;
 import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismFluids;
@@ -45,6 +47,10 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 public final class GraphRecipes {
     public static final ResourceLocation FILTERED_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/heavy_water");
+    public static final ResourceLocation WORLD_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/world_heavy_water");
+    public static final ResourceLocation MEMBRANE_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/ionic_membrane");
+    private static final ResourceLocation NAQUADAH_HEXAFLUORIDE = ResourceLocation.fromNamespaceAndPath("mekanism_extras", "naquadah_hexafluoride");
+    private static final ResourceLocation RICH_NAQUADAH_FUEL = ResourceLocation.fromNamespaceAndPath("mekanism_extras", "rich_naquadah_fuel");
     public static final String SECONDARY = "secondary";
     public static final String SECOND_IN = "second_input";
     public static final String FLUID_IN = "fluid_input";
@@ -117,6 +123,7 @@ public final class GraphRecipes {
 
     static Operation resolve(Level level, Node node) {
         if (node.recipe().isEmpty()) return null;
+        if (node.machine() == Machine.PUMP) return resolvePump(node);
         if (node.machine() == Machine.REACTING) {
             var found = level.getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).map(RecipeHolder::value).orElse(null);
             return found instanceof PressurizedReactionRecipe recipe && !usesSpentWaste(recipe) ? react(node, recipe) : null;
@@ -129,11 +136,6 @@ public final class GraphRecipes {
         if (input == null || output == null || !input.input() || output.input()
               || output.discard() && node.machine() != Machine.SEPARATING) return null;
         ResourceLocation id = ResourceLocation.parse(node.recipe());
-        if (node.machine() == Machine.PUMP) {
-            long amount = MekanismConfig.general.pumpHeavyWaterAmount.get();
-            return node.ports().size() == 2 && id.equals(FILTERED_PUMP) && input.material().fluid() == Fluids.WATER
-                  && output.material().fluid() == MekanismFluids.HEAVY_WATER.get() && amount > 0 ? pair(1_000, amount) : null;
-        }
         var found = level.getRecipeManager().byKey(id).map(RecipeHolder::value).orElse(null);
         if (found == null || usesSpentWaste(found)) return null;
         return switch (node.machine()) {
@@ -405,10 +407,54 @@ public final class GraphRecipes {
 
     public static List<Choice> choices(Level level, Machine machine) {
         if (level == null) return List.of();
-        if (machine == Machine.PUMP) return List.of(new Choice(machine, FILTERED_PUMP.toString(), List.of(
-              port(GraphDefinition.IN, true, new FluidStack(Fluids.WATER, 1)),
-              port(GraphDefinition.OUT, false, new FluidStack(MekanismFluids.HEAVY_WATER.get(), 1)))));
+        if (machine == Machine.PUMP) return pumpChoices();
         return recipes(level, machine).stream().flatMap(holder -> choices(machine, holder).stream()).distinct().toList();
+    }
+
+    private static List<Choice> pumpChoices() {
+        var water = port(GraphDefinition.IN, true, new FluidStack(Fluids.WATER, 1));
+        var heavy = port(GraphDefinition.OUT, false, new FluidStack(MekanismFluids.HEAVY_WATER.get(), 1));
+        var choices = new ArrayList<>(List.of(new Choice(Machine.PUMP, FILTERED_PUMP.toString(), List.of(water, heavy)),
+              new Choice(Machine.PUMP, WORLD_PUMP.toString(), List.of(heavy))));
+        if (MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
+              && BuiltInRegistries.FLUID.containsKey(NAQUADAH_HEXAFLUORIDE) && BuiltInRegistries.FLUID.containsKey(RICH_NAQUADAH_FUEL)) {
+            choices.add(new Choice(Machine.PUMP, MEMBRANE_PUMP.toString(), List.of(
+                  new Port(GraphDefinition.IN, true, new GraphMaterial(Medium.FLUID, NAQUADAH_HEXAFLUORIDE)),
+                  new Port(GraphDefinition.OUT, false, new GraphMaterial(Medium.FLUID, RICH_NAQUADAH_FUEL)))));
+        }
+        return choices;
+    }
+
+    static boolean usesWorldWater(Node node) { return WORLD_PUMP.toString().equals(node.recipe()); }
+
+    static boolean usesMembrane(Node node) { return MEMBRANE_PUMP.toString().equals(node.recipe()); }
+
+    static boolean eligiblePump(Node node, Spec spec) {
+        return usesMembrane(node) ? spec.advancedPump() && spec.membrane() : spec.filter();
+    }
+
+    static Operation pumpYield(Node node, Operation operation, Spec spec) {
+        if (usesMembrane(node)) return operation;
+        int amount = MekDevices.pumpHeavyWaterAmount(spec);
+        return amount > 0 ? new Operation(operation.inputs(), Map.of(GraphDefinition.OUT, (long) amount), 1) : null;
+    }
+
+    private static Operation resolvePump(Node node) {
+        Port input = node.port(GraphDefinition.IN), output = node.port(GraphDefinition.OUT);
+        if (output == null || output.input() || output.discard() || output.overflow()) return null;
+        if (usesWorldWater(node)) {
+            return node.ports().size() == 1 && output.material().fluid() == MekanismFluids.HEAVY_WATER.get()
+                  ? new Operation(Map.of(), Map.of(GraphDefinition.OUT, 1L), 1) : null;
+        }
+        if (node.ports().size() != 2 || input == null || !input.input()) return null;
+        if (usesMembrane(node)) {
+            return MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
+                  && input.material().medium() == Medium.FLUID && NAQUADAH_HEXAFLUORIDE.equals(input.material().id())
+                  && output.material().medium() == Medium.FLUID && RICH_NAQUADAH_FUEL.equals(output.material().id())
+                  ? pair(1_000, 1_000) : null;
+        }
+        return FILTERED_PUMP.toString().equals(node.recipe()) && input.material().fluid() == Fluids.WATER
+              && output.material().fluid() == MekanismFluids.HEAVY_WATER.get() ? pair(1_000, 1) : null;
     }
 
     private static List<? extends RecipeHolder<?>> recipes(Level level, Machine machine) {

@@ -34,6 +34,8 @@ final class MekAddonFactories {
     }
 
     static Item stackingItem() { return item(EXTRA, "upgrade_stack"); }
+    static Item advancedPump() { return item(EXTRA, "advanced_electric_pump"); }
+    static Item ionicMembraneItem() { return item(EXTRA, "upgrade_ionic_membrane"); }
 
     private static String moreMachineFactory(Type type) {
         return switch (type) {
