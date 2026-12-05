@@ -32,7 +32,6 @@ public record LineBlueprint(GraphDefinition graph) {
     }
 
     private static final List<Example> EXAMPLES = List.of(
-          new Example("enrichment", "mcpl.blueprint.iron"),
           new Example("fusion_fuel", "mcpl.blueprint.fusion"),
           new Example("fissile_fuel", "mcpl.blueprint.fissile"),
           new Example("ethene", "mcpl.blueprint.ethene"),

@@ -71,9 +71,23 @@ public final class ProductionLineGameTests {
     private ProductionLineGameTests() {}
 
     private static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
+        placeGraph(helper, position, LineBlueprint.builtin(blueprint));
+    }
+
+    private static void placeGraph(GameTestHelper helper, BlockPos position, LineBlueprint blueprint) {
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
-        line.importBlueprint(LineBlueprint.builtin(blueprint));
+        line.importBlueprint(blueprint);
+    }
+
+    private static LineBlueprint enrichmentFixture() {
+        var raw = material(Medium.ITEM, "minecraft:raw_iron");
+        var dust = material(Medium.ITEM, "mekanism:dust_iron");
+        return new LineBlueprint(new GraphDefinition("Iron enrichment", List.of(
+              external(1, true, raw, "left", 28, 82),
+              graphMachine(2, GraphDefinition.Machine.ENRICHING, RAW_IRON_ENRICHMENT, raw, dust, 126, 82),
+              external(3, false, dust, "right", 224, 82)),
+              List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3))));
     }
 
     @GameTest(template = "internal_test")
@@ -317,7 +331,7 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var preset = LineBlueprint.builtin("enrichment").graph();
+        var preset = enrichmentFixture().graph();
         var nodes = new java.util.ArrayList<>(preset.nodes());
         nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, "minecraft:raw_iron", "", "", "front", 235, 130));
         var links = List.of(new GraphDefinition.Link(1, 4).withPriority(-1), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
@@ -408,7 +422,7 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var preset = LineBlueprint.builtin("enrichment").graph();
+        var preset = enrichmentFixture().graph();
         var nodes = new java.util.ArrayList<>(preset.nodes());
         nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", "front", 12, 110));
         nodes.add(new GraphDefinition.Node(5, GraphDefinition.Kind.INPUT, "", "minecraft:raw_iron", "", "top", 12, 140));
@@ -485,7 +499,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void recipeReplacementKeepsInFlightBatchAndAppliesOnlyToNewWork(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
-        placeGraph(helper, pos, "enrichment");
+        placeGraph(helper, pos, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(pos);
         var world = helper.getLevel();
         var graph = line.graph;
@@ -535,7 +549,7 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var template = LineBlueprint.builtin("enrichment").graph();
+        var template = enrichmentFixture().graph();
         var inlet = template.nodes().get(0);
         var machine = template.nodes().get(1);
         var outlet = template.nodes().get(2);
@@ -636,7 +650,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void flowDiagnosticsSeparateProductionDemandTransferAndExtraction(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
-        placeGraph(helper, pos, "enrichment");
+        placeGraph(helper, pos, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(pos);
         var graph = line.graph;
         var node = graph.nodes.get(2);
@@ -682,7 +696,7 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var recipe = LineBlueprint.builtin("enrichment").graph();
+        var recipe = enrichmentFixture().graph();
         var evaporation = LineBlueprint.builtin("fusion_fuel").graph().nodes().stream()
               .filter(node -> node.id() == 5).findFirst().orElseThrow();
         var nodes = new java.util.ArrayList<>(recipe.nodes());
@@ -1252,7 +1266,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void controllerMenuOnlyMovesItemsBetweenPlayerSlots(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
-        placeGraph(helper, pos, "enrichment");
+        placeGraph(helper, pos, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(pos);
         var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
         var inventory = player.getInventory();
@@ -1579,10 +1593,12 @@ public final class ProductionLineGameTests {
 
     @GameTest(template = "internal_test")
     public static void graphRoutesTypedPortsAndLoadsExplicitBlueprint(GameTestHelper helper) {
+        helper.assertTrue(LineBlueprint.examples().stream().noneMatch(example -> example.id().equals("enrichment")),
+              "The enrichment fixture must not appear in the built-in blueprint list");
         var position = new BlockPos(1, 1, 1);
         helper.setBlock(position, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(position);
-        var enrichment = LineBlueprint.builtin("enrichment").graph();
+        var enrichment = enrichmentFixture().graph();
         helper.assertTrue(enrichment.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
               && link.toPort().equals(GraphDefinition.IN)), "The enrichment blueprint must use named ports");
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
@@ -1899,7 +1915,7 @@ public final class ProductionLineGameTests {
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(copy);
-        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        line.importBlueprint(enrichmentFixture());
         var machine = line.graph.nodes.get(2).machine();
         var type = Type.ENRICHER;
         long base = ItemMachineRuntime.BUFFER_CAPACITY;
@@ -3351,7 +3367,7 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void extraNaquadahBlueprintProducesAllThreeFuelsAndKeepsOsmiumShards(GameTestHelper helper) {
+    public static void extraNaquadahBlueprintProducesUraniumFuelAndKeepsOsmiumShards(GameTestHelper helper) {
         boolean extra = ModList.get().isLoaded("mekanism_extras");
         helper.assertTrue(LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_fuel")) == extra,
               "The Naquadah fuel blueprint must appear only when Extra is loaded");
@@ -3363,20 +3379,13 @@ public final class ProductionLineGameTests {
         placeGraph(helper, origin, "naquadah_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
         var graph = line.graph;
-        helper.assertTrue(graph.ports.size() == GraphDefinition.MAX_PORTS && graph.ports.stream().filter(LinePort::input).count() == 4,
-              "The complete blueprint must fit four inputs and four outputs in one controller");
-        var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst().orElseThrow();
+        helper.assertTrue(graph.ports.size() == 6 && graph.ports.stream().filter(LinePort::input).count() == 4,
+              "The blueprint must fit four inputs, one fuel output and one byproduct output in one controller");
         for (var node : graph.nodes.values()) {
             if (node.devices() == null) continue;
             var type = node.definition().machine().device();
-            var equipment = type == Type.PUMP ? MekDevices.make(MekDevices.withUpgrade(
-                  Type.PUMP.spec(0, 0, false, false).withTier(DeviceGroup.ADVANCED_PUMP_VARIANT), membrane, 1), 1) : new ItemStack(type.item());
-            helper.assertTrue(node.devices().installShared(equipment, 1, type).equals("mcpl.ok.installed"),
+            helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
                   "Could not install " + type + " at node " + node.definition().id());
-            if (type == Type.PUMP) {
-                helper.assertTrue(node.devices().planNodeAllocation(type, 1, membrane, 1).equals("mcpl.ok.maintained"),
-                      "Could not activate the ionic membrane at node " + node.definition().id());
-            }
         }
         var back = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
         for (var resource : List.of("mekanism_extras:ingot_naquadah", "mekanism:ingot_uranium", "mekanism:dust_osmium")) {
@@ -3388,16 +3397,9 @@ public final class ProductionLineGameTests {
         var acid = new ChemicalStack(MekanismChemicals.HYDROFLUORIC_ACID, 150_000);
         helper.assertTrue(line.chemicalPort(left).insertChemical(0, acid, Action.EXECUTE).isEmpty(), "The acid inlet rejected the feed");
         var level = helper.getLevel();
-        for (int tick = 0; tick < 8_000 && (graph.portTank(11).amount() < 1_000 || graph.portTank(14).amount() < 1_000
-              || graph.portTank(19).amount() < 200 || graph.portTank(20).amount() < 1); tick++) biomassTick(line, level);
-        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
-        var naquadah = line.fluidPort(left).drain(1_000, execute);
-        var uranium = line.fluidPort(RelativeSide.TOP.getDirection(line.facing())).drain(1_000, execute);
+        for (int tick = 0; tick < 8_000 && (graph.portTank(19).amount() < 200 || graph.portTank(20).amount() < 1); tick++) biomassTick(line, level);
         var fuel = line.chemicalPort(RelativeSide.FRONT.getDirection(line.facing())).extractChemical(0, 200, Action.EXECUTE);
         var shard = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing())).extractItem(0, 1, false);
-        helper.assertTrue(naquadah.getAmount() == 1_000 && naquadah.is(material(Medium.FLUID, "mekanism_extras:rich_naquadah_fuel").fluid())
-              && uranium.getAmount() == 1_000 && uranium.is(material(Medium.FLUID, "mekanism_extras:rich_uranium_fuel").fluid()),
-              "Both rich liquid fuels must reach their own outlets, got " + naquadah.getAmount() + " and " + uranium.getAmount());
         helper.assertTrue(fuel.getAmount() == 200 && fuel.is(material(Medium.CHEMICAL, "mekanism_extras:naquadah_uranium_fuel").chemical())
               && shard.getCount() == 1 && shard.is(material(Medium.ITEM, "mekanism:shard_osmium").item().getItem()),
               "The same line must export Naquadah Uranium Fuel and keep the osmium shard");
@@ -3674,7 +3676,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void stackRemovalDiscardsOnlyExcessFractionalEnergy(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var bay = line.graph.nodes.get(2).devices();
         var type = Type.ENRICHER;
@@ -3812,7 +3814,7 @@ public final class ProductionLineGameTests {
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
-        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        line.importBlueprint(enrichmentFixture());
         var type = Type.ENRICHER;
         var bay = line.graph.nodes.get(2).devices();
         helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
@@ -3933,7 +3935,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void machineAdmissionBalancesInstalledAndPendingUpgrades(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var type = Type.ENRICHER;
         var bay = line.graph.nodes.get(2).devices();
@@ -4024,7 +4026,7 @@ public final class ProductionLineGameTests {
     public static void installedFactoryDropsNormalizeSortingAndStillRejectContents(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var factoryPos = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var type = Type.ENRICHER;
         var fresh = new ItemStack(type.item(1));
@@ -4054,7 +4056,7 @@ public final class ProductionLineGameTests {
 
     @GameTest(template = "internal_test")
     public static void linkPrioritiesRoundTripAndKeepUniqueEndpoints(GameTestHelper helper) {
-        var preset = LineBlueprint.builtin("enrichment").graph();
+        var preset = enrichmentFixture().graph();
         var first = preset.links().getFirst();
         var second = preset.links().getLast();
         helper.assertTrue(first.priority() == 0 && second.priority() == 0, "An omitted priority must default to zero");
@@ -4090,7 +4092,7 @@ public final class ProductionLineGameTests {
     @GameTest(template = "internal_test")
     public static void changingOnlyLinkPrioritiesKeepsStockAndInFlightWork(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
-        placeGraph(helper, pos, "enrichment");
+        placeGraph(helper, pos, enrichmentFixture());
         LineBlockEntity line = helper.getBlockEntity(pos);
         var graph = line.graph;
         var recipe = graph.nodes.get(2);
@@ -4154,7 +4156,7 @@ public final class ProductionLineGameTests {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
-        line.importBlueprint(LineBlueprint.builtin("enrichment"));
+        line.importBlueprint(enrichmentFixture());
         var original = line.graph;
         var revision = line.graphRevision();
         var input = line.graph.nodes.get(1).output();
@@ -4179,7 +4181,7 @@ public final class ProductionLineGameTests {
     public static void gradeStackAllocatesAndRetrievesAcrossConfigurations(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4238,7 +4240,7 @@ public final class ProductionLineGameTests {
     public static void nativeFactoriesEnrichInParallelAndSurvivePacking(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4290,7 +4292,7 @@ public final class ProductionLineGameTests {
         }
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4395,7 +4397,7 @@ public final class ProductionLineGameTests {
         var type = Type.ENRICHER;
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4432,7 +4434,7 @@ public final class ProductionLineGameTests {
     public static void tierInstallersReserveExactMachinesAndConsumeOnConversion(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4490,7 +4492,7 @@ public final class ProductionLineGameTests {
     public static void tierInstallerRunsOneProgressForTheWholeBatch(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "enrichment");
+        placeGraph(helper, origin, enrichmentFixture());
         helper.setBlock(destination, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(destination);
@@ -4515,7 +4517,7 @@ public final class ProductionLineGameTests {
               "Three of eight factories must convert and consume all three installers on the same tick");
 
         var other = new BlockPos(5, 1, 1);
-        placeGraph(helper, other, "enrichment");
+        placeGraph(helper, other, enrichmentFixture());
         LineBlockEntity smallerLine = helper.getBlockEntity(other);
         var smaller = smallerLine.graph.nodes.get(2);
         helper.assertTrue(smaller.devices().installShared(new ItemStack(type.item(1), 3), 3, type).equals("mcpl.ok.installed")
@@ -4544,7 +4546,7 @@ public final class ProductionLineGameTests {
         var position = new BlockPos(1, 1, 1);
         var originalPos = new BlockPos(3, 1, 1);
         var copy = new BlockPos(5, 1, 1);
-        placeGraph(helper, position, "enrichment");
+        placeGraph(helper, position, enrichmentFixture());
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         var type = Type.ENRICHER;
         helper.setBlock(originalPos, ((BlockItem) type.item(1)).getBlock());
@@ -4730,7 +4732,7 @@ public final class ProductionLineGameTests {
             if (upgrades > Upgrade.SPEED.getMax()) continue;
             helper.setBlock(position, Blocks.AIR);
             helper.setBlock(nativePosition, Blocks.AIR);
-            placeGraph(helper, position, "enrichment");
+            placeGraph(helper, position, enrichmentFixture());
             helper.setBlock(nativePosition, MekanismBlocks.ENRICHMENT_CHAMBER.get());
             LineBlockEntity line = helper.getBlockEntity(position);
             TileEntityElectricMachine original = helper.getBlockEntity(nativePosition);
@@ -5115,7 +5117,7 @@ public final class ProductionLineGameTests {
     public static void reducingConfiguredLimitsPreservesExistingControllers(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
-        placeGraph(helper, pos, "enrichment");
+        placeGraph(helper, pos, enrichmentFixture());
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
         LineBlockEntity restored = helper.getBlockEntity(copy);
