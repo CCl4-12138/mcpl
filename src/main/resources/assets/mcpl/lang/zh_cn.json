@@ -110,7 +110,7 @@
   "mcpl.machine.large_variant": "大型",
   "mcpl.machine.advanced_pump_variant": "先进泵",
   "mcpl.pump.pipe": "储罐供水 → 重水（不耗水）",
-  "mcpl.pump.membrane": "离子膜 → 浓缩硅岩燃料",
+  "mcpl.pump.membrane": "离子膜 → %s",
   "mcpl.machine.large_weight": "每台占用控制器 %s 格额度",
   "mcpl.machine.node_device_count": "节点设备 %s / %s",
   "mcpl.machine.slot_energy_loss": "取回时丢弃超过新容量的电量和可销毁物料。",

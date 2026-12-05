@@ -110,7 +110,7 @@
   "mcpl.machine.large_variant": "Large",
   "mcpl.machine.advanced_pump_variant": "Advanced Pump",
   "mcpl.pump.pipe": "Tank Water → Heavy Water (Reusable Water)",
-  "mcpl.pump.membrane": "Ionic Membrane → Rich Naquadah Fuel",
+  "mcpl.pump.membrane": "Ionic Membrane → %s",
   "mcpl.machine.large_weight": "Uses %s controller slots per machine",
   "mcpl.machine.node_device_count": "Node %s / %s",
   "mcpl.machine.slot_energy_loss": "Retrieval discards excess energy and unprotected materials after storage shrinks.",

@@ -2073,21 +2073,18 @@ public final class ProductionLineGameTests {
         var level = helper.getLevel();
         int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
         var choices = GraphRecipes.choices(level, GraphDefinition.Machine.PUMP);
-        var membraneRecipe = choices.stream().filter(choice -> choice.id().equals(GraphRecipes.MEMBRANE_PUMP.toString())).findFirst();
+        var membraneRecipes = choices.stream().filter(choice -> GraphRecipes.isMembranePumpRecipe(choice.id())).toList();
         var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
         boolean installed = ModList.get().isLoaded("mekanism_extras");
-        helper.assertTrue(Type.PUMP.available(variant) == installed && membraneRecipe.isPresent() == installed && membrane.isPresent() == installed,
-              "The advanced pump, membrane upgrade, and recipe must be available only with Extras");
+        helper.assertTrue(Type.PUMP.available(variant) == installed && membraneRecipes.size() == (installed ? 2 : 0) && membrane.isPresent() == installed,
+              "The advanced pump, membrane upgrade, and both recipes must be available only with Extras");
         if (!installed) {
             helper.succeed();
             return;
         }
         var pos = new BlockPos(1, 1, 1);
-        var copy = new BlockPos(3, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
-        helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        LineBlockEntity restored = helper.getBlockEntity(copy);
         var water = material(Medium.FLUID, "minecraft:water");
         var heavy = material(Medium.FLUID, "mekanism:heavy_water");
         var standard = Type.PUMP.spec(0, 0, true, false);
@@ -2108,13 +2105,30 @@ public final class ProductionLineGameTests {
               && pump.output().amount() == MekDevices.pumpHeavyWaterAmount(standard) + MekDevices.pumpHeavyWaterAmount(advanced),
               "Mixed pumps must contribute their own native yield and output capacity");
 
-        var recipe = membraneRecipe.orElseThrow();
         var upgrade = membrane.orElseThrow();
-        var input = recipe.ports().getFirst().material();
-        var output = recipe.ports().getLast().material();
-        restored.replaceGraph(new GraphDefinition("Ionic membrane", List.of(
-              graphMachine(1, GraphDefinition.Machine.PUMP, recipe.id(), input, output, 10, 40)), List.of()));
-        var conversion = restored.graph.nodes.get(1);
+        checkMembraneConversion(helper, upgrade, GraphRecipes.MEMBRANE_PUMP,
+              material(Medium.FLUID, "mekanism_extras:naquadah_hexafluoride"), material(Medium.FLUID, "mekanism_extras:rich_naquadah_fuel"));
+        checkMembraneConversion(helper, upgrade, GraphRecipes.URANIUM_MEMBRANE_PUMP,
+              material(Medium.FLUID, "mekanism:uranium_hexafluoride"), material(Medium.FLUID, "mekanism_extras:rich_uranium_fuel"));
+        helper.succeed();
+    }
+
+    private static void checkMembraneConversion(GameTestHelper helper, Upgrade upgrade, ResourceLocation recipe, GraphMaterial input,
+          GraphMaterial output) {
+        var level = helper.getLevel();
+        var copy = new BlockPos(3, 1, 1);
+        helper.setBlock(copy, Blocks.AIR);
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var nodes = List.of(external(1, true, input, "left", 10, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.PUMP),
+              GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "", 210, 40));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        restored.replaceGraph(GraphDraft.compile(level, "Ionic membrane", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(3), Set.of()));
+        var conversion = restored.graph.nodes.get(2);
+        helper.assertTrue(conversion.execution().recipe().equals(recipe.toString())
+              && restored.graph.nodes.get(3).definition().externalPort().material().equals(output), "The inlet must infer the correct membrane recipe and fuel");
+        int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
         var bare = Type.PUMP.spec(0, 0, false, false).withTier(variant);
         var fitted = MekDevices.withUpgrade(bare, upgrade, 1);
         helper.assertTrue(MekDevices.read(MekDevices.make(fitted, 1)).spec().equals(fitted), "A membrane-equipped item must be normalized correctly");
@@ -2147,7 +2161,6 @@ public final class ProductionLineGameTests {
             helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 2_000,
                   "Empowered Speed must preserve the ionic membrane conversion ratio");
         }
-        helper.succeed();
     }
 
     private static GraphMaterial material(GraphMaterial.Medium medium, String id) {

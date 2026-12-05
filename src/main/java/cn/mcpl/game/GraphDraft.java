@@ -401,11 +401,10 @@ public final class GraphDraft {
         }
 
         private List<GraphRecipes.Choice> choices(Node node) {
-            if (node.recipe().isEmpty() || node.machine() == Machine.PUMP) {
-                var options = recipes.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine));
-                if (node.machine() != Machine.PUMP) return options;
-                String recipe = node.recipe().isEmpty() ? GraphRecipes.FILTERED_PUMP.toString() : node.recipe();
-                return options.stream().filter(option -> option.id().equals(recipe)).toList();
+            if (node.recipe().isEmpty()) return recipes.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine));
+            if (node.machine() == Machine.PUMP) {
+                return recipes.computeIfAbsent(node.machine(), machine -> GraphRecipes.choices(level, machine)).stream()
+                      .filter(option -> option.id().equals(node.recipe())).toList();
             }
             var holder = GraphRecipes.holder(level, node.machine(), ResourceLocation.parse(node.recipe()));
             return holder == null ? List.of() : GraphRecipes.choices(node.machine(), holder);

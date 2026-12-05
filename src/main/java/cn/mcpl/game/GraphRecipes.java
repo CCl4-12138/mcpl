@@ -48,14 +48,33 @@ import net.neoforged.neoforge.fluids.FluidStack;
 public final class GraphRecipes {
     public static final ResourceLocation FILTERED_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/heavy_water");
     public static final ResourceLocation MEMBRANE_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/ionic_membrane");
-    private static final ResourceLocation NAQUADAH_HEXAFLUORIDE = ResourceLocation.fromNamespaceAndPath("mekanism_extras", "naquadah_hexafluoride");
-    private static final ResourceLocation RICH_NAQUADAH_FUEL = ResourceLocation.fromNamespaceAndPath("mekanism_extras", "rich_naquadah_fuel");
+    static final ResourceLocation URANIUM_MEMBRANE_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/ionic_membrane_uranium");
+    private static final List<MembraneConversion> MEMBRANE_CONVERSIONS = List.of(
+          new MembraneConversion(MEMBRANE_PUMP, "mekanism_extras:naquadah_hexafluoride", "mekanism_extras:rich_naquadah_fuel"),
+          new MembraneConversion(URANIUM_MEMBRANE_PUMP, "mekanism:uranium_hexafluoride", "mekanism_extras:rich_uranium_fuel"));
     public static final String SECONDARY = "secondary";
     public static final String SECOND_IN = "second_input";
     public static final String FLUID_IN = "fluid_input";
     private static final int MAX_CHOICES = 2_048;
 
     public record Choice(Machine machine, String id, List<Port> ports) {}
+
+    private record MembraneConversion(String id, GraphMaterial input, GraphMaterial output) {
+        MembraneConversion(ResourceLocation id, String input, String output) {
+            this(id.toString(), new GraphMaterial(Medium.FLUID, ResourceLocation.parse(input)),
+                  new GraphMaterial(Medium.FLUID, ResourceLocation.parse(output)));
+        }
+
+        boolean available() {
+            return MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
+                  && BuiltInRegistries.FLUID.containsKey(input.id()) && BuiltInRegistries.FLUID.containsKey(output.id());
+        }
+
+        Choice choice() {
+            return new Choice(Machine.PUMP, id, List.of(new Port(GraphDefinition.IN, true, input), new Port(GraphDefinition.OUT, false, output)));
+        }
+    }
+
     record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
                      boolean perTickChemical, int duration, long extraEnergy) {
         Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier) {
@@ -414,18 +433,17 @@ public final class GraphRecipes {
         var water = port(GraphDefinition.IN, true, new FluidStack(Fluids.WATER, 1));
         var heavy = port(GraphDefinition.OUT, false, new FluidStack(MekanismFluids.HEAVY_WATER.get(), 1));
         var choices = new ArrayList<>(List.of(new Choice(Machine.PUMP, FILTERED_PUMP.toString(), List.of(water, heavy))));
-        if (MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
-              && BuiltInRegistries.FLUID.containsKey(NAQUADAH_HEXAFLUORIDE) && BuiltInRegistries.FLUID.containsKey(RICH_NAQUADAH_FUEL)) {
-            choices.add(new Choice(Machine.PUMP, MEMBRANE_PUMP.toString(), List.of(
-                  new Port(GraphDefinition.IN, true, new GraphMaterial(Medium.FLUID, NAQUADAH_HEXAFLUORIDE)),
-                  new Port(GraphDefinition.OUT, false, new GraphMaterial(Medium.FLUID, RICH_NAQUADAH_FUEL)))));
-        }
+        for (var conversion : MEMBRANE_CONVERSIONS) if (conversion.available()) choices.add(conversion.choice());
         return choices;
     }
 
     static boolean isHeavyWaterPump(Node node) { return node.machine() == Machine.PUMP && FILTERED_PUMP.toString().equals(node.recipe()); }
 
-    static boolean usesMembrane(Node node) { return MEMBRANE_PUMP.toString().equals(node.recipe()); }
+    public static boolean isMembranePumpRecipe(String recipe) {
+        return MEMBRANE_CONVERSIONS.stream().anyMatch(conversion -> conversion.id().equals(recipe));
+    }
+
+    static boolean usesMembrane(Node node) { return node.machine() == Machine.PUMP && isMembranePumpRecipe(node.recipe()); }
 
     static boolean eligiblePump(Node node, Spec spec) {
         return usesMembrane(node) ? spec.advancedPump() && spec.membrane() : spec.filter();
@@ -441,10 +459,9 @@ public final class GraphRecipes {
         Port input = node.port(GraphDefinition.IN), output = node.port(GraphDefinition.OUT);
         if (output == null || output.input() || output.discard() || output.overflow()) return null;
         if (node.ports().size() != 2 || input == null || !input.input()) return null;
-        if (usesMembrane(node)) {
-            return MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
-                  && input.material().medium() == Medium.FLUID && NAQUADAH_HEXAFLUORIDE.equals(input.material().id())
-                  && output.material().medium() == Medium.FLUID && RICH_NAQUADAH_FUEL.equals(output.material().id())
+        for (var conversion : MEMBRANE_CONVERSIONS) {
+            if (!conversion.id().equals(node.recipe())) continue;
+            return conversion.available() && input.material().equals(conversion.input()) && output.material().equals(conversion.output())
                   ? pair(1_000, 1_000) : null;
         }
         return isHeavyWaterPump(node) && input.material().fluid() == Fluids.WATER

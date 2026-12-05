@@ -478,7 +478,9 @@ final class GraphEditor {
 
     static Component recipeLabel(Choice recipe) {
         if (recipe.id().equals(GraphRecipes.FILTERED_PUMP.toString())) return Component.translatable("mcpl.pump.pipe");
-        if (recipe.id().equals(GraphRecipes.MEMBRANE_PUMP.toString())) return Component.translatable("mcpl.pump.membrane");
+        if (GraphRecipes.isMembranePumpRecipe(recipe.id())) {
+            return Component.translatable("mcpl.pump.membrane", recipe.ports().getLast().material().name());
+        }
         String in = recipe.ports().stream().filter(Port::input).map(port -> port.material().name().getString())
               .collect(java.util.stream.Collectors.joining(" + "));
         String out = recipe.ports().stream().filter(port -> !port.input()).map(port -> port.material().name().getString())
