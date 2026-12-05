@@ -22,6 +22,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.Nameable;
 import net.minecraft.core.component.DataComponents;
@@ -45,6 +46,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     private static final int STATE_VERSION = 11;
     final Battery battery = new Battery(BASE_CAPACITY);
     final TankContainerSlots containerSlots = new TankContainerSlots();
+    final LineEjector ejector = new LineEjector();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
@@ -139,6 +141,17 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (frozen()) return;
         if (!containerSlots.isEmpty() && canRun()) containerSlots.tick(this);
         graph.tick(this, level);
+        if (level instanceof ServerLevel server && canRun()) ejector.tick(this, server);
+    }
+
+    String toggleEjector(int selection) {
+        var types = TransmissionType.values();
+        if (selection < 0 || selection >= types.length) return "mcpl.error.selection";
+        var type = types[selection];
+        if (ports().stream().noneMatch(port -> !port.input() && port.medium() == type)) return "mcpl.error.selection";
+        ejector.toggle(type);
+        setChanged();
+        return "";
     }
 
     boolean energyFits(long capacity, long added) {
@@ -395,6 +408,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         jouleRemainder = fraction;
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");
+        ejector.load(state.getCompound("auto_eject"));
         containerSlots.load(state.getCompound(state.contains("feed_containers") ? "feed_containers" : "water_sources"), restored, registries);
     }
 
@@ -411,6 +425,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         state.putString("energy_fraction", jouleRemainder.toPlainString());
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);
+        state.put("auto_eject", ejector.save());
         state.put("graph", graph.save());
         if (!containerSlots.isEmpty()) state.put("feed_containers", containerSlots.save(registries));
         state.putLong("graph_revision", graphRevision);
@@ -518,7 +533,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return inserted;
     }
 
-    private long extractPort(LinePort port, long amount, boolean simulate) {
+    long extractPort(LinePort port, long amount, boolean simulate) {
         Tank tank = tank(port);
         long reserved = canRun() ? containerSlots.reservedForContainers(this, tank) : 0;
         long taken = tank.extract(reserved == 0 ? amount : Math.min(amount, tank.amount() - reserved), simulate);

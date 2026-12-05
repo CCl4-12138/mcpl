@@ -361,7 +361,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override protected void slotClicked(Slot slot, int slotId, int mouseButton, ClickType type) {
         if (page == Page.CONTROLLER && type == ClickType.QUICK_MOVE) {
-            send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
+            send(getWindows().isEmpty() ? LineMenu.DASHBOARD_MOVE : LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             return;
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {

@@ -917,6 +917,90 @@ public final class ProductionLineGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "internal_test", timeoutTicks = 180)
+    public static void automaticEjectionHonorsMediaAndReservesOutletContainers(GameTestHelper helper) {
+        var origin = new BlockPos(2, 1, 2);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var world = helper.getLevel();
+        var item = external(1, false, material(Medium.ITEM, "minecraft:iron_ingot"), "front", 90, 48);
+        var fluid = external(2, false, material(Medium.FLUID, "minecraft:water"), "left", 90, 90);
+        var chemical = external(3, false, material(Medium.CHEMICAL, "mekanism:oxygen"), "right", 90, 130);
+        line.replaceGraph(new GraphDefinition("Active outlets", List.of(item, fluid, chemical), List.of()));
+        var itemSide = RelativeSide.FRONT.getDirection(line.facing());
+        var fluidSide = RelativeSide.LEFT.getDirection(line.facing());
+        var chemicalSide = RelativeSide.RIGHT.getDirection(line.facing());
+        var itemPos = origin.relative(itemSide);
+        var pipePos = origin.relative(fluidSide);
+        var tubePos = origin.relative(chemicalSide);
+        helper.setBlock(itemPos, Blocks.CHEST);
+        helper.setBlock(pipePos, MekanismBlocks.BASIC_MECHANICAL_PIPE.get());
+        helper.setBlock(tubePos, MekanismBlocks.BASIC_PRESSURIZED_TUBE.get());
+        ChestBlockEntity chest = helper.getBlockEntity(itemPos);
+        TileEntityMechanicalPipe pipe = helper.getBlockEntity(pipePos);
+        TileEntityPressurizedTube tube = helper.getBlockEntity(tubePos);
+        for (int slot = 1; slot < chest.getContainerSize(); slot++) chest.setItem(slot, new ItemStack(Items.DIRT, 64));
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 63));
+        var items = line.graph.portTank(1);
+        var water = line.graph.portTank(2);
+        var oxygen = line.graph.portTank(3);
+        items.insert(129, false);
+        water.insert(600, false);
+        oxygen.insert(1_234, false);
+        int waterSelection = fluid.portSelection(fluid.externalPort());
+        helper.assertTrue(LineRecovery.graphContainer(line, waterSelection, 0, new ItemStack(Items.BUCKET), ignored -> {}).isEmpty(),
+              "Could not install a collection bucket on the fluid outlet");
+        helper.runAfterDelay(5, () -> {
+            helper.assertTrue(items.amount() == 129 && water.amount() == 600 && oxygen.amount() == 1_234,
+                  "A new controller ejected output with switches off");
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var center = line.getBlockPos().getCenter();
+            player.setPos(center.x, center.y, center.z);
+            var menu = line.createMenu(1, player.getInventory(), player);
+            player.containerMenu = menu;
+            menu.acceptView(menu.buildView());
+            menu.command(player, menu.request(LineMenu.TOGGLE_EJECT, 0, 0, TransmissionType.ITEM.ordinal()));
+            helper.assertTrue(menu.buildView().getCompound("auto_eject").getBoolean(TransmissionType.ITEM.getTransmission()),
+                  "The side-window toggle did not synchronize");
+            menu.removed(player);
+            LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
+            helper.assertTrue(items.amount() == 128 && chest.getItem(0).getCount() == 64
+                  && water.amount() == 600 && oxygen.amount() == 1_234, "Item eject lost rejected items or enabled another medium");
+            line.toggleEjector(TransmissionType.CHEMICAL.ordinal());
+            line.toggleEjector(TransmissionType.FLUID.ordinal());
+            line.togglePause();
+
+            helper.runAfterDelay(5, () -> {
+                helper.assertTrue(water.amount() == 600 && oxygen.amount() == 1_234 && items.amount() == 128,
+                      "The paused controller ejected output");
+                line.togglePause();
+                helper.runAfterDelay(5, () -> {
+                    helper.assertTrue(water.amount() == 600 && pipe.getTransmitter().getBufferWithFallback().isEmpty()
+                          && oxygen.amount() == 0 && tube.getTransmitter().getBufferWithFallback().getAmount() == 1_234,
+                          "A waiting bucket lost its water or the normal pressurized tube could not receive oxygen");
+                    water.insert(950, false);
+                    helper.setBlock(itemPos, MekanismBlocks.ULTIMATE_LOGISTICAL_TRANSPORTER.get());
+                    var destination = itemPos.relative(itemSide);
+                    helper.setBlock(destination, Blocks.CHEST);
+                    ChestBlockEntity receiving = helper.getBlockEntity(destination);
+                    helper.succeedWhen(() -> {
+                        helper.assertTrue(water.amount() == 0 && pipe.getTransmitter().getBufferWithFallback().getAmount() == 550
+                              && line.containerSlots.stack(new TankContainerSlots.Slot(waterSelection, 0)).is(Items.WATER_BUCKET),
+                              "The normal mechanical pipe did not receive exactly the water left after filling the bucket");
+                        helper.assertTrue(items.amount() == 0 && receiving.countItem(Items.IRON_INGOT) == 128,
+                              "The normal logistical transporter did not deliver the active item output");
+                        var copy = new BlockPos(2, 1, 4);
+                        helper.setBlock(copy, McplMod.CONTROLLER.get());
+                        LineBlockEntity restored = helper.getBlockEntity(copy);
+                        restored.loadWithComponents(line.packed(world.registryAccess()).get(DataComponents.CUSTOM_DATA).copyTag(), world.registryAccess());
+                        helper.assertTrue(!restored.frozen() && restored.ejector.save().equals(line.ejector.save()),
+                              "Packing the controller lost its eject settings");
+                    });
+                });
+            });
+        });
+    }
+
     @GameTest(template = "internal_test")
     public static void flowDiagnosticsIdentifyTheBlockedByproductAndMissingSunlight(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
@@ -995,9 +1079,14 @@ public final class ProductionLineGameTests {
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
         menu.acceptView(menu.buildView());
-        menu.setCarried(cursor.get());
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, 0));
-        helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "The main menu did not install the bucket");
+        player.getInventory().setItem(9, cursor.get());
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(player.getInventory().getItem(9).isEmpty() && menu.getCarried().isEmpty()
+              && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "The main menu did not quick-install the bucket");
+        player.getInventory().setItem(9, new ItemStack(Items.LAVA_BUCKET));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(player.getInventory().getItem(9).isEmpty() && player.getInventory().getItem(0).is(Items.LAVA_BUCKET)
+              && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "Quick move replaced the occupied slot or lost the lava bucket");
         LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
         helper.assertTrue(tank.space() == 500 && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "A full bucket was partly emptied into a small gap");
         tank.extract(tank.amount(), false);
@@ -1073,6 +1162,19 @@ public final class ProductionLineGameTests {
             int selection = sinkId.startsWith("just_sink") ? inlet.portSelection(inlet.externalPort()) : tower.portSelection(tower.port(GraphDefinition.IN));
             var slot = new TankContainerSlots.Slot(selection, 0);
             var sink = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var center = line.getBlockPos().getCenter();
+            player.setPos(center.x, center.y, center.z);
+            var menu = line.createMenu(1, player.getInventory(), player);
+            player.containerMenu = menu;
+            menu.acceptView(menu.buildView());
+            player.getInventory().setItem(9, new ItemStack(sink, 2));
+            menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+            var mainSlot = new TankContainerSlots.Slot(inlet.portSelection(inlet.externalPort()), 0);
+            helper.assertTrue(player.getInventory().getItem(9).getCount() == 1 && line.containerSlots.stack(mainSlot).is(sink)
+                  && menu.getCarried().isEmpty(), "Shift-click did not deposit exactly one sink: " + sinkId);
+            helper.assertTrue(line.containerSlots.remove(mainSlot).is(sink), "Could not remove the quick-installed sink");
+            menu.removed(player);
             var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(sink, 2));
             helper.assertTrue(!cursor.get().isEmpty() && LineRecovery.graphContainer(line, other.portSelection(other.port(GraphDefinition.IN)),
                   0, cursor.get(), cursor::set).equals("mcpl.error.water_source_port"), "Sink could not be resolved or accepted a heavy water tank: " + sinkId);

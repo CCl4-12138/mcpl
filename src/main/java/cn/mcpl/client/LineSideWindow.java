@@ -4,6 +4,7 @@ import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.LinePort;
+import cn.mcpl.game.LineMenu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -18,9 +19,11 @@ import mekanism.client.gui.GuiUtils;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.button.BasicColorButton;
 import mekanism.client.gui.element.button.MekanismButton;
+import mekanism.client.gui.element.button.MekanismImageButton;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.client.gui.tooltip.TooltipUtils;
 import mekanism.client.render.MekanismRenderer;
+import mekanism.common.MekanismLang;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.tile.component.config.DataType;
@@ -44,6 +47,7 @@ final class LineSideWindow extends GuiWindow {
     private TransmissionType medium;
     private final @Nullable Selection selection;
     private final @Nullable Set<RelativeSide> powerFaces;
+    private @Nullable MekanismButton ejectButton;
 
     private record Selection(Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort,
                              Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
@@ -79,6 +83,11 @@ final class LineSideWindow extends GuiWindow {
             addChild(tab);
             y += 28;
         }
+        ejectButton = addChild(new MekanismImageButton(screen, relativeX + WIDTH - 20, relativeY + 6, 14, getButtonLocation("auto_eject"),
+              (element, x, mouseY) -> {
+                  screen.send(LineMenu.TOGGLE_EJECT, 0, 0, LineSideWindow.this.medium.ordinal());
+                  return true;
+              })).setTooltip(MekanismLang.AUTO_EJECT);
     }
 
     LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort,
@@ -254,6 +263,12 @@ final class LineSideWindow extends GuiWindow {
             return;
         }
         centered(graphics, Component.translatable("mcpl.side.category", typeName(medium)), 7);
+        if (ejectButton != null) {
+            ejectButton.active = ports.stream().anyMatch(port -> port.medium() == medium && !port.input());
+            boolean enabled = view.get().getCompound("auto_eject").getBoolean(medium.getTransmission());
+            centered(graphics, Component.translatable(!ejectButton.active ? "mcpl.side.eject_unavailable"
+                  : enabled ? "mcpl.side.eject_on" : "mcpl.side.eject_off"), 22);
+        }
         Direction facing = Direction.byName(view.get().getString("facing"));
         if (facing != null) {
             centered(graphics, Component.translatable("mcpl.side.facing", direction(facing)).append("  ·  ")

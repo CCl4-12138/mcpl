@@ -45,6 +45,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_DUMP = 36;
     public static final int ROTARY_MODE = 37;
     public static final int GRAPH_CONTAINER = 38;
+    public static final int DASHBOARD_MOVE = 39;
+    public static final int TOGGLE_EJECT = 40;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -205,9 +207,31 @@ public final class LineMenu extends AbstractContainerMenu {
         return previous;
     }
 
+    private void quickMoveDashboard(Player player, int index, long revision) {
+        if (!isPlayerSlot(index)) return;
+        Slot inventorySlot = slots.get(index);
+        if (!inventorySlot.hasItem()) return;
+        if (!line.frozen() && revision == line.graphRevision()) {
+            for (var runtime : line.graph.nodes.values()) {
+                var node = runtime.definition();
+                if (node.kind() != GraphDefinition.Kind.INPUT) continue;
+                var port = node.externalPort();
+                if (!TankContainerSlots.accepts(node, port)) continue;
+                String status = LineRecovery.graphContainer(line, node.portSelection(port), 0, inventorySlot.getItem(), inventorySlot::setByPlayer);
+                if (status.isEmpty()) {
+                    result = "";
+                    resultNode = "";
+                    updateDelay = 0;
+                    return;
+                }
+            }
+        }
+        quickMoveStack(player, index);
+    }
+
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
-        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
+        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
               || packet.action() == GRAPH_CONTAINER)
               && packet.revision() != line.graphRevision()) return;
@@ -216,8 +240,9 @@ public final class LineMenu extends AbstractContainerMenu {
         int settings = (int) packet.options();
         if (packet.action() != GRAPH_DUMP && settings != packet.options()) return;
         lastSequence = packet.sequence();
-        if (packet.action() == MOVE_PLAYER_ITEM) {
-            quickMoveStack(player, target);
+        if (packet.action() == MOVE_PLAYER_ITEM || packet.action() == DASHBOARD_MOVE) {
+            if (packet.action() == DASHBOARD_MOVE) quickMoveDashboard(player, target, packet.revision());
+            else quickMoveStack(player, target);
             broadcastChanges();
             return;
         }
@@ -225,6 +250,7 @@ public final class LineMenu extends AbstractContainerMenu {
         result = switch (packet.action()) {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
+            case TOGGLE_EJECT -> line.toggleEjector(settings);
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
             case STACK_REMOVE -> {
                 Type type = nodeType(target);
@@ -480,6 +506,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("facing", line.facing().getSerializedName());
         data.putBoolean("paused", line.paused());
         data.putBoolean("redstone", line.redstoneControl());
+        data.put("auto_eject", line.ejector.save());
         data.putBoolean("enabled", line.canRun());
         data.putString("result", result);
         data.putString("result_node", resultNode);
