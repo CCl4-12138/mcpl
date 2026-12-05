@@ -52,6 +52,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.GameType;
@@ -61,6 +63,7 @@ import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.fml.ModList;
@@ -4011,6 +4014,111 @@ public final class ProductionLineGameTests {
         helper.assertTrue(after.graph.nodes.get(1).input().amount() == (radiationEnabled ? 0 : 50)
               && after.graph.nodes.get(2).output().amount() == 37,
               "Broken controller duplicated waste or lost unrelated inventory");
+        manager.removeRadiationSource(level, pos);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void forceDeletingNodesReturnsAssetsAndReleasesWasteOnlyOnApply(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        var pos = line.getBlockPos();
+        var enrichment = enrichmentFixture().graph();
+        var water = material(Medium.FLUID, "minecraft:water");
+        var waste = external(4, false, material(Medium.CHEMICAL, "mekanism:spent_nuclear_waste"), "top", 125, 120);
+        var waterPort = external(5, true, water, "left", 28, 135);
+        var towerNode = graphMachine(6, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water,
+              material(Medium.FLUID, "mekanism:brine"), 125, 165);
+        var nodes = new java.util.ArrayList<>(enrichment.nodes());
+        nodes.addAll(List.of(waste, waterPort, towerNode));
+        line.replaceGraph(new GraphDefinition("Forced removal", nodes, enrichment.links()));
+        var machine = line.graph.nodes.get(2);
+        var model = Type.ENRICHER;
+        var speed = MekanismItems.SPEED_UPGRADE.asItem();
+        var installer = MekDevices.factoryInstaller(1);
+        helper.assertTrue(machine.devices().installShared(MekDevices.make(model.spec(2, 0, false, false).withTier(1), 2), 2, model)
+              .equals("mcpl.ok.installed") && machine.devices().planNodeAllocation(model, 2, Upgrade.SPEED, 2).equals("mcpl.ok.maintained")
+              && machine.devices().deposit(model, Upgrade.SPEED, new ItemStack(speed, 3)) == 3
+              && machine.installers().deposit(new ItemStack(installer, 2)) == 2, "Could not prepare equipped factory and upgrades");
+        machine.input().insert(10, false);
+        machine.output().insert(8, false);
+        machine.devices().groups().iterator().next().batch = Batch.start(Work.pair(machine.input(), 3, machine.output(), 4), 2, 200, 1);
+        helper.assertTrue(machine.input().amount() == 4, "The factory did not hold two unfinished batches");
+        var towers = line.graph.nodes.get(6).towers();
+        helper.assertTrue(towers.assemble(3, 1, null).equals("mcpl.ok.assembled")
+              && towers.attach(1, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Could not prepare evaporation tower");
+        towers.towers.get(1).input.insert(200, false);
+        towers.towers.get(1).output.insert(50, false);
+        line.graph.portTank(4).insert(50, false);
+        line.graph.portTank(5).insert(250, false);
+        int selection = waterPort.portSelection(waterPort.externalPort());
+        helper.assertTrue(LineRecovery.graphContainer(line, selection, 0, new ItemStack(Items.WATER_BUCKET), ignored -> {}).isEmpty(),
+              "Could not prepare the installed water bucket");
+        line.battery.add(line.battery.capacity(), false);
+        line.togglePause();
+
+        var player = helper.makeMockPlayer(GameType.CREATIVE);
+        var center = pos.getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var backpack = player.getInventory();
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) backpack.setItem(slot, new ItemStack(Items.DIRT, 64));
+        backpack.setItem(0, new ItemStack(model.item(1), 63));
+        backpack.setItem(1, new ItemStack(speed, 61));
+        var menu = line.createMenu(2, backpack, player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        long session = menu.view().getLong("session");
+        long revision = line.graphRevision();
+        var withoutInlet = new GraphDefinition("Without inlet", nodes.stream().filter(node -> node.id() != 1).toList(),
+              List.of(new GraphDefinition.Link(2, 3)));
+        var inletJson = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, withoutInlet).getOrThrow().toString();
+        menu.applyGraph(player, new LinePackets.Edit(2, session, revision, 0, inletJson, Set.of(1)));
+        helper.assertTrue(line.graphRevision() > revision && line.graph.nodes.get(2).input() == machine.input() && machine.input().amount() == 4,
+              "Removing a mapped inlet removed its surviving machine's stock");
+        revision = line.graphRevision();
+        var manager = IRadiationManager.INSTANCE;
+        double before = manager.getRadiationLevel(level, pos);
+        var drops = new AABB(pos).inflate(1);
+        var retained = new GraphDefinition("After recovery", List.of(enrichment.nodes().getLast()), List.of());
+        var json = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, retained).getOrThrow().toString();
+        var beforeEdit = line.saveCustomOnly(level.registryAccess());
+        menu.applyGraph(player, new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 6)));
+        helper.assertTrue(line.saveCustomOnly(level.registryAccess()).equals(beforeEdit) && level.getEntitiesOfClass(ItemEntity.class, drops).isEmpty()
+              && manager.getRadiationLevel(level, pos) == before && backpack.getItem(0).getCount() == 63,
+              "A rejected edit returned or destroyed assets");
+        var edit = new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 5, 6));
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            LinePackets.Edit.CODEC.encode(buffer, edit);
+            var decoded = LinePackets.Edit.CODEC.decode(buffer);
+            helper.assertTrue(decoded.equals(edit) && !buffer.isReadable(), "The packet lost the chosen removal IDs");
+            menu.applyGraph(player, decoded);
+        } finally {
+            buffer.release();
+        }
+        helper.assertTrue(line.graph.definition.equals(retained) && line.containerSlots.isEmpty() && line.graph.portTank(3).amount() == 0
+              && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
+              "Forced removal did not clear the selected nodes or shrink their capacity");
+        helper.assertTrue(backpack.getItem(0).getCount() == 64 && backpack.getItem(1).getCount() == 64,
+              "Returned items did not fill the available backpack space");
+        var dropped = level.getEntitiesOfClass(ItemEntity.class, drops);
+        var counts = new java.util.HashMap<net.minecraft.world.item.Item, Integer>();
+        for (var entity : dropped) counts.merge(entity.getItem().getItem(), entity.getItem().getCount(), Integer::sum);
+        helper.assertTrue(counts.getOrDefault(model.item(1), 0) == 1 && counts.getOrDefault(speed, 0) == 4
+              && counts.getOrDefault(installer, 0) == 2 && counts.getOrDefault(Items.RAW_IRON, 0) == 10
+              && counts.getOrDefault(enrichment.nodes().getLast().externalPort().material().item().getItem(), 0) == 8
+              && counts.getOrDefault(Items.WATER_BUCKET, 0) == 1 && counts.getOrDefault(Type.HEATER.item(), 0) == 1,
+              "Dropped items did not preserve the exact recovered inventory, upgrades and in-flight item inputs");
+        for (var part : TowerAssembly.parts(3, 1)) {
+            helper.assertTrue(counts.getOrDefault(part.item(), 0) == part.count(), "The tower did not return all of its components");
+        }
+        double released = manager.getRadiationLevel(level, pos);
+        helper.assertTrue(manager.isRadiationEnabled() ? released > before : released == before, "Spent nuclear waste did not respect Mek's radiation setting");
+        menu.applyGraph(player, edit);
+        helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, drops).size() == dropped.size() && manager.getRadiationLevel(level, pos) == released,
+              "Replaying the original edit duplicated recovered items or radiation");
         manager.removeRadiationSource(level, pos);
         helper.succeed();
     }

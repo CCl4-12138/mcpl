@@ -159,7 +159,7 @@ final class TowerBay {
         return "mcpl.ok.removed";
     }
 
-    private static ItemStack heaterStack(Tower tower) {
+    static ItemStack heaterStack(Tower tower) {
         ItemStack stack = MekDevices.make(tower.heater, 1);
         stack.set(MekanismDataComponents.ENERGY_USAGE, tower.power);
         return stack;

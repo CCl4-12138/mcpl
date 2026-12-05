@@ -3,7 +3,9 @@ package cn.mcpl.game;
 import cn.mcpl.McplMod;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -151,7 +153,7 @@ public final class LinePackets {
         @Override public Type<DebugFill> type() { return TYPE; }
     }
 
-    public record Edit(int menu, long session, long revision, int kind, String graph) implements CustomPacketPayload {
+    public record Edit(int menu, long session, long revision, int kind, String graph, Set<Integer> forcedRemovals) implements CustomPacketPayload {
         static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
               (buf, edit) -> {
@@ -160,12 +162,33 @@ public final class LinePackets {
                   buf.writeLong(edit.revision);
                   buf.writeByte(edit.kind);
                   buf.writeUtf(edit.graph, LineBlueprint.MAX_TEXT);
-              }, buf -> new Edit(buf.readVarInt(), buf.readLong(), buf.readLong(), buf.readUnsignedByte(), buf.readUtf(LineBlueprint.MAX_TEXT)));
+                  buf.writeVarInt(edit.forcedRemovals.size());
+                  for (int id : edit.forcedRemovals) buf.writeVarInt(id);
+              }, buf -> {
+                  int menu = buf.readVarInt();
+                  long session = buf.readLong();
+                  long revision = buf.readLong();
+                  int kind = buf.readUnsignedByte();
+                  String graph = buf.readUtf(LineBlueprint.MAX_TEXT);
+                  int count = buf.readVarInt();
+                  if (count < 0 || count > GraphDefinition.MAX_NODES) throw new DecoderException("Invalid forced removal count");
+                  var removals = new HashSet<Integer>();
+                  for (int i = 0; i < count; i++) {
+                      int id = buf.readVarInt();
+                      if (id < 1 || id > 65_535 || !removals.add(id)) throw new DecoderException("Invalid forced removal node");
+                  }
+                  return new Edit(menu, session, revision, kind, graph, removals);
+              });
+
+        public Edit {
+            forcedRemovals = Set.copyOf(forcedRemovals);
+        }
+
         @Override public Type<Edit> type() { return TYPE; }
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("29");
+        var registrar = event.registrar("30");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);

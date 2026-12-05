@@ -31,6 +31,7 @@ import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.material.FlowingFluid;
@@ -63,6 +64,7 @@ final class GraphEditor {
     private Component status = Component.empty();
     private boolean submitted;
     private final Set<Integer> inferredPorts = new HashSet<>();
+    private final Set<Integer> forcedRemovals = new HashSet<>();
     private final Set<Integer> reconsider = new HashSet<>();
     private Set<Integer> previewAutoInputs = Set.of();
     private Map<Integer, Map<String, GraphMaterial>> knownMaterials = Map.of();
@@ -82,6 +84,7 @@ final class GraphEditor {
         links.addAll(graph.links());
         name = graph.name();
         inferredPorts.clear();
+        forcedRemovals.clear();
         inferredPorts.addAll(graph.inferredPorts());
         clearDisconnectedAutomaticInlets();
         reconsider.clear();
@@ -113,7 +116,8 @@ final class GraphEditor {
         add.accept(button(238, 8, 33, "mcpl.graph.apply", this::apply));
         add.accept(button(274, 8, 37, "mcpl.graph.back", back));
         configureButton = button(7, 218, 54, "mcpl.graph.action_material", this::configure);
-        removeButton = button(64, 218, 66, "mcpl.graph.remove", this::remove);
+        removeButton = button(64, 218, 66, "mcpl.graph.remove", () -> remove(Screen.hasShiftDown()));
+        removeButton.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.force_remove_hint")));
         portButton = button(133, 218, 62, "mcpl.graph.face", this::editSelectedPort);
         add.accept(configureButton);
         add.accept(removeButton);
@@ -163,7 +167,7 @@ final class GraphEditor {
             return;
         }
         int id = 1;
-        while (find(id) != null) id++;
+        while (find(id) != null || forcedRemovals.contains(id)) id++;
         int[] position = freePosition();
         var node = kind == Kind.MACHINE ? new Node(id, kind, List.of(), "", "", position[0], position[1], type)
               : Node.external(id, kind, medium, "", position[0], position[1]);
@@ -350,7 +354,8 @@ final class GraphEditor {
         return current == target || seen.add(current) && links.stream().anyMatch(link -> link.from() == current && canReach(link.to(), target, seen));
     }
 
-    private void remove() {
+    private void remove(boolean force) {
+        if (force && menu.graphDefinition().nodes().stream().anyMatch(node -> node.id() == selected)) forcedRemovals.add(selected);
         reconsiderDownstream(selected);
         inferredPorts.remove(selected);
         reconsider.remove(selected);
@@ -358,6 +363,7 @@ final class GraphEditor {
         links.removeIf(link -> link.from() == selected || link.to() == selected);
         if (source != null && source.node().id() == selected) cancelWire();
         select(null, null);
+        if (!forcedRemovals.isEmpty()) message("mcpl.graph.force_remove_pending");
         refreshPreview();
     }
 
@@ -615,7 +621,7 @@ final class GraphEditor {
     private void apply() {
         if (!commitPriority()) return;
         try {
-            menu.requestGraph(draft(), revision);
+            menu.requestGraph(draft(), revision, forcedRemovals);
             submit();
         } catch (GraphDraft.Problem problem) {
             showProblem(problem);
@@ -703,7 +709,7 @@ final class GraphEditor {
 
     private void confirmClear() {
         GuiConfirmationDialog.show(screen, Component.translatable("mcpl.blueprint.clear_confirm"), () -> {
-            menu.requestGraph(GraphDefinition.EMPTY, revision);
+            menu.requestGraph(GraphDefinition.EMPTY, revision, Set.of());
             submit();
         }, GuiConfirmationDialog.DialogType.DANGER);
     }

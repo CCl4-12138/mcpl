@@ -36,18 +36,22 @@ final class ItemPlan {
     }
 
     boolean give(ItemStack prototype, int count) {
+        return giveAvailable(prototype, count) == 0;
+    }
+
+    long giveAvailable(ItemStack prototype, long count) {
         for (int pass = 0; pass < 2 && count > 0; pass++) {
             for (int slot = 0; slot < stacks.length && count > 0; slot++) {
                 ItemStack stack = stacks[slot];
                 if (pass == 0 ? stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, prototype) : !stack.isEmpty()) continue;
                 int space = Math.min(inventory.getSlotLimit(slot), prototype.getMaxStackSize()) - stack.getCount();
-                int inserted = Math.min(count, space);
+                int inserted = (int) Math.min(count, space);
                 if (inserted <= 0) continue;
                 stacks[slot] = prototype.copyWithCount(stack.getCount() + inserted);
                 count -= inserted;
             }
         }
-        return count == 0;
+        return count;
     }
 
     void commit() {

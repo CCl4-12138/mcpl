@@ -4,6 +4,7 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.game.GraphDefinition.Kind;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.core.HolderLookup;
@@ -50,10 +51,11 @@ final class TankContainerSlots {
 
     boolean isEmpty() { return installed.isEmpty(); }
 
-    int conflictingNode(GraphDefinition oldGraph, GraphDefinition next) {
+    int conflictingNode(GraphDefinition oldGraph, GraphDefinition next, Set<Integer> removed) {
         for (var entry : installed.entrySet()) {
             var slot = entry.getKey();
             int id = slot.node();
+            if (removed.contains(id)) continue;
             int index = slot.selection() & 15;
             var oldNode = oldGraph.nodes().stream().filter(node -> node.id() == id).findFirst().orElseThrow();
             var node = next.nodes().stream().filter(candidate -> candidate.id() == id).findFirst().orElse(null);
@@ -78,6 +80,14 @@ final class TankContainerSlots {
 
     boolean hasTower(int node, int tower) {
         return installed.keySet().stream().anyMatch(slot -> slot.node() == node && slot.tower() == tower);
+    }
+
+    List<ItemStack> contents(Set<Integer> nodes) {
+        return installed.entrySet().stream().filter(entry -> nodes.contains(entry.getKey().node())).map(Map.Entry::getValue).toList();
+    }
+
+    void removeNodes(Set<Integer> nodes) {
+        installed.keySet().removeIf(slot -> nodes.contains(slot.node()));
     }
 
     void tick(LineBlockEntity host) {

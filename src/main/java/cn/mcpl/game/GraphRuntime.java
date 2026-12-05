@@ -59,7 +59,7 @@ final class GraphRuntime {
     }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, CompoundTag saved) {
-        this(host, definition, null, false, saved);
+        this(host, definition, null, false, saved, Set.of());
     }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous) {
@@ -67,10 +67,15 @@ final class GraphRuntime {
     }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange) {
-        this(host, definition, previous, automaticMaterialChange, null);
+        this(host, definition, previous, automaticMaterialChange, null, Set.of());
     }
 
-    private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange, CompoundTag saved) {
+    GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, Set<Integer> removed) {
+        this(host, definition, previous, false, null, removed);
+    }
+
+    private GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous, boolean automaticMaterialChange,
+          CompoundTag saved, Set<Integer> removed) {
         this.definition = definition;
         activeLinks = definition.links().stream().filter(definition::linkEnabled).toList();
         automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
@@ -129,6 +134,7 @@ final class GraphRuntime {
         if (previous != null) {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
+                if (retained == null && removed.contains(old.definition().id())) continue;
                 if ((retained == null || !sameDevice(old.definition(), retained.definition())) && hasAssets(old)) {
                     if (definition.nodes().isEmpty()) throw new GraphDraft.Problem("mcpl.graph.clear_busy", old.definition().id());
                     throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());

@@ -7,6 +7,7 @@ import cn.mcpl.game.GraphMaterial.Medium;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Set;
 import java.util.function.DoubleConsumer;
 import mekanism.api.Action;
 import mekanism.api.MekanismAPI;
@@ -71,10 +72,42 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     List<LinePort> ports() { return graph.ports; }
 
     void replaceGraph(GraphDefinition next) {
+        installGraph(prepareGraph(next, Set.of()));
+    }
+
+    void replaceGraph(GraphDefinition next, Set<Integer> forcedRemovals, Player player) {
+        if (forcedRemovals.isEmpty()) {
+            replaceGraph(next);
+            return;
+        }
+        if (!graph.nodes.keySet().containsAll(forcedRemovals) || next.nodes().stream().anyMatch(node -> forcedRemovals.contains(node.id()))) {
+            throw new IllegalArgumentException("Forced removal must refer to an existing node absent from the new graph");
+        }
+        var updated = prepareGraph(next, forcedRemovals);
+        long capacity = deviceCapacity(updated);
+        var recovery = new ForcedNodeRemoval(player);
+        for (int id : forcedRemovals.stream().sorted().toList()) recovery.collect(graph.nodes.get(id));
+        containerSlots.contents(forcedRemovals).forEach(recovery::give);
+
+        containerSlots.removeNodes(forcedRemovals);
+        discardEnergyAbove(capacity);
+        battery.setCapacity(capacity);
+        installGraph(updated);
+        recovery.returnItems(player);
+        if (recovery.radiation() > 0 && ChemicalDisposal.releasesRadiation()) {
+            IRadiationManager.INSTANCE.radiate(level, worldPosition, recovery.radiation());
+        }
+    }
+
+    private GraphRuntime prepareGraph(GraphDefinition next, Set<Integer> forcedRemovals) {
         if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
-        int sourceNode = containerSlots.conflictingNode(graph.definition, next);
+        int sourceNode = containerSlots.conflictingNode(graph.definition, next, forcedRemovals);
         if (sourceNode != 0) throw new GraphDraft.Problem("mcpl.graph.draft_remove_tank_container", sourceNode);
-        graph = new GraphRuntime(this, next, graph);
+        return new GraphRuntime(this, next, graph, forcedRemovals);
+    }
+
+    private void installGraph(GraphRuntime next) {
+        graph = next;
         feedProblem = null;
         graphRevision++;
         setChanged();
@@ -574,7 +607,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             failedInlet = id;
         }
         var variant = match.graph();
-        return variant != null && containerSlots.conflictingNode(graph.definition, variant) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
+        return variant != null && containerSlots.conflictingNode(graph.definition, variant, Set.of()) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
     int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {

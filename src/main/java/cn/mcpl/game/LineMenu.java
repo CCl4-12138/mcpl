@@ -5,6 +5,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
+import java.util.Set;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -135,15 +136,15 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
-    public void requestGraph(GraphDefinition graph, long revision) {
+    public void requestGraph(GraphDefinition graph, long revision, Set<Integer> forcedRemovals) {
         if (view.getLong("session") == 0) return;
         String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 0, json));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 0, json, forcedRemovals));
     }
 
     public void requestBlueprint(String text, long revision) {
         if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return;
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text, Set.of()));
     }
 
     void applyGraph(Player player, LinePackets.Edit request) {
@@ -157,9 +158,12 @@ public final class LineMenu extends AbstractContainerMenu {
                     case 0 -> {
                         var json = com.google.gson.JsonParser.parseString(request.graph());
                         var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
-                        line.replaceGraph(graph);
+                        line.replaceGraph(graph, request.forcedRemovals(), player);
                     }
-                    case 1 -> line.importBlueprint(LineBlueprint.decode(request.graph()));
+                    case 1 -> {
+                        if (!request.forcedRemovals().isEmpty()) throw new IllegalArgumentException("Blueprint imports cannot remove equipment");
+                        line.importBlueprint(LineBlueprint.decode(request.graph()));
+                    }
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 result = "mcpl.graph.applied";

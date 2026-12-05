@@ -293,6 +293,8 @@
   "mcpl.graph.edit": "编辑产线",
   "mcpl.graph.name": "名称",
   "mcpl.graph.remove": "删除节点",
+  "mcpl.graph.force_remove_hint": "Shift + 左键强制删除。应用后退回设备、升级和物品，清空储罐，放射性化学品释放到环境。",
+  "mcpl.graph.force_remove_pending": "已标记强制删除，点应用提交",
   "mcpl.graph.draft_remove_tank_container": "请先取出 %s 容器槽中的物品，再修改或删除该端口。",
   "mcpl.graph.apply": "应用",
   "mcpl.graph.search_material": "搜索物料",
