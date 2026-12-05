@@ -44,7 +44,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
     private static final int STATE_VERSION = 11;
     final Battery battery = new Battery(BASE_CAPACITY);
-    final TankFeedSlots feedSlots = new TankFeedSlots();
+    final TankContainerSlots containerSlots = new TankContainerSlots();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
@@ -70,8 +70,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     void replaceGraph(GraphDefinition next) {
         if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
-        int sourceNode = feedSlots.conflictingNode(graph.definition, next);
-        if (sourceNode != 0) throw new GraphDraft.Problem("mcpl.graph.draft_remove_feed_container", sourceNode);
+        int sourceNode = containerSlots.conflictingNode(graph.definition, next);
+        if (sourceNode != 0) throw new GraphDraft.Problem("mcpl.graph.draft_remove_tank_container", sourceNode);
         graph = new GraphRuntime(this, next, graph);
         feedProblem = null;
         graphRevision++;
@@ -88,7 +88,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             replaceGraph(GraphDraft.changeRotaryMode(level, graph.definition, id, modes[selection]));
             return "";
         } catch (GraphDraft.Problem issue) {
-            if (issue.key().equals("mcpl.graph.draft_remove_feed_container")) return "mcpl.error.feed_slot_occupied";
+            if (issue.key().equals("mcpl.graph.draft_remove_tank_container")) return "mcpl.error.tank_slot_occupied";
             return issue.key().equals("mcpl.graph.retune_busy") ? "mcpl.error.rotary_busy" : "mcpl.error.rotary_connections";
         } catch (IllegalArgumentException issue) {
             return "mcpl.error.rotary_connections";
@@ -137,8 +137,11 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     private void runTick(Level level) {
         if (frozen()) return;
-        if (!feedSlots.isEmpty() && canRun()) feedSlots.tick(this);
+        boolean transferContainers = !containerSlots.isEmpty() && canRun();
+        if (transferContainers) containerSlots.tick(this, true);
         graph.tick(this, level);
+        // Give the graph's links first access to machine output before filling containers.
+        if (transferContainers) containerSlots.tick(this, false);
     }
 
     boolean energyFits(long capacity, long added) {
@@ -394,7 +397,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         jouleRemainder = fraction;
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");
-        feedSlots.load(state.getCompound(state.contains("feed_containers") ? "feed_containers" : "water_sources"), restored, registries);
+        containerSlots.load(state.getCompound(state.contains("feed_containers") ? "feed_containers" : "water_sources"), restored, registries);
     }
 
     @Override
@@ -411,7 +414,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);
         state.put("graph", graph.save());
-        if (!feedSlots.isEmpty()) state.put("feed_containers", feedSlots.save(registries));
+        if (!containerSlots.isEmpty()) state.put("feed_containers", containerSlots.save(registries));
         state.putLong("graph_revision", graphRevision);
         tag.put("mcpl_state", state);
     }
@@ -557,7 +560,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             failedInlet = id;
         }
         var variant = match.graph();
-        return variant != null && feedSlots.conflictingNode(graph.definition, variant) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
+        return variant != null && containerSlots.conflictingNode(graph.definition, variant) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
     int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {

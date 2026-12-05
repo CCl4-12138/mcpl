@@ -20,7 +20,7 @@ final class LineTankWindow extends GuiWindow {
     private final GraphDefinition.Node node;
     private final long graphRevision;
     private final MekanismButton dump;
-    private final GuiSlot feed;
+    private final GuiSlot containerSlot;
     private int selected;
 
     LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId, String portId) {
@@ -37,9 +37,9 @@ final class LineTankWindow extends GuiWindow {
         button(9, 61, 77, Component.translatable("mcpl.buffer.take"), this::drain);
         dump = button(90, 61, 59, Component.translatable("mcpl.buffer.dump"),
               () -> LineTankDumpButton.confirm(screen, node, port(), towerId, amount(), graphRevision));
-        feed = screen.tankFeedSlot(node, this::feedPort, towerId, relativeX + 131, relativeY + 41);
-        feed.visible = feedPort() != null;
-        addChild(feed);
+        containerSlot = screen.tankContainerSlot(node, this::containerPort, towerId, relativeX + 131, relativeY + 41);
+        containerSlot.visible = containerPort() != null;
+        addChild(containerSlot);
     }
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
@@ -53,9 +53,8 @@ final class LineTankWindow extends GuiWindow {
         return node.port(stores.get(selected));
     }
 
-    private GraphDefinition.Port feedPort() {
-        return graphRevision == screen.getMenu().view().getLong("graph_revision")
-              && (node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port().input()) ? port() : null;
+    private GraphDefinition.Port containerPort() {
+        return graphRevision == screen.getMenu().view().getLong("graph_revision") ? port() : null;
     }
 
     private long amount() {
@@ -69,7 +68,7 @@ final class LineTankWindow extends GuiWindow {
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
-        feed.visible = feedPort() != null;
+        containerSlot.visible = containerPort() != null;
         super.renderForeground(graphics, mouseX, mouseY);
         String title = node.machine() == GraphDefinition.Machine.EVAPORATING
               ? towerId == 0 ? "mcpl.tower.node_tanks" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";

@@ -103,7 +103,7 @@ final class TowerBay {
     String dismantle(int id, ItemPlan plan, boolean force) {
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
-        if (host.feedSlots.hasTower(node, id)) return "mcpl.error.feed_slot_occupied";
+        if (host.containerSlots.hasTower(node, id)) return "mcpl.error.tank_slot_occupied";
         if (force) {
             if (!ChemicalDisposal.canDiscard(tower.batch) || !ChemicalDisposal.canDiscard(tower.input)
                   || !ChemicalDisposal.canDiscard(tower.output)) return "mcpl.error.protected_material";

@@ -11,7 +11,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluids;
 
-final class TankFeedSlots {
+final class TankContainerSlots {
     record Slot(int selection, int tower) {
         int node() { return selection >>> 4; }
         String key() { return tower == 0 ? Integer.toString(selection) : selection + "_" + tower; }
@@ -22,12 +22,16 @@ final class TankFeedSlots {
     private final Map<Slot, ItemStack> installed = new LinkedHashMap<>();
 
     static boolean accepts(GraphDefinition.Node node, GraphDefinition.Port port) {
-        boolean input = node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port.input();
-        return input && node.portEnabled(port.id()) && port.material().medium() != GraphMaterial.Medium.ITEM;
+        return node.portEnabled(port.id()) && port.material().medium() != GraphMaterial.Medium.ITEM;
+    }
+
+    static boolean input(GraphDefinition.Node node, GraphDefinition.Port port) {
+        return node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port.input();
     }
 
     static boolean acceptsSink(GraphDefinition definition, GraphDefinition.Node node, GraphDefinition.Port port) {
-        return accepts(node, port) && (!node.external() || !definition.inferredPorts().contains(node.id())) && port.material().fluid() == Fluids.WATER;
+        return accepts(node, port) && input(node, port) && (!node.external() || !definition.inferredPorts().contains(node.id()))
+              && port.material().fluid() == Fluids.WATER;
     }
 
     static boolean isSink(ItemStack stack) {
@@ -51,7 +55,8 @@ final class TankFeedSlots {
             if (node == null || node.kind() != oldNode.kind() || node.machine() != oldNode.machine() || index >= node.ports().size()) return id;
             var port = node.ports().get(index);
             var previous = oldNode.ports().get(index);
-            if (!previous.id().equals(port.id()) || previous.material().medium() != port.material().medium() || !accepts(node, port)
+            if (!previous.id().equals(port.id()) || previous.material().medium() != port.material().medium()
+                  || input(oldNode, previous) != input(node, port) || !accepts(node, port)
                   || isSink(entry.getValue()) && !acceptsSink(next, node, port)) return id;
         }
         return 0;
@@ -70,8 +75,8 @@ final class TankFeedSlots {
         return installed.keySet().stream().anyMatch(slot -> slot.node() == node && slot.tower() == tower);
     }
 
-    void tick(LineBlockEntity host) {
-        installed.replaceAll((slot, container) -> LineRecovery.supply(host, slot, container));
+    void tick(LineBlockEntity host, boolean inputs) {
+        installed.replaceAll((slot, container) -> LineRecovery.transferContainer(host, slot, container, inputs));
     }
 
     CompoundTag save(HolderLookup.Provider registries) {

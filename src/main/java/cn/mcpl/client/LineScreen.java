@@ -181,7 +181,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         return new CompoundTag();
     }
 
-    GuiSlot tankFeedSlot(GraphDefinition.Node node, Supplier<GraphDefinition.Port> selectedPort, int tower, int x, int y) {
+    GuiSlot tankContainerSlot(GraphDefinition.Node node, Supplier<GraphDefinition.Port> selectedPort, int tower, int x, int y) {
         var slot = new GuiSlot(SlotType.NORMAL, this, x, y) {
             private CompoundTag sourceTag;
             private ItemStack source = ItemStack.EMPTY;
@@ -198,16 +198,21 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         };
         return slot.stored(slot::source).hover(ignored -> {
+            var port = selectedPort.get();
+            if (port == null) return List.of();
+            boolean input = node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port.input();
             var stack = slot.source();
             if (!stack.isEmpty()) {
-                boolean infinite = tankView(node, tower).getBoolean("infinite_" + selectedPort.get().id());
-                return List.of(stack.getHoverName(), Component.translatable(infinite ? "mcpl.buffer.infinite_water" : "mcpl.buffer.remove_feed"));
+                boolean infinite = tankView(node, tower).getBoolean("infinite_" + port.id());
+                String help = input ? infinite ? "mcpl.buffer.infinite_water" : "mcpl.buffer.remove_feed" : "mcpl.buffer.remove_output_container";
+                return List.of(stack.getHoverName(), Component.translatable(help));
             }
-            return List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"));
+            return input ? List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"))
+                  : List.of(Component.translatable("mcpl.buffer.output_container"), Component.translatable("mcpl.buffer.output_container_help"));
         }).setRenderHover(true).click((element, mx, my) -> {
             var port = selectedPort.get();
             if (port == null) return false;
-            send(LineMenu.GRAPH_FEED, node.portSelection(port), tower, 0);
+            send(LineMenu.GRAPH_CONTAINER, node.portSelection(port), tower, 0);
             return true;
         });
     }

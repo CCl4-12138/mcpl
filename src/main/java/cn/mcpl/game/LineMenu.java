@@ -39,7 +39,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
     public static final int ROTARY_MODE = 37;
-    public static final int GRAPH_FEED = 38;
+    public static final int GRAPH_CONTAINER = 38;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -199,7 +199,7 @@ public final class LineMenu extends AbstractContainerMenu {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
-              || packet.action() == GRAPH_FEED)
+              || packet.action() == GRAPH_CONTAINER)
               && packet.revision() != line.graphRevision()) return;
         int target = packet.target();
         int count = packet.amount();
@@ -251,9 +251,9 @@ public final class LineMenu extends AbstractContainerMenu {
                 };
             }
             case GRAPH_ITEM -> moveGraphItem(target);
-            case GRAPH_FEED -> {
+            case GRAPH_CONTAINER -> {
                 resultNode = Integer.toString(target >>> 4);
-                yield LineRecovery.graphFeed(line, target, count, getCarried(), this::setCarried);
+                yield LineRecovery.graphContainer(line, target, count, getCarried(), this::setCarried);
             }
             case ROTARY_MODE -> {
                 resultNode = nodeKey(target);
@@ -475,18 +475,18 @@ public final class LineMenu extends AbstractContainerMenu {
             entry.putDouble("loss", tower.loss);
             entry.putDouble("rate", tower.rate);
             entry.putLong("produced", tower.produced);
-            putFeedSlot(entry, node, node.port(GraphDefinition.IN), tower.id);
+            for (var port : node.ports()) putContainerSlot(entry, node, port, tower.id);
             towers.add(entry);
         }
         return towers;
     }
 
-    private void putFeedSlot(CompoundTag view, GraphDefinition.Node node, GraphDefinition.Port port, int tower) {
-        if (line.feedSlots.isEmpty()) return;
-        var source = line.feedSlots.stack(new TankFeedSlots.Slot(node.portSelection(port), tower));
+    private void putContainerSlot(CompoundTag view, GraphDefinition.Node node, GraphDefinition.Port port, int tower) {
+        if (line.containerSlots.isEmpty()) return;
+        var source = line.containerSlots.stack(new TankContainerSlots.Slot(node.portSelection(port), tower));
         if (source.isEmpty()) return;
         view.put("source_" + port.id(), source.save(line.getLevel().registryAccess()));
-        view.putBoolean("infinite_" + port.id(), TankFeedSlots.isSink(source));
+        view.putBoolean("infinite_" + port.id(), TankContainerSlots.isSink(source));
     }
 
     private void putGraph(CompoundTag view) {
@@ -515,7 +515,7 @@ public final class LineMenu extends AbstractContainerMenu {
             });
             var direct = graph.directPort(id);
             if (direct != null) state.putInt("direct_machine", direct.machine());
-            for (var port : ports) putFeedSlot(state, node.definition(), port, 0);
+            for (var port : ports) putContainerSlot(state, node.definition(), port, 0);
             if (node.devices() != null) {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());
