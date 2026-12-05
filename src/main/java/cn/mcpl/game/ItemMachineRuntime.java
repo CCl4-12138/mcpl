@@ -87,8 +87,12 @@ final class ItemMachineRuntime {
         Process recipe = recipe(level);
         for (DeviceBay.Group group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers.holds(group)) continue;
-            Job job = job(group, recipe);
-            if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant));
+            try {
+                Job job = job(group, recipe);
+                if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant));
+            } catch (ArithmeticException overflow) {
+                power.markLimited(node);
+            }
         }
     }
 
@@ -97,10 +101,9 @@ final class ItemMachineRuntime {
             return new Job(group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
         }
         if (recipe == null) return null;
-        int lanes = group.count() * group.channels();
         int period = MekDevices.itemProcessingPeriod(group.spec());
-        int operations = MekDevices.itemProcessingOperations(group.spec());
-        int maximum = (int) recipe.limit((long) lanes * operations);
+        long operations = group.theoreticalOperations(MekDevices.itemProcessingOperations(group.spec()));
+        int maximum = (int) recipe.limit(Math.min(Integer.MAX_VALUE, operations));
         return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.stepCost(type, group.spec()), maximum, period == 1);
     }
 

@@ -197,7 +197,7 @@ public final class MekDevices {
         public long capacity(Spec spec) {
             if (spec.tier() != 0) {
                 var energy = variantEnergy(spec);
-                return energy == null ? 0 : checked(energy.getStorage() * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
+                return energy == null ? 0 : MekUpgradeMath.capacity(energy.getStorage(), spec);
             }
             long base = switch (this) {
                 case PUMP -> MekanismConfig.storage.electricPump.get();
@@ -225,7 +225,7 @@ public final class MekDevices {
                 case NUCLEOSYNTHESIZER -> MekanismConfig.storage.antiprotonicNucleosynthesizer.get();
                 default -> 0;
             };
-            return checked(base * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
+            return MekUpgradeMath.capacity(base, spec);
         }
 
         private AttributeEnergy variantEnergy(Spec spec) {
@@ -386,6 +386,13 @@ public final class MekDevices {
         return progressPeriod(spec, 19);
     }
 
+    public static long pumpOperations(Spec spec) {
+        if (!MekUpgradeMath.unleashed() || spec.advancedPump()) return 1;
+        double ticks = MekUpgradeMath.ticks(spec, 19);
+        // The base Mek pump performs the normal update before Unleashed runs its extra updates.
+        return ticks < 1 ? 1 + (long) Math.min(Integer.MAX_VALUE, 1 / ticks) : 1;
+    }
+
     public static int pumpHeavyWaterAmount(Spec spec) {
         return spec.advancedPump() ? AdvancedPumpConfig.HEAVY_WATER.getAsInt() : MekanismConfig.general.pumpHeavyWaterAmount.get();
     }
@@ -423,17 +430,22 @@ public final class MekDevices {
         };
     }
 
-    public static int itemProcessingOperations(Spec spec) {
+    public static long itemProcessingOperations(Spec spec) {
         return progressOperations(spec, TileEntityElectricMachine.BASE_TICKS_REQUIRED);
     }
 
     public static int progressPeriod(Spec spec, int baseTicks) {
-        return Math.max(1, (int) (baseTicks * Math.pow(multiplier(), -fraction(spec.speed(), Upgrade.SPEED))));
+        return Math.max(1, (int) MekUpgradeMath.ticks(spec, baseTicks));
     }
 
-    public static int progressOperations(Spec spec, int baseTicks) {
-        double operationRate = Math.pow(multiplier(), fraction(spec.speed(), Upgrade.SPEED)) / baseTicks;
-        return (int) (Math.max(1, operationRate) * timedBatchOperations(spec));
+    public static long progressOperations(Spec spec, int baseTicks) {
+        Type type = type(spec.type());
+        if (MekUpgradeMath.unleashed() && spec.tier() == 0
+              && (type == Type.ENRICHER || type == Type.CRUSHER || type == Type.SMELTER || type == Type.OXIDIZER)) {
+            // These single machines calculate the shorter period but their recipe cache keeps one operation.
+            return 1;
+        }
+        return MekUpgradeMath.progressOperations(spec, baseTicks, timedBatchOperations(spec));
     }
 
     public static int stackingOperations(Spec spec) { return 1 << spec.stack(); }
@@ -443,12 +455,12 @@ public final class MekDevices {
         return stackingOperations(spec);
     }
 
-    public static int immediateOperations(Spec spec) {
+    public static long immediateOperations(Spec spec) {
         double base = spec.large() ? 4.0 * Math.max(1, spec.speed()) : 1;
-        return (int) Math.scalb(base, spec.speed());
+        return (long) Math.scalb(base, spec.speed());
     }
 
-    public static int solarParallelism(Spec spec) { return spec.large() ? (int) Math.scalb(1.0, spec.speed()) : 1; }
+    public static long solarParallelism(Spec spec) { return spec.large() ? (long) Math.scalb(1.0, spec.speed()) : 1; }
 
     public static long largeTankCapacity(Type type, boolean input) { return MekLargeMachines.tankCapacity(type, input); }
 
@@ -458,8 +470,10 @@ public final class MekDevices {
         if (type == Type.COMPRESSOR || type == Type.METALLURGIC_INFUSER || type == Type.PAINTER || type == Type.NUCLEOSYNTHESIZER) {
             return Math.multiplyExact(amount, baseTicks);
         }
-        double mean = Math.pow(multiplier(), 2 * fraction(spec.speed(), Upgrade.SPEED) - fraction(spec.chemical(), Upgrade.CHEMICAL));
-        return checked(Math.max(1, Math.ceil(amount * (double) period * mean)));
+        // Unleashed leaves Mekanism's reagent curve based on the installed upgrade limits.
+        double mean = Math.pow(MekUpgradeMath.multiplier(),
+              2.0 * spec.speed() / Upgrade.SPEED.getMax() - spec.chemical() / (double) Upgrade.CHEMICAL.getMax());
+        return MekUpgradeMath.checkedEnergy(Math.max(1, Math.ceil(amount * (double) period * mean)));
     }
 
     public static long stepCost(Type type, Spec spec) {
@@ -469,8 +483,7 @@ public final class MekDevices {
     public static long stepCost(Type type, Spec spec, long recipeEnergy) {
         var energy = spec.tier() == 0 ? null : type.variantEnergy(spec);
         long base = spec.tier() == 0 ? baseUsage(type) : energy == null ? 0 : energy.getUsage();
-        return checked(Math.ceil(Math.addExact(base, recipeEnergy)
-              * Math.pow(multiplier(), 2 * fraction(spec.speed(), Upgrade.SPEED) - fraction(spec.energy(), Upgrade.ENERGY))));
+        return MekUpgradeMath.stepCost(Math.addExact(base, recipeEnergy), spec);
     }
 
     private static long baseUsage(Type type) {
@@ -501,12 +514,4 @@ public final class MekDevices {
         };
     }
 
-    private static double multiplier() { return MekanismConfig.general.maxUpgradeMultiplier.get(); }
-
-    private static double fraction(int level, Upgrade upgrade) { return level / (double) upgrade.getMax(); }
-
-    private static long checked(double value) {
-        if (!Double.isFinite(value) || value < 0 || value >= Long.MAX_VALUE) throw new ArithmeticException("Mek energy overflow");
-        return (long) value;
-    }
 }

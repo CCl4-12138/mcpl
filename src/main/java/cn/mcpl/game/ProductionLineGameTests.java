@@ -27,10 +27,13 @@ import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismDataComponents;
 import mekanism.common.registries.MekanismItems;
 import mekanism.common.tile.factory.TileEntityFactory;
+import mekanism.common.tile.base.TileEntityMekanism;
+import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.tile.transmitter.TileEntityLogisticalTransporter;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import mekanism.common.tile.transmitter.TileEntityPressurizedTube;
 import mekanism.common.util.ChemicalUtil;
+import mekanism.common.util.MekanismUtils;
 import mekanism.generators.common.registries.GeneratorsChemicals;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -50,6 +53,7 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
@@ -4177,6 +4181,216 @@ public final class ProductionLineGameTests {
 
     private static void runInstallerBatch(FactoryInstallers installers) {
         for (int tick = 0; tick < FactoryInstallers.INSTALL_TICKS; tick++) installers.tick();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void unleashedUpgradeCurvesMatchEverySupportedNativeDevice(GameTestHelper helper) {
+        helper.assertTrue(new UpgradeTarget(Upgrade.SPEED, 64, Integer.MAX_VALUE).required() == 64L * Integer.MAX_VALUE,
+              "Upgrade requirements must not wrap when an addon sets a high upgrade limit");
+        if (!ModList.get().isLoaded("mekanism_unleashed")) {
+            helper.succeed();
+            return;
+        }
+        int limit = Upgrade.SPEED.getMax();
+        helper.assertTrue(limit == Upgrade.ENERGY.getMax() && limit == MekDevices.upgradeLimit(Upgrade.SPEED),
+              "The controller must use the installed addon's upgrade limit");
+        for (Type type : DeviceBay.NODE_TYPES) {
+            for (int tier = 0; tier <= DeviceGroup.ADVANCED_PUMP_VARIANT; tier++) {
+                if (!type.available(tier)) continue;
+                for (int level : new int[]{0, 8, 16, 32}) {
+                    if (level <= limit) verifyUnleashedDevice(helper, type, tier, level, level);
+                }
+                if (limit >= 16) verifyUnleashedDevice(helper, type, tier, 8, 16);
+            }
+        }
+        if (Type.SEPARATOR.available(DeviceGroup.LARGE_VARIANT) && limit >= 32) {
+            int large = DeviceGroup.LARGE_VARIANT;
+            long operations = 128L << 32;
+            for (var type : List.of(Type.SEPARATOR, Type.INFUSER, Type.ROTARY, Type.PIGMENT_MIXER)) {
+                helper.assertTrue(MekDevices.immediateOperations(type.spec(32, 0, false, false).withTier(large)) == operations,
+                      type + " lost theoretical operations above int range");
+            }
+            helper.assertTrue(MekDevices.solarParallelism(Type.ACTIVATOR.spec(32, 0, false, false).withTier(large)) == 1L << 32,
+                  "The large solar activator must retain all theoretical channels");
+            helper.assertTrue(!Type.NUCLEOSYNTHESIZER.supports(large, Upgrade.SPEED) && !Type.NUCLEOSYNTHESIZER.supports(large, Upgrade.ENERGY)
+                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withTier(large), 400) == 64,
+                  "The large nucleosynthesizer only supports muffling and keeps its fixed channels");
+        }
+        helper.succeed();
+    }
+
+    private static void verifyUnleashedDevice(GameTestHelper helper, Type type, int tier, int requestedSpeed, int requestedEnergy) {
+        var block = ((BlockItem) type.item(tier)).getBlock();
+        var tile = (TileEntityMekanism) ((EntityBlock) block).newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
+        var base = type.spec(0, 0, false, false).withTier(tier);
+        int speed = tile.supportsUpgrade(Upgrade.SPEED) ? requestedSpeed : 0;
+        int energy = tile.supportsUpgrade(Upgrade.ENERGY) ? requestedEnergy : 0;
+        if (speed != 0) tile.getComponent().addUpgrades(Upgrade.SPEED, speed);
+        if (energy != 0) tile.getComponent().addUpgrades(Upgrade.ENERGY, energy);
+        var spec = type.spec(speed, energy, false, false).withTier(tier);
+        String device = type + " tier " + tier + ", Speed " + speed + ", Energy " + energy;
+        helper.assertTrue(type.valid(spec), device + " could not use its native upgrades");
+        long storage = type.capacity(base);
+        helper.assertTrue(type.capacity(spec) == MekanismUtils.getMaxEnergy(tile, storage), device + " storage differs from the native curve");
+        long usage = MekDevices.stepCost(type, base);
+        helper.assertTrue(MekDevices.stepCost(type, spec) == MekanismUtils.getEnergyPerTick(tile, usage), device + " energy use differs from the native curve");
+        if (type == Type.PUMP) {
+            int ticks = MekanismUtils.getTicks(tile, 19);
+            helper.assertTrue(MekDevices.pumpPeriod(spec) == Math.max(1, ticks)
+                  && MekDevices.pumpOperations(spec) == (ticks < 0 ? 1L - ticks : 1), device + " pump batch differs from the native timing");
+        } else if (tile instanceof mekanism.common.tile.prefab.TileEntityProgressMachine<?> || tile instanceof TileEntityFactory<?>) {
+            int baseTicks = TileEntityElectricMachine.BASE_TICKS_REQUIRED;
+            boolean singleOperation = tier == 0 && (type == Type.ENRICHER || type == Type.CRUSHER || type == Type.SMELTER || type == Type.OXIDIZER);
+            int operations = type == Type.NUCLEOSYNTHESIZER && tier == DeviceGroup.LARGE_VARIANT ? 64
+                  : singleOperation ? 1 : MekanismUtils.getOperationsPerTick(tile, baseTicks, 1);
+            helper.assertTrue(MekDevices.progressPeriod(spec, baseTicks) == MekanismUtils.getTicks(tile, baseTicks)
+                  && MekDevices.progressOperations(spec, baseTicks) == operations,
+                  device + " cycle differs from the native curve");
+        }
+    }
+
+    @GameTest(template = "internal_test")
+    public static void unleashedStandaloneEnricherMatchesNativeProduction(GameTestHelper helper) {
+        if (!ModList.get().isLoaded("mekanism_unleashed")) {
+            helper.succeed();
+            return;
+        }
+        var position = new BlockPos(1, 1, 1);
+        var nativePosition = new BlockPos(3, 1, 1);
+        var level = helper.getLevel();
+        for (int upgrades : new int[]{0, 8, 16, 32}) {
+            if (upgrades > Upgrade.SPEED.getMax()) continue;
+            helper.setBlock(position, Blocks.AIR);
+            helper.setBlock(nativePosition, Blocks.AIR);
+            placeGraph(helper, position, "enrichment");
+            helper.setBlock(nativePosition, MekanismBlocks.ENRICHMENT_CHAMBER.get());
+            LineBlockEntity line = helper.getBlockEntity(position);
+            TileEntityElectricMachine original = helper.getBlockEntity(nativePosition);
+            var node = line.graph.nodes.get(2);
+            var type = Type.ENRICHER;
+            var spec = type.spec(upgrades, upgrades, false, false);
+            var devices = node.devices();
+            helper.assertTrue(devices.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed"),
+                  "Could not install the enrichment chamber");
+            if (upgrades > 0) {
+                original.getComponent().addUpgrades(Upgrade.SPEED, upgrades);
+                original.getComponent().addUpgrades(Upgrade.ENERGY, upgrades);
+                devices.planNodeAllocations(type,
+                      List.of(new UpgradeTarget(Upgrade.SPEED, 1, upgrades), new UpgradeTarget(Upgrade.ENERGY, 1, upgrades)));
+            }
+            original.getInventorySlots(null).getFirst().setStack(node.definition().inputItem().copyWithCount(30));
+            var originalEnergy = original.getEnergyContainer();
+            originalEnergy.setEnergy(originalEnergy.getMaxEnergy());
+            node.input().insert(30, false);
+            line.battery.add(line.battery.capacity(), false);
+            long initialEnergy = line.battery.stored();
+            int period = original.getTicksRequired();
+            for (int tick = 0; tick < period; tick++) {
+                TileEntityMekanism.tickServer(level, original.getBlockPos(), original.getBlockState(), original);
+                line.graph.tick(line, level);
+            }
+            var slots = original.getInventorySlots(null);
+            helper.assertTrue(slots.get(1).getCount() > 0 && node.output().amount() == slots.get(1).getCount()
+                  && node.input().amount() == slots.getFirst().getCount()
+                  && initialEnergy - line.battery.stored() == originalEnergy.getMaxEnergy() - originalEnergy.getEnergy(),
+                  "The standalone enrichment chamber differs in production or power at " + upgrades + " upgrades");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void unleashedPumpSettlesBatchesAndPersistsUpgrades(GameTestHelper helper) {
+        if (!ModList.get().isLoaded("mekanism_unleashed") || Upgrade.SPEED.getMax() < 32) {
+            helper.succeed();
+            return;
+        }
+        var position = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(3, 1, 1);
+        placeGraph(helper, position, "fusion_fuel");
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(position);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        var node = line.graph.nodes.get(2);
+        var type = Type.PUMP;
+        var spec = type.spec(32, 32, true, false);
+        var bay = node.devices();
+        helper.assertTrue(bay.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+              && bay.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 32), new UpgradeTarget(Upgrade.ENERGY, 1, 32),
+                    new UpgradeTarget(Upgrade.FILTER, 1, 1))).equals("mcpl.ok.maintained"),
+              "Could not apply all 32 Speed and Energy upgrades");
+        node.input().insert(1, false);
+        line.battery.add(line.battery.capacity(), false);
+        var registries = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        var reloaded = restored.graph.nodes.get(2);
+        long cost = MekDevices.stepCost(type, spec);
+        long operations = Math.min(MekDevices.pumpOperations(spec), restored.battery.stored() / cost);
+        long stored = restored.battery.stored();
+        restored.graph.tick(restored, helper.getLevel());
+        helper.assertTrue(operations > 1 && reloaded.input().amount() == 1
+              && reloaded.output().amount() == operations * MekDevices.pumpHeavyWaterAmount(spec)
+              && restored.battery.stored() == stored - operations * cost, "Reloaded pump must settle the affordable operations without consuming water");
+        var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        var devices = reloaded.devices();
+        helper.assertTrue(devices.forceStack(type, 0, 1, returned::set).equals("mcpl.ok.force_removed") && returned.get().is(type.item())
+              && devices.withdrawable(type, Upgrade.SPEED) == 32 && devices.withdrawable(type, Upgrade.ENERGY) == 32,
+              "Removing the pump must return the full upgrade counts to the shared slots");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void unleashedLargeMachinesSettleMaterialAndPowerLimitedBatches(GameTestHelper helper) {
+        int large = DeviceGroup.LARGE_VARIANT;
+        if (!ModList.get().isLoaded("mekanism_unleashed") || !Type.SEPARATOR.available(large) || Upgrade.SPEED.getMax() < 32) {
+            helper.succeed();
+            return;
+        }
+        var position = new BlockPos(1, 1, 1);
+        helper.setBlock(position, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(position);
+        var level = helper.getLevel();
+        for (var machine : List.of(GraphDefinition.Machine.SEPARATING, GraphDefinition.Machine.ROTARY, GraphDefinition.Machine.INFUSING,
+              GraphDefinition.Machine.PIGMENT_MIXING)) {
+            var choice = GraphRecipes.choices(level, machine).getFirst();
+            var mode = machine != GraphDefinition.Machine.ROTARY ? null
+                  : choice.ports().getFirst().material().medium() == Medium.FLUID ? RotaryMode.EVAPORATING : RotaryMode.CONDENSING;
+            var definition = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, choice.ports(), choice.id(), "", 10, 40, machine, null, mode);
+            line.replaceGraph(new GraphDefinition("Large throughput", List.of(definition), List.of()));
+            var node = line.graph.nodes.get(1);
+            var type = machine.device();
+            var spec = type.spec(32, 32, false, false).withTier(large);
+            var devices = node.devices();
+            helper.assertTrue(devices.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+                  && devices.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 32),
+                        new UpgradeTarget(Upgrade.ENERGY, 1, 32))).equals("mcpl.ok.maintained"),
+                  "Could not install max-upgrade " + machine);
+            var operation = GraphRecipes.resolve(level, node.execution());
+            long cost = machine == GraphDefinition.Machine.SEPARATING
+                  ? 2 * ChemicalUtil.hydrogenEnergyDensity() * operation.energyMultiplier() : MekDevices.stepCost(type, spec);
+            for (var entry : operation.inputs().entrySet()) {
+                node.tanks().get(entry.getKey()).insert(321 * entry.getValue(), false);
+            }
+            line.battery.spend(line.battery.stored());
+            long grant = Math.min(123, line.battery.capacity() / cost);
+            helper.assertTrue(grant > 0 && GraphMachine.immediateOperations(devices.groups().iterator().next()) > Integer.MAX_VALUE,
+                  "Test requires power for at least one operation and a theoretical count above int range");
+            line.battery.add(grant * cost, false);
+            line.graph.tick(line, level);
+            helper.assertTrue(line.graph.totalEnergyUsed() == grant * cost && line.battery.stored() == 0
+                  && operation.inputs().entrySet().stream().allMatch(entry -> node.tanks().get(entry.getKey()).amount() == (321 - grant) * entry.getValue())
+                  && operation.outputs().entrySet().stream().allMatch(entry -> node.tanks().get(entry.getKey()).amount() == grant * entry.getValue()),
+                  machine + " did not settle all affordable operations exactly");
+            line.battery.add(line.battery.capacity(), false);
+            // Remove the first run's stock and equipment before switching the node to another machine.
+            node.tanks().values().forEach(tank -> tank.extract(tank.amount(), false));
+            helper.assertTrue(devices.forceStack(type, large, 1, stack -> {}).equals("mcpl.ok.force_removed"),
+                  "Could not reset the large test node");
+            helper.assertTrue(devices.withdrawable(type, Upgrade.SPEED) == 32 && devices.withdrawable(type, Upgrade.ENERGY) == 32,
+                  "The large device did not return all upgrades");
+            devices.withdraw(type, Upgrade.SPEED, 32);
+            devices.withdraw(type, Upgrade.ENERGY, 32);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")

@@ -23,6 +23,7 @@ final class LinePower {
     }
 
     java.util.Set<Integer> limitedNodes() { return limitedNodes; }
+    void markLimited(int node) { limitedNodes.add(node); }
     Map<Integer, Long> energyUsed() { return energyUsed; }
     long totalEnergyUsed() { return totalEnergyUsed; }
 

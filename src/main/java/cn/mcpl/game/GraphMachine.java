@@ -104,7 +104,7 @@ final class GraphMachine {
         if (yield == null) return;
         Process process = process(node, yield, tanks);
         if (reason.equals("ready")) reason = processReason(process);
-        queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), 1, 0, power);
+        queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), MekDevices.pumpOperations(group.spec()), 0, power);
     }
 
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
@@ -147,7 +147,7 @@ final class GraphMachine {
         };
     }
 
-    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy, LinePower power) {
+    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, long operations, long recipeEnergy, LinePower power) {
         var batch = group.batch;
         if (batch == null && process == null) return;
         long cost;
@@ -158,7 +158,7 @@ final class GraphMachine {
             return;
         }
         int ticks = batch == null ? period : batch.period();
-        int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, (long) group.count() * group.channels() * operations))
+        int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(operations)))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery.stored()) reason = "power";
         if (batch == null && ticks == 1) {
@@ -192,18 +192,18 @@ final class GraphMachine {
     }
 
     static long immediateOperations(DeviceBay.Group group) {
-        return (long) group.count() * group.channels() * MekDevices.immediateOperations(group.spec());
+        return group.theoreticalOperations(MekDevices.immediateOperations(group.spec()));
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate) {
-        if (rate <= 0) return;
+        if (!Double.isFinite(rate) || rate <= 0) return;
         if (group.batch != null) {
             advance(group, group.batch.remaining(), Work.ticks(rate));
         } else if (process != null) {
-            int lanes = group.operationsFor(group.count());
-            if (rate >= 1) execute(process, Work.operations(rate, lanes), 0);
+            long lanes = group.theoreticalOperations(MekDevices.solarParallelism(group.spec()));
+            if (rate >= 1) execute(process, Work.scaleOperations((long) rate, lanes), 0);
             else {
-                int count = (int) process.limit(lanes);
+                int count = (int) process.limit(Math.min(Integer.MAX_VALUE, lanes));
                 if (count == 0) return;
                 int period = Work.ticks(rate);
                 group.batch = Batch.start(process, count, period, 0);
@@ -218,8 +218,8 @@ final class GraphMachine {
         host.setChanged();
     }
 
-    private void execute(Process process, int grant, long cost) {
-        int count = (int) process.limit(grant);
+    private void execute(Process process, long grant, long cost) {
+        long count = process.limit(grant);
         if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) {
             host.setChanged();
         }

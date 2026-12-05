@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.Work;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.Collection;
@@ -42,8 +43,11 @@ final class DeviceBay {
         int count() { return device.count(); }
         int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
         int operationsPerDevice() {
-            return Type.ACTIVATOR.key().equals(spec().type()) ? MekDevices.solarParallelism(spec())
+            return Type.ACTIVATOR.key().equals(spec().type()) ? (int) Math.min(Integer.MAX_VALUE, MekDevices.solarParallelism(spec()))
                   : channels() * MekDevices.timedBatchOperations(spec());
+        }
+        long theoreticalOperations(long operationsPerChannel) {
+            return Work.scaleOperations(operationsPerChannel, (long) count() * channels());
         }
         int operationsFor(int machines) { return (int) Math.min(Integer.MAX_VALUE, (long) machines * operationsPerDevice()); }
         int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), operationsPerDevice())); }
@@ -81,7 +85,7 @@ final class DeviceBay {
 
     UpgradeTarget allocation(Upgrade upgrade) { return allocations.get(upgrade); }
 
-    int missing(UpgradeTarget target) {
+    long missing(UpgradeTarget target) {
         return Math.max(0, target.required() - held(nodeDevice, target.upgrade()));
     }
 
@@ -281,16 +285,17 @@ final class DeviceBay {
                 boolean eligible = expected.supports(target.tier(), upgrade);
                 int level = eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
-                int imported = UpgradePool.count(admission.spec(), upgrade) * count;
+                long importedCount = (long) UpgradePool.count(admission.spec(), upgrade) * count;
                 int inherited = level * count;
-                if (imported > UpgradePool.MAX_HELD - held(expected, upgrade)) return "mcpl.error.pool_full";
+                if (importedCount > UpgradePool.MAX_HELD - held(expected, upgrade)) return "mcpl.error.pool_full";
+                int imported = (int) importedCount;
                 int remaining = withdrawable(expected, upgrade) + imported - inherited;
                 var pending = updated.get(upgrade);
                 if (eligible && pending != null && pending.count() == eligible(upgrade)) {
                     pending = new UpgradeTarget(upgrade, pending.count() + count, pending.level());
                     updated.put(upgrade, pending);
                 }
-                int required = pending == null ? 0 : Math.max(0, pending.required() - allocated(expected, upgrade) - inherited);
+                long required = pending == null ? 0 : Math.max(0, pending.required() - allocated(expected, upgrade) - inherited);
                 if (remaining < required) return "mcpl.error.install_upgrade_shortage";
                 if (imported != inherited) stockChanges.put(upgrade, imported - inherited);
             }
@@ -516,6 +521,7 @@ final class DeviceBay {
             int count = tag.getInt("count");
             total = Math.addExact(total, count);
             if (!MekDevices.type(spec.type()).valid(spec) || !accepts(MekDevices.type(spec.type()))
+                  || MekDevices.counts(spec).values().stream().anyMatch(level -> (long) level * count > UpgradePool.MAX_HELD)
                   || total > McplConfig.HARD_NODE_DEVICE_LIMIT || groups.putIfAbsent(id, new Group(new DeviceGroup(id, spec, count))) != null) {
                 throw new IllegalArgumentException("Invalid saved group");
             }

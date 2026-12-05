@@ -446,7 +446,7 @@ final class LineMachinePanel {
     private int eligible(Upgrade upgrade) { return balance(upgrade).getInt("eligible"); }
 
     private record UpgradePlan(int count, int level) {
-        int required() { return count * level; }
+        long required() { return (long) count * level; }
     }
 
     private UpgradePlan proposedPlan(StackInfo stack) {
@@ -481,7 +481,7 @@ final class LineMachinePanel {
 
     private void changeLevel(int direction) {
         var plan = proposedPlan(stackInfo(ALL_TIERS));
-        int level = Math.clamp(plan.level() + direction * LineScreen.adjustmentStep(), 0, MekDevices.upgradeLimit(selectedUpgrade));
+        int level = (int) Math.clamp((long) plan.level() + direction * LineScreen.adjustmentStep(), 0, MekDevices.upgradeLimit(selectedUpgrade));
         drafts.put(selectedUpgrade, new UpgradePlan(plan.count(), level));
         syncUpgradeButtons();
     }
@@ -521,7 +521,7 @@ final class LineMachinePanel {
               proposedLevel(upgrade) == 0 ? "mcpl.pool.disabled" : "mcpl.pool.enabled")));
         var help = Component.translatable("mcpl.pool.apply_all_help");
         for (Upgrade upgrade : supportedUpgrades()) {
-            int missing = missing(upgrade, pendingPlan(upgrade));
+            long missing = missing(upgrade, pendingPlan(upgrade));
             if (missing > 0) help.append("\n").append(Component.translatable("mcpl.pool.missing_kind", upgradeName(upgrade), missing));
         }
         if (!help.equals(applyHelp)) {
@@ -564,13 +564,13 @@ final class LineMachinePanel {
         if (plan == null) tooltip.add(Component.translatable("mcpl.pool.no_plan"));
         else {
             tooltip.add(Component.translatable("mcpl.pool.plan_summary", plan.count(), plan.level(), plan.required()));
-            int missing = missing(upgrade, plan);
+            long missing = missing(upgrade, plan);
             if (missing > 0) tooltip.add(Component.translatable("mcpl.pool.missing_short", missing).withStyle(ChatFormatting.RED));
         }
         return tooltip;
     }
 
-    private int missing(Upgrade upgrade, UpgradePlan plan) {
+    private long missing(Upgrade upgrade, UpgradePlan plan) {
         return plan == null ? 0 : Math.max(0, plan.required() - balance(upgrade).getInt("held"));
     }
 
@@ -682,7 +682,7 @@ final class LineMachinePanel {
             if (!upgradeToggles.containsKey(upgrade)) {
                 centered(graphics, font, Component.literal(Integer.toString(proposedLevel(upgrade))), x + 15, 79, 12);
             }
-            int missing = missing(upgrade, pendingPlan(upgrade));
+            long missing = missing(upgrade, pendingPlan(upgrade));
             if (missing > 0) {
                 String count = "−" + missing;
                 graphics.drawString(font, count, x + 15 - font.width(count) / 2, 115, 0xff8f2525, false);
@@ -711,7 +711,7 @@ final class LineMachinePanel {
         if (missing > 0) return Component.translatable("mcpl.pool.missing_kinds", missing);
         var pool = pool();
         if (drafts.isEmpty() && pool.contains("plan_status")) return queuedStatus(pool.getString("plan_status"));
-        int delta = plan.required() - balance.getInt("active");
+        long delta = plan.required() - balance.getInt("active");
         if (delta < 0) return Component.translatable("mcpl.pool.refund_preview", -delta);
         if (delta > 0) return Component.translatable("mcpl.pool.assign_preview", delta);
         return Component.translatable("mcpl.pool.total_preview", plan.required());

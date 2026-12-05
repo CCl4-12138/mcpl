@@ -564,7 +564,7 @@ public final class LineMenu extends AbstractContainerMenu {
                     var request = new CompoundTag();
                     request.putInt("count", target.count());
                     request.putInt("level", target.level());
-                    request.putInt("missing", bay.missing(target));
+                    request.putLong("missing", bay.missing(target));
                     counts.put("target", request);
                 }
                 pool.put(upgrade.getSerializedName(), counts);

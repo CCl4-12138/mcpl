@@ -25,4 +25,9 @@ public final class Work {
         if (!Double.isFinite(rate) || rate < 1 || machines <= 0) return 0;
         return (int) Math.min(Integer.MAX_VALUE, (long) Math.min(Integer.MAX_VALUE, Math.floor(rate)) * machines);
     }
+
+    public static long scaleOperations(long operations, long lanes) {
+        if (operations <= 0 || lanes <= 0) return 0;
+        return operations > Long.MAX_VALUE / lanes ? Long.MAX_VALUE : operations * lanes;
+    }
 }
