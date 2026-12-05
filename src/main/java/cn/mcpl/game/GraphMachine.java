@@ -12,7 +12,6 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.function.BooleanSupplier;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
@@ -29,9 +28,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.block.BucketPickup;
-import net.minecraft.world.level.material.Fluids;
 
 final class GraphMachine {
     private final LineBlockEntity host;
@@ -82,7 +78,7 @@ final class GraphMachine {
         for (var group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
             switch (node.machine()) {
-                case PUMP -> queuePump(node, group, operation, tanks, level, power);
+                case PUMP -> queuePump(node, group, operation, tanks, power);
                 case ACTIVATING -> runActivation(group, process, sunlight.forGroup(group));
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
@@ -94,7 +90,11 @@ final class GraphMachine {
         }
     }
 
-    private void queuePump(Node node, DeviceBay.Group group, GraphRecipes.Operation operation, Map<String, Tank> tanks, Level level, LinePower power) {
+    private void queuePump(Node node, DeviceBay.Group group, GraphRecipes.Operation operation, Map<String, Tank> tanks, LinePower power) {
+        if (GraphRecipes.isHeavyWaterPump(node) && tanks.get(GraphDefinition.IN).amount() == 0) {
+            if (reason.equals("ready")) reason = "input";
+            return;
+        }
         if (group.batch != null) {
             queueProgress(node, group, null, group.batch.period(), 1, 0, power);
             return;
@@ -104,27 +104,7 @@ final class GraphMachine {
         if (yield == null) return;
         Process process = process(node, yield, tanks);
         if (reason.equals("ready")) reason = processReason(process);
-        int period = MekDevices.pumpPeriod(group.spec());
-        if (!GraphRecipes.usesWorldWater(node)) {
-            queueProgress(node, group, process, period, 1, 0, power);
-        } else {
-            if (!waterSource(level, false)) {
-                if (reason.equals("ready")) reason = "water_source";
-                return;
-            }
-            boolean consume = MekanismConfig.general.pumpInfiniteFluidSources.get()
-                  || !level.getGameRules().getBoolean(GameRules.RULE_WATER_SOURCE_CONVERSION);
-            queueProgress(node, group, process, period, 1, 0, power, consume ? 1 : Integer.MAX_VALUE,
-                  () -> waterSource(level, consume));
-        }
-    }
-
-    private boolean waterSource(Level level, boolean consume) {
-        var pos = host.getBlockPos().below();
-        var state = level.getBlockState(pos);
-        var fluid = state.getFluidState();
-        return fluid.isSource() && fluid.getType() == Fluids.WATER && state.getBlock() instanceof BucketPickup bucket
-              && (!consume || !bucket.pickupBlock(null, level, pos, state).isEmpty());
+        queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), 1, 0, power);
     }
 
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
@@ -168,11 +148,6 @@ final class GraphMachine {
     }
 
     private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy, LinePower power) {
-        queueProgress(node, group, process, period, operations, recipeEnergy, power, Integer.MAX_VALUE, null);
-    }
-
-    private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, int operations, long recipeEnergy,
-          LinePower power, int startLimit, BooleanSupplier startAllowed) {
         var batch = group.batch;
         if (batch == null && process == null) return;
         long cost;
@@ -183,17 +158,17 @@ final class GraphMachine {
             return;
         }
         int ticks = batch == null ? period : batch.period();
-        int maximum = batch == null ? (int) process.limit(Math.min(startLimit, (long) group.count() * group.channels() * operations))
+        int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, (long) group.count() * group.channels() * operations))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery.stored()) reason = "power";
-        if (batch == null && ticks == 1 && startAllowed == null) {
+        if (batch == null && ticks == 1) {
             power.request(node.id(), group.id(), cost, maximum, grant -> execute(process, grant, cost));
             return;
         }
         power.request(node.id(), group.id(), cost, maximum, grant -> {
             if (group.batch == null) {
                 int admitted = (int) process.limit(maximum);
-                if (admitted == 0 || startAllowed != null && !startAllowed.getAsBoolean()) return;
+                if (admitted == 0) return;
                 group.batch = Batch.start(process, admitted, ticks, cost);
             }
             int steps = Math.min(grant, group.batch.remaining());

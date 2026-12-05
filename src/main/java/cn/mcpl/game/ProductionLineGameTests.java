@@ -20,7 +20,6 @@ import mekanism.api.Upgrade;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.containers.item.AttachedItems;
-import mekanism.common.config.MekanismConfig;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.lib.transmitter.TransmissionType;
 import mekanism.common.registries.MekanismBlocks;
@@ -49,7 +48,6 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
@@ -1699,65 +1697,59 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void worldPumpChecksAndReservesWaterBeforeProcessing(GameTestHelper helper) {
+    public static void heavyWaterPumpsUseButDoNotConsumeTankWater(GameTestHelper helper) {
         var pos = new BlockPos(1, 2, 1);
-        var source = pos.below();
         var copy = new BlockPos(3, 2, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
         LineBlockEntity restored = helper.getBlockEntity(copy);
         var level = helper.getLevel();
+        var water = material(Medium.FLUID, "minecraft:water");
         var heavy = material(Medium.FLUID, "mekanism:heavy_water");
-        var choices = GraphRecipes.choices(level, GraphDefinition.Machine.PUMP);
-        var world = choices.stream().filter(choice -> choice.id().equals(GraphRecipes.WORLD_PUMP.toString())).findFirst().orElseThrow();
-        var pump = new GraphDefinition.Node(1, GraphDefinition.Kind.MACHINE, world.ports(), world.id(), "", 10, 40,
-              GraphDefinition.Machine.PUMP, null, null);
-        var outlet = GraphDefinition.Node.external(2, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "right", 80, 40);
-        var definition = GraphDraft.compile(level, "World pump", List.of(pump, outlet), List.of(new GraphDefinition.Link(1, 2)),
-              GraphDefinition.EMPTY.energyFaces(), Set.of(2), Set.of());
-        helper.assertTrue(definition.nodes().getLast().externalPort().material().equals(heavy), "The world pump must infer heavy water at its outlet");
+        var inlet = external(1, true, water, "left", 10, 40);
+        var pump = graphMachine(2, GraphDefinition.Machine.PUMP, GraphRecipes.FILTERED_PUMP.toString(), water, heavy, 80, 40);
+        var outlet = GraphDefinition.Node.external(3, GraphDefinition.Kind.OUTPUT, Medium.FLUID, "right", 160, 40);
+        var definition = GraphDraft.compile(level, "Tank-fed pump", List.of(inlet, pump, outlet),
+              List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3)),
+              GraphDefinition.EMPTY.energyFaces(), Set.of(3), Set.of());
+        helper.assertTrue(definition.nodes().getLast().externalPort().material().equals(heavy), "The pump must infer heavy water at its outlet");
         line.replaceGraph(definition);
         var graph = line.graph;
-        var node = graph.nodes.get(1);
+        var node = graph.nodes.get(2);
         var spec = Type.PUMP.spec(0, 0, true, false);
-        helper.assertTrue(node.input() == null && graph.portTank(2) == node.output(), "World mode must only expose its heavy water outlet");
-        helper.assertTrue(node.devices().installShared(MekDevices.make(spec, 2), 2, Type.PUMP).equals("mcpl.ok.installed"), "Could not place two pumps");
+        helper.assertTrue(graph.portTank(1) == node.input() && graph.portTank(3) == node.output(),
+              "The pump must expose its own input and output tanks through the controller");
+        helper.assertTrue(node.devices().installShared(MekDevices.make(spec, 2), 2, Type.PUMP).equals("mcpl.ok.installed"),
+              "Could not place two pumps");
         node.devices().planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1);
         var group = node.devices().groups().iterator().next();
-        var setting = MekanismConfig.general.pumpInfiniteFluidSources;
-        var waterRule = level.getGameRules().getRule(GameRules.RULE_WATER_SOURCE_CONVERSION);
-        boolean previousSetting = setting.get(), previousRule = waterRule.get();
-        try {
-            setting.set(false);
-            waterRule.set(false, level.getServer());
-            helper.setBlock(source, Blocks.WATER);
-            graph.tick(line, level);
-            helper.assertTrue(group.batch == null && helper.getBlockState(source).is(Blocks.WATER), "No power must leave the source in place");
-            line.battery.add(line.battery.capacity(), false);
-            node.output().insert(node.output().capacity(), false);
-            graph.tick(line, level);
-            helper.assertTrue(group.batch == null && helper.getBlockState(source).is(Blocks.WATER), "A full outlet must leave the source in place");
-            node.output().extract(node.output().amount(), false);
-            graph.tick(line, level);
-            long yield = MekDevices.pumpHeavyWaterAmount(spec);
-            helper.assertTrue(group.batch != null && !helper.getBlockState(source).is(Blocks.WATER) && node.output().reserved() == yield,
-                  "One finite water source must only start one operation");
-            var registries = level.registryAccess();
-            restored.loadWithComponents(line.saveCustomOnly(registries), registries);
-            restored.battery.add(restored.battery.capacity(), false);
-            for (int tick = 1; tick < MekDevices.pumpPeriod(spec); tick++) restored.graph.tick(restored, level);
-            helper.assertTrue(restored.graph.portTank(2).amount() == yield, "Reserved world-water work must finish after save and load without a new source");
-            helper.setBlock(source, Blocks.WATER);
-            waterRule.set(true, level.getServer());
-            line.battery.add(line.battery.capacity(), false);
-            for (int tick = 1; tick < MekDevices.pumpPeriod(spec) * 2; tick++) graph.tick(line, level);
-            helper.assertTrue(graph.portTank(2).amount() == 3 * yield && helper.getBlockState(source).is(Blocks.WATER),
-                  "A renewable source must stay in place and supply both pumps");
-        } finally {
-            setting.set(previousSetting);
-            waterRule.set(previousRule, level.getServer());
-        }
+        line.battery.add(line.battery.capacity(), false);
+        helper.setBlock(pos.below(), Blocks.WATER);
+        graph.tick(line, level);
+        helper.assertTrue(group.batch == null && node.processor().reason().equals("input"), "World water must not supply an empty tank");
+        helper.setBlock(pos.below(), Blocks.STONE);
+        var fluidIn = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1), execute) == 1, "The controller inlet must accept the pump's water");
+        graph.tick(line, level);
+        long product = 2L * MekDevices.pumpHeavyWaterAmount(spec);
+        helper.assertTrue(group.batch != null && node.output().reserved() == product && node.input().amount() == 1,
+              "Two pumps should both start with one shared, reusable mB of water");
+        node.input().extract(1, false);
+        var batch = group.batch.state();
+        long stored = line.battery.stored();
+        graph.tick(line, level);
+        helper.assertTrue(group.batch.state().equals(batch) && line.battery.stored() == stored,
+              "Draining the pump tank must pause an in-flight batch without consuming power");
+        fluidIn.fill(new FluidStack(Fluids.WATER, 1), execute);
+        var registries = level.registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registries), registries);
+        restored.battery.add(restored.battery.capacity(), false);
+        int period = MekDevices.pumpPeriod(spec);
+        for (int tick = 1; tick < period * 2; tick++) restored.graph.tick(restored, level);
+        helper.assertTrue(restored.graph.portTank(1).amount() == 1 && restored.graph.portTank(3).amount() == 2 * product,
+              "The restored pump must complete repeated batches without consuming tank water or checking world blocks");
         helper.succeed();
     }
 
@@ -1797,7 +1789,7 @@ public final class ProductionLineGameTests {
         pump.input().insert(2_000, false);
         line.battery.add(line.battery.capacity(), false);
         for (int tick = 0; tick < MekDevices.pumpPeriod(advanced); tick++) line.graph.tick(line, level);
-        helper.assertTrue(pump.input().amount() == 0 && pump.output().capacity() == 11_000_000
+        helper.assertTrue(pump.input().amount() == 2_000 && pump.output().capacity() == 11_000_000
               && pump.output().amount() == MekDevices.pumpHeavyWaterAmount(standard) + MekDevices.pumpHeavyWaterAmount(advanced),
               "Mixed pumps must contribute their own native yield and output capacity");
 

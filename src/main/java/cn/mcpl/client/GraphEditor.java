@@ -461,7 +461,6 @@ final class GraphEditor {
         if (!node.recipe().equals(recipe.id()) || !active.equals(recipe.ports())) {
             var ports = new ArrayList<>(recipe.ports());
             node.ports().stream().filter(port -> !node.portEnabled(port.id())).forEach(ports::add);
-            if (recipe.id().equals(GraphRecipes.WORLD_PUMP.toString())) links.removeIf(link -> link.to() == id);
             bind(node.withPorts(ports, "").withRecipe(recipe.id()));
         }
         if (status.getString().isEmpty()) message("mcpl.graph.recipe_bound");
@@ -478,7 +477,6 @@ final class GraphEditor {
     }
 
     static Component recipeLabel(Choice recipe) {
-        if (recipe.id().equals(GraphRecipes.WORLD_PUMP.toString())) return Component.translatable("mcpl.pump.world");
         if (recipe.id().equals(GraphRecipes.FILTERED_PUMP.toString())) return Component.translatable("mcpl.pump.pipe");
         if (recipe.id().equals(GraphRecipes.MEMBRANE_PUMP.toString())) return Component.translatable("mcpl.pump.membrane");
         String in = recipe.ports().stream().filter(Port::input).map(port -> port.material().name().getString())
@@ -499,7 +497,7 @@ final class GraphEditor {
             var byproduct = selectedByproduct(node);
             if (byproduct != null) toggleDiscard(node, byproduct);
             else if (!node.ports().isEmpty() && !node.recipe().isEmpty()) {
-                replace(node.machine() == Machine.PUMP ? node.withPorts(List.of(), "").withRecipe("") : node.withRecipe(""));
+                replace(node.withRecipe(""));
                 reconsiderDownstream(node.id());
                 refreshPreview();
                 if (status.getString().isEmpty()) message("mcpl.graph.auto_recipe_enabled");

@@ -72,7 +72,8 @@ final class BatchSaves {
     static Batch load(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, int maximum) {
         var inputs = readMaterials(data.getCompound("inputs"), node, tanks, true);
         var outputs = readMaterials(data.getCompound("outputs"), node, tanks, false);
-        if (inputs.size() != node.ports().stream().filter(port -> port.input() && node.portEnabled(port.id())).count()) {
+        if (!(GraphRecipes.isHeavyWaterPump(node) && inputs.isEmpty())
+              && inputs.size() != node.ports().stream().filter(port -> port.input() && node.portEnabled(port.id())).count()) {
             throw new IllegalArgumentException("Batch is missing inputs");
         }
         return load(data, new Process(inputs, outputs), maximum);

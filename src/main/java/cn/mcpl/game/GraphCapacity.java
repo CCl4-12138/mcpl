@@ -74,6 +74,12 @@ final class GraphCapacity {
                     case PUMP -> {
                         period = MekDevices.pumpPeriod(spec);
                         operations = rated(group, 1, period);
+                        if (GraphRecipes.isHeavyWaterPump(node.execution())) {
+                            var water = estimates.computeIfAbsent(GraphDefinition.IN, key -> new PortStatus());
+                            water.checked = true;
+                            water.fits = node.input().amount() > 0;
+                            water.batchStock = 1;
+                        }
                     }
                     case ACTIVATING -> operations = variableRate(sunlight.forGroup(group)) * group.operationsFor(group.count());
                     case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = GraphMachine.immediateOperations(group);
