@@ -2,6 +2,7 @@ package cn.mcpl;
 
 import cn.mcpl.game.LineBlock;
 import cn.mcpl.game.LineBlockEntity;
+import cn.mcpl.game.LineDebugCommands;
 import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.McplConfig;
 import net.minecraft.core.registries.Registries;
@@ -19,6 +20,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -57,6 +59,7 @@ public final class McplMod {
         bus.addListener(this::registerCapabilities);
         bus.addListener(this::creativeTab);
         bus.addListener(cn.mcpl.game.LinePackets::register);
+        NeoForge.EVENT_BUS.addListener(LineDebugCommands::register);
     }
 
     private void registerCapabilities(RegisterCapabilitiesEvent event) {

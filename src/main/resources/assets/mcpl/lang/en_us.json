@@ -420,5 +420,12 @@
   "mcpl.rotary.switch": "Click to switch to %s",
   "mcpl.rotary.inactive": "This connection is inactive in the current rotary mode",
   "mcpl.error.rotary_busy": "Empty the rotary node and wait for work to finish before changing mode.",
-  "mcpl.error.rotary_connections": "This direction needs a compatible recipe and connections. Check the flow diagram."
+  "mcpl.error.rotary_connections": "This direction needs a compatible recipe and connections. Check the flow diagram.",
+  "mcpl.debug.enabled": "Production line debug mode is on.",
+  "mcpl.debug.disabled": "Production line debug mode is off.",
+  "mcpl.debug.required": "Run /mcpl debug on first.",
+  "mcpl.debug.controller": "There is no available, loaded line controller at that position.",
+  "mcpl.debug.upgrade_limit": "Each machine can take up to %s speed upgrades and %s energy upgrades.",
+  "mcpl.debug.filled": "Installed %s machines and built %s evaporation towers. Skipped %s equipped nodes.",
+  "mcpl.debug.node_result": "Node %s · %s"
 }

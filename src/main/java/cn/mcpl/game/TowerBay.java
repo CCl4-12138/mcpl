@@ -16,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 final class TowerBay {
     private final LineBlockEntity host;
@@ -66,15 +67,19 @@ final class TowerBay {
         }
     }
 
-    String assemble(int height, int count, ItemPlan plan) {
+    int assemblySlotsRemaining() {
+        return Math.min(TowerAssembly.MAX_PER_NODE - towers.size(), TowerAssembly.MAX_PER_CONTROLLER - host.graph.towerCount());
+    }
+
+    String assemble(int height, int count, @Nullable ItemPlan plan) {
         if (height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
-              || count > TowerAssembly.MAX_PER_NODE - towers.size()
-              || host.graph.towerCount() + count > TowerAssembly.MAX_PER_CONTROLLER
-              || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
+              || count > assemblySlotsRemaining() || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
             return "mcpl.error.limit";
         }
-        for (var part : TowerAssembly.parts(height, count)) {
-            if (!plan.takePlain(part.item(), part.count())) return "mcpl.error.parts";
+        if (plan != null) {
+            for (var part : TowerAssembly.parts(height, count)) {
+                if (!plan.takePlain(part.item(), part.count())) return "mcpl.error.parts";
+            }
         }
         double ambient = HeatAPI.getAmbientTemp(host.getLevel(), host.getBlockPos());
         var general = MekanismConfig.general;
@@ -89,7 +94,7 @@ final class TowerBay {
         } catch (IllegalArgumentException | ArithmeticException e) {
             return "mcpl.error.limit";
         }
-        plan.commit();
+        if (plan != null) plan.commit();
         for (var tower : built) towers.put(tower.id, tower);
         nextId += count;
         host.setChanged();

@@ -9,6 +9,7 @@ import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
 import java.util.List;
@@ -88,6 +89,77 @@ public final class ProductionLineGameTests {
               graphMachine(2, GraphDefinition.Machine.ENRICHING, RAW_IRON_ENRICHMENT, raw, dust, 126, 82),
               external(3, false, dust, "right", 224, 82)),
               List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3))));
+    }
+
+    @GameTest(template = "internal_test")
+    public static void debugCommandFillsOnlyEmptyNodesWhenEnabled(GameTestHelper helper) throws CommandSyntaxException {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var player = new ServerPlayer(server, level, new GameProfile(UUID.randomUUID(), "mcpl_debug_test"),
+              ClientInformation.createDefault());
+        var other = new ServerPlayer(server, level, new GameProfile(UUID.randomUUID(), "mcpl_debug_other"),
+              ClientInformation.createDefault());
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var source = player.createCommandSourceStack().withPermission(2).withSuppressedOutput();
+        var otherSource = other.createCommandSourceStack().withPermission(2).withSuppressedOutput();
+        var commands = server.getCommands().getDispatcher();
+        var pos = line.getBlockPos();
+        String fill = "mcpl debug fill " + pos.getX() + " " + pos.getY() + " " + pos.getZ();
+
+        try {
+            commands.execute("mcpl debug on", source.withPermission(0));
+            helper.fail("A player without operator permission enabled debug mode");
+        } catch (CommandSyntaxException expected) {
+            helper.assertTrue(commands.execute("mcpl debug", source) == 0, "Debug mode must be off initially");
+        }
+        commands.execute("mcpl debug on", source);
+        helper.assertTrue(commands.execute("mcpl debug", otherSource) == 0, "Debug mode leaked to another operator");
+        try {
+            commands.execute(fill, otherSource);
+            helper.fail("An operator with debug mode off installed devices");
+        } catch (CommandSyntaxException expected) {
+            helper.assertTrue(line.deviceCount() == 0 && line.graph.towerCount() == 0, "Rejected fill changed the controller");
+        }
+        try {
+            commands.execute(fill + " 2 " + (MekDevices.upgradeLimit(Upgrade.SPEED) + 1), source);
+            helper.fail("Fill accepted an upgrade above the configured limit");
+        } catch (CommandSyntaxException expected) {
+            helper.assertTrue(line.deviceCount() == 0, "Invalid upgrade settings installed machines");
+        }
+
+        var menu = line.createMenu(1, player.getInventory(), player);
+        helper.assertTrue(menu != null, "Could not open controller for the command guard test");
+        player.containerMenu = menu;
+        try {
+            commands.execute(fill, source);
+            helper.fail("Fill edited a controller with an open menu");
+        } catch (CommandSyntaxException expected) {
+            helper.assertTrue(line.deviceCount() == 0, "Fill changed a controller that was in use");
+        }
+        line.closeMenu(menu);
+        var pump = line.graph.nodes.get(2).devices();
+        int added = commands.execute(fill + " 2 1 1", source);
+        helper.assertTrue(added == 14 && line.deviceCount() == 10 && line.graph.towerCount() == 4,
+              "Fill did not populate every D-T machine and tower node");
+        helper.assertTrue(pump.allocated(Type.PUMP, Upgrade.SPEED) == 2 && pump.allocated(Type.PUMP, Upgrade.ENERGY) == 2
+              && pump.allocated(Type.PUMP, Upgrade.FILTER) == 2, "The pump did not receive speed, energy, and filtration upgrades");
+        var tower = line.graph.nodes.get(5).towers().towers.firstEntry().getValue();
+        helper.assertTrue(tower.height == TowerAssembly.MAX_HEIGHT && tower.heater != null && tower.power > 0,
+              "The debug tower was not built and configured for heating");
+        helper.assertTrue(commands.execute(fill + " 4", source) == 0 && pump.count() == 2
+              && pump.allocated(Type.PUMP, Upgrade.SPEED) == 2, "A repeat fill modified an equipped node");
+
+        commands.execute("mcpl debug off", source);
+        try {
+            commands.execute(fill, source);
+            helper.fail("Fill remained available after disabling debug mode");
+        } catch (CommandSyntaxException expected) {
+            helper.succeed();
+        }
     }
 
     @GameTest(template = "internal_test")

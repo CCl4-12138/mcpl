@@ -420,5 +420,12 @@
   "mcpl.rotary.switch": "点击切换为%s",
   "mcpl.rotary.inactive": "此连线在当前转换模式下停用",
   "mcpl.error.rotary_busy": "请先取空转换节点内的原料和产物，并等待加工完成。",
-  "mcpl.error.rotary_connections": "该方向的配方或连线无法匹配，请检查流程图。"
+  "mcpl.error.rotary_connections": "该方向的配方或连线无法匹配，请检查流程图。",
+  "mcpl.debug.enabled": "产线调试模式已开启。",
+  "mcpl.debug.disabled": "产线调试模式已关闭。",
+  "mcpl.debug.required": "请先执行 /mcpl debug on。",
+  "mcpl.debug.controller": "该位置没有可操作的已加载产线控制器。",
+  "mcpl.debug.upgrade_limit": "每台设备最多可装 %s 件速度升级和 %s 件能量升级。",
+  "mcpl.debug.filled": "已装入 %s 台机器、组装 %s 座蒸馏塔，跳过 %s 个已装机的节点。",
+  "mcpl.debug.node_result": "节点 %s · %s"
 }

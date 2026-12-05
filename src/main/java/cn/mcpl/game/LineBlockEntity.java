@@ -176,7 +176,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     @Override
     public @Nullable LineMenu createMenu(int id, Inventory inventory, Player player) {
         if (!contains(player)) return null;
-        if (activeMenu != null && activeMenu.isOpen()) {
+        if (hasOpenMenu()) {
             player.displayClientMessage(Component.translatable("mcpl.error.controller_in_use"), true);
             return null;
         }
@@ -185,6 +185,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     boolean ownsMenu(LineMenu menu) { return activeMenu == menu; }
+    boolean hasOpenMenu() { return activeMenu != null && activeMenu.isOpen(); }
 
     void closeMenu(LineMenu menu) {
         if (ownsMenu(menu)) activeMenu = null;
