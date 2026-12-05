@@ -52,14 +52,9 @@ public final class GraphRecipes {
 
     public record Choice(Machine machine, String id, List<Port> ports) {}
     record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
-                     boolean perTickChemical, int duration, long extraEnergy, Map<String, Double> outputChances) {
+                     boolean perTickChemical, int duration, long extraEnergy) {
         Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier) {
             this(inputs, outputs, energyMultiplier, false, 0, 0);
-        }
-
-        Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
-              boolean perTickChemical, int duration, long extraEnergy) {
-            this(inputs, outputs, energyMultiplier, perTickChemical, duration, extraEnergy, Map.of());
         }
     }
 
@@ -247,6 +242,11 @@ public final class GraphRecipes {
 
     private record SawProducts(ItemStack main, ItemStack secondary) {}
 
+    private static boolean fixedSawOutputs(SawmillRecipe recipe) {
+        double chance = recipe.getSecondaryChance();
+        return chance == 0 || chance == 1;
+    }
+
     private static SawProducts sawProducts(SawmillRecipe recipe, ItemStack input) {
         if (recipe instanceof BasicSawmillRecipe basic) {
             return new SawProducts(basic.getMainOutputRaw().orElse(ItemStack.EMPTY),
@@ -258,18 +258,16 @@ public final class GraphRecipes {
 
     private static Operation saw(Node node, SawmillRecipe recipe) {
         var source = item(node.port(GraphDefinition.IN).material(), recipe.getInput());
-        double chance = recipe.getSecondaryChance();
-        if (source.isEmpty() || !recipe.test(source) || !(chance >= 0 && chance <= 1)) return null;
+        if (source.isEmpty() || !recipe.test(source) || !fixedSawOutputs(recipe)) return null;
         var products = sawProducts(recipe, source);
         var main = node.port(GraphDefinition.OUT);
         var secondary = node.port(SECONDARY);
         if (!matchesSawOutput(main, products.main()) || !matchesSawOutput(secondary, products.secondary())
-              || main == null && secondary == null || secondary != null && chance == 0) return null;
+              || main == null && secondary == null || secondary != null && recipe.getSecondaryChance() == 0) return null;
         var outputs = new java.util.HashMap<String, Long>();
         if (main != null) outputs.put(main.id(), (long) products.main().getCount());
         if (secondary != null) outputs.put(secondary.id(), (long) products.secondary().getCount());
-        var probabilities = secondary != null && chance < 1 ? Map.of(secondary.id(), chance) : Map.<String, Double>of();
-        return new Operation(Map.of(GraphDefinition.IN, (long) source.getCount()), Map.copyOf(outputs), 1, false, 0, 0, probabilities);
+        return new Operation(Map.of(GraphDefinition.IN, (long) source.getCount()), Map.copyOf(outputs), 1);
     }
 
     private static boolean matchesSawOutput(Port port, ItemStack stack) {
@@ -485,6 +483,7 @@ public final class GraphRecipes {
         switch (holder.value()) {
             case PressurizedReactionRecipe recipe -> reactionChoices(choices, machine, id, recipe);
             case SawmillRecipe recipe -> {
+                if (!fixedSawOutputs(recipe)) return;
                 for (var in : recipe.getInput().getRepresentations()) {
                     if (choices.size() >= MAX_CHOICES) return;
                     if (!recipe.test(in)) continue;

@@ -88,7 +88,7 @@ final class ItemMachineRuntime {
         for (DeviceBay.Group group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers.holds(group)) continue;
             Job job = job(group, recipe);
-            if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant, power));
+            if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant));
         }
     }
 
@@ -104,27 +104,23 @@ final class ItemMachineRuntime {
         return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.stepCost(type, group.spec()), maximum, period == 1);
     }
 
-    private void advance(Job job, int grant, LinePower power) {
-        grant = power.limit(grant);
-        if (grant == 0) return;
+    private void advance(Job job, int grant) {
         var group = job.group();
         if (job.immediate()) {
             int count = (int) job.process().limit(grant);
             if (count > 0 && job.process().execute(count, count * job.cost(), host.battery)) {
-                power.used(count);
                 host.setChanged();
             }
             return;
         }
         if (group.batch == null) {
-            int participants = (int) job.process().limit(power.limit(job.maximum()));
+            int participants = (int) job.process().limit(job.maximum());
             if (participants == 0) return;
             group.batch = Batch.start(job.process(), participants, job.period(), job.cost());
         }
         int count = Math.min(grant, group.batch.remaining());
         if (host.battery.spend(count * job.cost())) {
             group.batch.advance(count, job.period());
-            power.used(count);
             if (group.batch.finished()) group.batch = null;
             host.setChanged();
         }

@@ -21,8 +21,8 @@ public final class Work {
         return (int) Math.min(Integer.MAX_VALUE, Math.ceil(1 / rate));
     }
 
-    public static int operations(double rate, int machines, int budget) {
+    public static int operations(double rate, int machines) {
         if (!Double.isFinite(rate) || rate < 1 || machines <= 0) return 0;
-        return (int) Math.min(budget, (long) Math.min(budget, Math.floor(rate)) * machines);
+        return (int) Math.min(Integer.MAX_VALUE, (long) Math.min(Integer.MAX_VALUE, Math.floor(rate)) * machines);
     }
 }

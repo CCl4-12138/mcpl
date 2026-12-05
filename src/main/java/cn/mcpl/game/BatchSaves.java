@@ -29,20 +29,14 @@ final class BatchSaves {
         var data = saveState(batch);
         var inputs = new CompoundTag();
         var outputs = new CompoundTag();
-        var chances = new CompoundTag();
         tanks.forEach((key, tank) -> {
             Long input = batch.process().inputs().get(tank);
             Long output = batch.process().outputs().get(tank);
             if (input != null) inputs.putLong(key, input);
-            if (output != null) {
-                outputs.putLong(key, output);
-                var chance = batch.process().chances().get(tank);
-                if (chance != null) chances.putDouble(key, chance);
-            }
+            if (output != null) outputs.putLong(key, output);
         });
         data.put("inputs", inputs);
         data.put("outputs", outputs);
-        if (!chances.isEmpty()) data.put("chances", chances);
         return data;
     }
 
@@ -81,16 +75,7 @@ final class BatchSaves {
         if (inputs.size() != node.ports().stream().filter(port -> port.input() && node.portEnabled(port.id())).count()) {
             throw new IllegalArgumentException("Batch is missing inputs");
         }
-        var chances = new HashMap<Tank, Double>();
-        var savedChances = data.getCompound("chances");
-        for (String key : savedChances.getAllKeys()) {
-            var tank = tanks.get(key);
-            if (tank == null || !outputs.containsKey(tank) || !savedChances.contains(key, Tag.TAG_DOUBLE)) {
-                throw new IllegalArgumentException("Invalid batch probability port " + key);
-            }
-            chances.put(tank, savedChances.getDouble(key));
-        }
-        return load(data, new Process(inputs, outputs, chances), maximum);
+        return load(data, new Process(inputs, outputs), maximum);
     }
 
     private static Map<Tank, Long> readMaterials(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, boolean input) {

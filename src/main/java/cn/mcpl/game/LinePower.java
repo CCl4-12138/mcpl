@@ -15,10 +15,6 @@ final class LinePower {
     private final java.util.Set<Integer> limitedNodes = new java.util.HashSet<>();
     private final Map<Integer, Long> energyUsed = new HashMap<>();
     private long totalEnergyUsed;
-    private int remainingWork = 65_536;
-
-    int limit(int requested) { return Math.min(requested, remainingWork); }
-    void used(int count) { remainingWork -= count; }
 
     void request(int node, int worker, long cost, int maximum, IntConsumer work) {
         if (maximum <= 0) return;
@@ -43,7 +39,7 @@ final class LinePower {
             int node = (int) (job.request().id() >>> 32);
             if (grants[i] < job.request().maximum()) limitedNodes.add(node);
             if (grants[i] == 0) continue;
-            // A job may use fewer steps than it was granted if it runs out of material, space or work budget.
+            // Earlier jobs can change available inputs or output space before this grant is used.
             long before = host.battery.stored();
             job.work().accept(grants[i]);
             long used = before - host.battery.stored();

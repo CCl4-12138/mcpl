@@ -30,6 +30,7 @@ import mekanism.common.tile.factory.TileEntityFactory;
 import mekanism.common.tile.transmitter.TileEntityLogisticalTransporter;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import mekanism.common.tile.transmitter.TileEntityPressurizedTube;
+import mekanism.common.util.ChemicalUtil;
 import mekanism.generators.common.registries.GeneratorsChemicals;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -2249,19 +2250,20 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void sawingFactoryKeepsChanceOutputSeparateAndRestoresItsReservation(GameTestHelper helper) {
+    public static void sawingFactoryKeepsFixedOutputsSeparateAndRestoresTheirReservations(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var input = material(Medium.ITEM, "minecraft:oak_button");
-        var dust = material(Medium.ITEM, "mekanism:sawdust");
+        var input = material(Medium.ITEM, "minecraft:bookshelf");
+        var planks = material(Medium.ITEM, "minecraft:oak_planks");
+        var books = material(Medium.ITEM, "minecraft:book");
         var machine = GraphDefinition.Machine.SAWING;
         var nodes = List.of(external(1, true, input, "left", 10, 45), draftNode(2, GraphDefinition.Kind.MACHINE, machine),
-              external(3, false, dust, "right", 225, 45), external(4, false, dust, "back", 225, 90));
+              external(3, false, planks, "right", 225, 45), external(4, false, books, "back", 225, 90));
         var wires = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
               new GraphDefinition.Link(2, GraphRecipes.SECONDARY, 4, GraphDefinition.IN));
-        var graph = GraphDraft.compile(level, "Sawing chances", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(), Set.of());
+        var graph = GraphDraft.compile(level, "Sawing bookshelves", nodes, wires, GraphDefinition.EMPTY.energyFaces(), Set.of(), Set.of());
         line.importBlueprint(LineBlueprint.decode(new LineBlueprint(graph).encode()));
         var type = machine.device();
         var state = line.graph.nodes.get(2);
@@ -2270,25 +2272,25 @@ public final class ProductionLineGameTests {
         var primary = state.output();
         var secondary = state.tanks().get(GraphRecipes.SECONDARY);
         var externalSecondary = line.graph.nodes.get(4).input();
-        helper.assertTrue(primary != secondary, "Identical product items must still have independent buffers");
+        helper.assertTrue(primary != secondary, "The primary and secondary products must have independent buffers");
         secondary.insert(secondary.capacity(), false);
         externalSecondary.insert(externalSecondary.capacity(), false);
         var inlet = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
-        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.OAK_BUTTON, 12), false).isEmpty(), "Could not insert the native sawmill input");
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.BOOKSHELF, 9), false).isEmpty(), "Could not insert the native sawmill input");
         line.battery.add(line.battery.capacity(), false);
         long stored = line.battery.stored();
         line.graph.tick(line, level);
         var group = state.devices().groups().iterator().next();
-        helper.assertTrue(group.batch == null && state.input().amount() == 12 && line.battery.stored() == stored,
-              "A full chance-output buffer must block the sawmill without consuming materials or energy");
+        helper.assertTrue(group.batch == null && state.input().amount() == 9 && line.battery.stored() == stored,
+              "A full secondary output must block the sawmill without consuming materials or energy");
         secondary.extract(secondary.amount(), false);
         externalSecondary.extract(externalSecondary.amount(), false);
         line.graph.tick(line, level);
-        helper.assertTrue(group.batch != null && group.batch.participants() == 3 && primary.reserved() == 3 && secondary.reserved() == 3
-              && group.batch.process().chances().get(secondary) == 0.25, "All lanes must reserve their maximum and retain the recipe's 25 percent probability");
+        helper.assertTrue(group.batch != null && group.batch.participants() == 3 && primary.reserved() == 18 && secondary.reserved() == 9,
+              "All lanes must reserve both fixed outputs");
         var rates = GraphCapacity.estimates(line, state);
-        helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate == rates.get(GraphDefinition.OUT).rate * 0.25,
-              "The chance-output rate must report the expected yield");
+        helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate == rates.get(GraphDefinition.OUT).rate * 0.5,
+              "The secondary output rate must match the fixed recipe yield");
 
         var copy = new BlockPos(3, 1, 1);
         helper.setBlock(copy, McplMod.CONTROLLER.get());
@@ -2298,14 +2300,14 @@ public final class ProductionLineGameTests {
         var restoredState = restored.graph.nodes.get(2);
         var restoredSecondary = restoredState.tanks().get(GraphRecipes.SECONDARY);
         var resumed = restoredState.devices().groups().iterator().next().batch;
-        helper.assertTrue(resumed != null && restoredSecondary.reserved() == 3 && resumed.process().chances().get(restoredSecondary) == 0.25,
-              "Reloading must preserve the probabilistic recipe and all outstanding reservations");
+        helper.assertTrue(resumed != null && restoredState.output().reserved() == 18 && restoredSecondary.reserved() == 9,
+              "Reloading must preserve both output reservations");
         for (int tick = 0; tick <= resumed.period() * 4 + 2; tick++) restored.graph.tick(restored, level);
         var main = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
         var extra = restored.itemPort(RelativeSide.BACK.getDirection(restored.facing())).extractItem(0, 64, false);
-        helper.assertTrue(main.is(dust.item().getItem()) && main.getCount() == 12
-              && (extra.isEmpty() || extra.is(dust.item().getItem())) && extra.getCount() <= 12 && restoredSecondary.reserved() == 0,
-              "Each finished operation must yield its main output and at most one independent bonus");
+        helper.assertTrue(main.is(Items.OAK_PLANKS) && main.getCount() == 54
+              && extra.is(Items.BOOK) && extra.getCount() == 27 && restoredSecondary.reserved() == 0,
+              "Every completed bookshelf must yield six planks and three books");
         helper.succeed();
     }
 
@@ -2318,11 +2320,23 @@ public final class ProductionLineGameTests {
             var choice = choices.stream().filter(option -> option.id().equals(recipe)).findFirst().orElseThrow();
             var node = draftNode(1, GraphDefinition.Kind.MACHINE, machine).withPorts(choice.ports(), "").withRecipe(recipe);
             var operation = GraphRecipes.resolve(level, node);
-            helper.assertTrue(operation != null && operation.outputChances().isEmpty(), "These built-in sawmill recipes are deterministic");
+            helper.assertTrue(operation != null, "These built-in sawmill recipes have fixed outputs");
             var expected = recipe.endsWith("bookshelf") ? java.util.Map.of(GraphDefinition.OUT, 6L, GraphRecipes.SECONDARY, 3L)
                   : java.util.Map.of(GraphDefinition.OUT, 9L);
             helper.assertTrue(operation.outputs().equals(expected), "Wrong output shape or amount for " + recipe);
         }
+        var chanceRecipe = mekanism.common.recipe.MekanismRecipeType.SAWING.getRecipes(level).stream()
+              .filter(holder -> holder.value().test(new ItemStack(Items.OAK_BUTTON)) && holder.value().getSecondaryChance() == 0.25)
+              .findFirst().orElseThrow();
+        helper.assertTrue(GraphRecipes.choices(machine, chanceRecipe).isEmpty()
+              && choices.stream().noneMatch(choice -> choice.id().equals(chanceRecipe.id().toString())),
+              "Neither the recipe picker nor JEI transfer may use the chance recipe");
+        var dust = material(Medium.ITEM, "mekanism:sawdust");
+        var old = draftNode(1, GraphDefinition.Kind.MACHINE, machine).withPorts(List.of(
+              new GraphDefinition.Port(GraphDefinition.IN, true, material(Medium.ITEM, "minecraft:oak_button")),
+              new GraphDefinition.Port(GraphDefinition.OUT, false, dust),
+              new GraphDefinition.Port(GraphRecipes.SECONDARY, false, dust)), "").withRecipe(chanceRecipe.id().toString());
+        helper.assertTrue(GraphRecipes.resolve(level, old) == null, "A directly bound chance recipe must not start work");
         helper.succeed();
     }
 
@@ -4116,6 +4130,52 @@ public final class ProductionLineGameTests {
         helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
               && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 25_000_000,
               "Taking half the large stack must return a large block and release exactly four controller slots");
+    }
+
+    @GameTest(template = "internal_test")
+    public static void fixedRecipesProcessPastTheOldControllerBudget(GameTestHelper helper) {
+        var type = Type.SEPARATOR;
+        if (!type.available(DeviceGroup.LARGE_VARIANT)) {
+            helper.succeed();
+            return;
+        }
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var separator = line.graph.nodes.get(3);
+        var reactor = line.graph.nodes.get(5);
+        var bay = separator.devices();
+        int machines = 9;
+        int speed = 8;
+        int operations = 73_728;
+        var device = MekDevices.make(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT), machines);
+        helper.assertTrue(bay.installShared(device, machines, type).equals("mcpl.ok.installed")
+              && bay.planNodeAllocation(type, machines, Upgrade.SPEED, speed).equals("mcpl.ok.maintained")
+              && bay.planNodeAllocation(type, machines, Upgrade.ENERGY, 8).equals("mcpl.ok.maintained"),
+              "Could not install nine fully upgraded large separators");
+        var reactorType = Type.REACTION_CHAMBER;
+        helper.assertTrue(reactor.devices().installShared(new ItemStack(reactorType.item()), 1, reactorType).equals("mcpl.ok.installed"),
+              "Could not install the downstream reaction chamber");
+        reactor.input().insert(10, false);
+        reactor.tanks().get(GraphRecipes.FLUID_IN).insert(1_000, false);
+        separator.input().insert(4L * operations, false);
+        line.battery.add(line.battery.capacity(), false);
+        long cost = 2 * ChemicalUtil.hydrogenEnergyDensity();
+        long initialEnergy = line.battery.stored();
+        var level = helper.getLevel();
+        line.graph.tick(line, level);
+        helper.assertTrue(separator.input().amount() == 2L * operations && separator.output().amount() == 2L * operations
+              && separator.tanks().get(GraphRecipes.SECONDARY).amount() == operations
+              && line.battery.stored() == initialEnergy - cost * operations,
+              "One tick must settle all 73,728 operations with exact water, products and energy");
+        line.graph.tick(line, level);
+        var batch = reactor.devices().groups().iterator().next().batch;
+        helper.assertTrue(separator.input().amount() == 0 && batch != null
+              && line.graph.totalEnergyUsed() == cost * operations + batch.stepCost(),
+              "The downstream chamber must advance in the same tick as another full separator batch");
+        for (int tick = 0; tick < batch.period(); tick++) line.graph.tick(line, level);
+        helper.assertTrue(line.graph.portTank(6).amount() > 0, "The downstream chamber must deliver its product");
+        helper.succeed();
     }
 
     @GameTest(template = "internal_test")
