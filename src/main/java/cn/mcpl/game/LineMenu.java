@@ -7,6 +7,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
 import java.util.Set;
 import mekanism.api.Upgrade;
+import mekanism.common.util.text.EnergyDisplay;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -55,6 +56,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private String result = "";
     private String resultNode = "";
+    private @Nullable Component resultDetail;
     private String editError = "";
     private CompoundTag debugReply = new CompoundTag();
     private int lastSequence;
@@ -131,7 +133,9 @@ public final class LineMenu extends AbstractContainerMenu {
         int node = request.node();
         Type type = nodeType(node);
         resultNode = nodeKey(node);
+        resultDetail = null;
         result = type == null ? "mcpl.error.selection" : nodeBay(node).planNodeAllocations(type, request.targets());
+        if (result.equals("mcpl.error.energy")) explainUpgradeEnergy(nodeBay(node));
         updateDelay = 0;
         broadcastChanges();
     }
@@ -150,6 +154,7 @@ public final class LineMenu extends AbstractContainerMenu {
     void applyGraph(Player player, LinePackets.Edit request) {
         if (line == null || !stillValid(player) || request.session() != session || line.frozen()) return;
         resultNode = "";
+        resultDetail = null;
         editError = "";
         if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
         else {
@@ -251,6 +256,7 @@ public final class LineMenu extends AbstractContainerMenu {
             return;
         }
         resultNode = "";
+        resultDetail = null;
         result = switch (packet.action()) {
             case PAUSE -> { line.togglePause(); yield ""; }
             case REDSTONE -> { line.toggleRedstone(); yield ""; }
@@ -263,14 +269,17 @@ public final class LineMenu extends AbstractContainerMenu {
                     yield "mcpl.error.selection";
                 }
                 resultNode = nodeKey(target);
-                yield nodeBay(target).forceStack(type, tier, count, (settings & REMOVE_HALF) != 0, this::setCarried);
+                yield nodeBay(target).forceStack(type, tier, count, (settings & REMOVE_HALF) != 0, this::setCarried, detail -> resultDetail = detail);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
             case POOL_RETURN -> {
                 if (nodeType(target) == null || settings < 0 || settings > 1) yield "mcpl.error.selection";
                 resultNode = nodeKey(target);
-                yield nodeBay(target).returnUpgrades(settings == 1);
+                var bay = nodeBay(target);
+                String status = bay.returnUpgrades(settings == 1);
+                if (status.equals("mcpl.error.energy")) explainUpgradeEnergy(bay);
+                yield status;
             }
             case ASSEMBLE -> {
                 TowerBay bay = towerBay(target);
@@ -309,6 +318,11 @@ public final class LineMenu extends AbstractContainerMenu {
         };
         updateDelay = 0;
         broadcastChanges();
+    }
+
+    private void explainUpgradeEnergy(DeviceBay bay) {
+        resultDetail = Component.translatable("mcpl.error.upgrade_energy_excess",
+              EnergyDisplay.of(bay.upgradeEnergyShortfall()).getTextComponent());
     }
 
     void applyDebugFill(Player player, LinePackets.DebugFill packet) {
@@ -514,6 +528,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putBoolean("enabled", line.canRun());
         data.putString("result", result);
         data.putString("result_node", resultNode);
+        if (resultDetail != null) data.put("result_detail", ComponentSerialization.CODEC.encodeStart(NbtOps.INSTANCE, resultDetail).getOrThrow());
         data.putLong("graph_revision", line.graphRevision());
         data.putString("graph_error", editError);
         if (LineDebugCommands.enabled(owner) && !line.frozen()) {
@@ -661,7 +676,10 @@ public final class LineMenu extends AbstractContainerMenu {
                 }
                 pool.put(upgrade.getSerializedName(), counts);
             }
-            if (bay.returningUpgrades()) pool.putBoolean("returning", true);
+            if (bay.returningUpgrades()) {
+                pool.putBoolean("returning", true);
+                pool.putLong("return_energy_shortfall", bay.upgradeEnergyShortfall());
+            }
             if (hasPlan) pool.putString("plan_status", bay.allocationStatus());
             pools.put(type.key(), pool);
         }

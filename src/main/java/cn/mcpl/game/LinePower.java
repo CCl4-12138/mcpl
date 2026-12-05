@@ -19,7 +19,7 @@ final class LinePower {
     void request(int node, int worker, long cost, int maximum, IntConsumer work) {
         if (maximum <= 0) return;
         if (cost == 0) work.accept(maximum);
-        else jobs.add(new Job(new EnergyScheduler.Request((long) node << 32 | Integer.toUnsignedLong(worker), cost, maximum), work));
+        else jobs.add(new Job(new EnergyScheduler.Request(node, worker, cost, maximum), work));
     }
 
     java.util.Set<Integer> limitedNodes() { return limitedNodes; }
@@ -29,26 +29,26 @@ final class LinePower {
 
     void apply(LineBlockEntity host, EnergyScheduler scheduler) {
         jobs.sort(Comparator.comparingLong(job -> job.request().id()));
-        long cursor = scheduler.cursor(), waiting = scheduler.waiting();
+        long revision = scheduler.revision();
         var requests = jobs.stream().map(Job::request).toList();
-        int[] grants = scheduler.allocate(requests, host.battery.stored(), host.battery.capacity());
-        int start = 0;
-        while (start < jobs.size() && jobs.get(start).request().id() < cursor) start++;
-        for (int offset = 0; offset < jobs.size(); offset++) {
-            int i = (start + offset) % jobs.size();
+        var allocation = scheduler.allocate(requests, host.battery.stored(), host.battery.capacity());
+        int[] grants = allocation.grants();
+        for (int i = 0; i < jobs.size(); i++) {
+            var request = jobs.get(i).request();
+            if (grants[i] < request.maximum()) limitedNodes.add(request.node());
+        }
+        for (int i : allocation.order()) {
             var job = jobs.get(i);
-            int node = (int) (job.request().id() >>> 32);
-            if (grants[i] < job.request().maximum()) limitedNodes.add(node);
             if (grants[i] == 0) continue;
             // Earlier jobs can change available inputs or output space before this grant is used.
             long before = host.battery.stored();
             job.work().accept(grants[i]);
             long used = before - host.battery.stored();
             if (used > 0) {
-                energyUsed.merge(node, used, Long::sum);
+                energyUsed.merge(job.request().node(), used, Long::sum);
                 totalEnergyUsed += used;
             }
         }
-        if (scheduler.cursor() != cursor || scheduler.waiting() != waiting) host.setChanged();
+        if (scheduler.revision() != revision) host.setChanged();
     }
 }

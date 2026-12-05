@@ -192,6 +192,12 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
               && (added < capacity - battery.stored() || jouleRemainder.signum() == 0);
     }
 
+    long energyAbove(long capacity) {
+        long excess = battery.stored() - capacity;
+        if (excess < 0) return 0;
+        return jouleRemainder.signum() == 0 || excess == Long.MAX_VALUE ? excess : excess + 1;
+    }
+
     void discardEnergyAbove(long capacity) {
         long excess = battery.stored() - capacity;
         if (excess > 0) battery.spend(excess);
@@ -431,13 +437,13 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (restored.deviceBays().stream().mapToInt(DeviceBay::deviceSlotsUsed).sum() > McplConfig.HARD_CONTROLLER_DEVICE_LIMIT) {
             throw new IllegalArgumentException("Too many installed devices");
         }
-        long capacity = Math.max(deviceCapacity(restored), stored);
+        long capacity = deviceCapacity(restored);
 
         graph = restored;
         graphRevision = Math.max(0, state.getLong("graph_revision"));
-        battery.spend(battery.stored());
+        battery.restore(0);
         battery.setCapacity(capacity);
-        battery.add(stored, false);
+        battery.restore(stored);
         jouleRemainder = fraction;
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");

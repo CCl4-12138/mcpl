@@ -58,16 +58,21 @@ final class GraphPortStorage {
     }
 
     long capacity(int node, long base) {
-        return Math.max(base, neighbors.getOrDefault(node, List.of()).stream().distinct().mapToLong(Tank::capacity).sum());
+        return capacity(node, base, Map.of());
     }
 
-    void addBufferCapacities(Map<Tank, Long> capacities) {
-        neighbors.forEach((node, tanks) -> {
-            if (tanks.stream().anyMatch(capacities::containsKey)) {
-                Tank buffer = buffers.get(node);
-                capacities.put(buffer, buffer.capacity());
+    private long capacity(int node, long base, Map<Tank, Long> projected) {
+        return Math.max(base, neighbors.getOrDefault(node, List.of()).stream().distinct()
+              .mapToLong(tank -> projected.getOrDefault(tank, tank.capacity())).sum());
+    }
+
+    void addBufferCapacities(Map<Tank, Long> capacities, List<LinePort> ports) {
+        for (var port : ports) {
+            int id = Integer.parseInt(port.key());
+            if (neighbors.getOrDefault(id, List.of()).stream().anyMatch(capacities::containsKey)) {
+                capacities.put(buffers.get(id), Math.min(Integer.MAX_VALUE, capacity(id, port.initialCapacity(), capacities)));
             }
-        });
+        }
     }
 
     Direct direct(int node) {

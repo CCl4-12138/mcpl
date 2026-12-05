@@ -348,6 +348,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (!getWindows().isEmpty()) return;
         if (page == Page.EDIT) editor.tooltip(graphics, x, y);
         if (page == Page.FLOW) GraphPanel.diagnosticsTooltip(graphics, font, menu, leftPos, topPos, x, y);
+        if (page == Page.MACHINE) machine.statusTooltip(graphics, font, leftPos, topPos, x, y);
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {

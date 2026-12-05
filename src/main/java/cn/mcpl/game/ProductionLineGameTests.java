@@ -2181,7 +2181,7 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void factoryBuffersTrimOverflowAndKeepReservationsAfterRemoval(GameTestHelper helper) {
+    public static void factoryRemovalChecksBuffersAndKeepsReservations(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var copy = new BlockPos(3, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
@@ -2200,7 +2200,19 @@ public final class ProductionLineGameTests {
         var factory = machine.devices.groups().stream().filter(group -> group.spec().tier() == 1).findFirst().orElseThrow();
         factory.batch = Batch.start(Work.pair(machine.input, 3, machine.output, 4), 3, 200, 1);
         helper.assertTrue(factory.batch != null, "Could not reserve a running factory batch");
-        helper.assertTrue(machine.devices.forceStack(type, 0, 2, stack -> {}).equals("mcpl.ok.force_removed")
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        var detail = new java.util.concurrent.atomic.AtomicReference<net.minecraft.network.chat.Component>();
+        helper.assertTrue(machine.devices.forceStack(type, 0, 2, false, cursor::set, detail::set).equals("mcpl.error.remove_buffer")
+              && detail.get() != null && cursor.get().isEmpty() && machine.devices.count() == 3
+              && machine.input.amount() == 4 * base - 9 && machine.output.amount() == 4 * base && machine.output.reserved() == 12,
+              "An overflowing tank must explain the refusal without changing equipment, stock or reservations");
+        machine.input.extract(base - 9, false);
+        helper.assertTrue(machine.devices.forceStack(type, 0, 2, cursor::set).equals("mcpl.error.remove_buffer")
+              && cursor.get().isEmpty() && machine.output.amount() == 4 * base,
+              "Enough input room must not bypass the check for occupied and reserved output space");
+        machine.output.extract(base + 12, false);
+        helper.assertTrue(machine.devices.forceStack(type, 0, 2, cursor::set).equals("mcpl.ok.force_removed")
+              && cursor.get().getCount() == 2
               && machine.input.capacity() == 3 * base && machine.output.insert(1, false) == 0,
               "Removing ordinary machines must lower capacity and block further insertion");
         var registries = helper.getLevel().registryAccess();
@@ -2208,7 +2220,7 @@ public final class ProductionLineGameTests {
         var loaded = restored.graph.nodes.get(2).machine();
         helper.assertTrue(loaded.input.amount() == 3 * base && loaded.output.amount() == 3 * base - 12
               && loaded.output.capacity() == 3 * base && loaded.output.reserved() == 12 && loaded.output.space() == 0,
-              "Reloading must keep only stock that fits the reduced capacity and preserve active output reservations");
+              "Reloading must preserve input, output and active reservations");
         loaded.output.extract(1, false);
         helper.assertTrue(loaded.output.space() == 1 && loaded.output.insert(2, false) == 1,
               "The buffer must accept new stock when space opens after accounting for reservations");
@@ -3917,7 +3929,7 @@ public final class ProductionLineGameTests {
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
               && bay.groups.isEmpty() && !bay.upgradeMaintenancePending()
-              && input.amount() == 200 && output.amount() == 5 && output.reserved() == 0
+              && input.amount() == 300 && output.amount() == 5 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Force removal did not preserve shared stock and the energy that fits the new capacity");
@@ -3939,10 +3951,6 @@ public final class ProductionLineGameTests {
               "Rejected force removal changed a protected batch or drained energy");
         helper.assertTrue(protectedGroup.batch.cancel(), "Could not recover the protected batch inputs");
         protectedGroup.batch = null;
-        var overCapacityWaste = new ChemicalStore(() -> 5, 10, () -> MekanismChemicals.SPENT_NUCLEAR_WASTE);
-        overCapacityWaste.restore(10);
-        ChemicalDisposal.trimExcess(overCapacityWaste);
-        helper.assertTrue(overCapacityWaste.amount() == 10, "Shrinking storage must not void protected waste");
         helper.succeed();
     }
 
@@ -3970,6 +3978,30 @@ public final class ProductionLineGameTests {
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
               "Stack removal failed to discard the fractional excess at capacity");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void restoredPowerAboveCapacityCannotRecharge(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var bay = line.graph.nodes.get(2).devices();
+        var type = Type.ENRICHER;
+        helper.assertTrue(bay.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed"), "Could not install machines");
+        var registries = helper.getLevel().registryAccess();
+        var saved = line.saveCustomOnly(registries);
+        long nominal = line.battery.capacity();
+        saved.getCompound("mcpl_state").putLong("energy", nominal + 10_000);
+        line.loadWithComponents(saved, registries);
+        var port = line.energyPort(Direction.UP);
+        helper.assertTrue(!line.frozen() && line.battery.capacity() == nominal && line.battery.stored() == nominal + 10_000
+              && port.receiveEnergy(10_000, false) == 0 && line.battery.add(1, false) == 0,
+              "Existing energy must remain available to spend without increasing the charge limit");
+        helper.assertTrue(line.battery.spend(10_000) && port.receiveEnergy(10_000, true) == 0
+              && line.battery.spend(100) && port.receiveEnergy(10_000, false) > 0
+              && line.battery.stored() <= nominal && port.receiveEnergy(10_000, true) == 0,
+              "Charging after spending the excess must stop at the installed capacity");
         helper.succeed();
     }
 
@@ -4378,6 +4410,16 @@ public final class ProductionLineGameTests {
         var group = bay.groups.firstEntry().getValue();
         group.batch = Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 2, 1, 0);
         original.battery.add(original.battery.capacity(), false);
+        long full = original.battery.stored();
+        helper.assertTrue(bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 0).equals("mcpl.error.energy"),
+              "Applying an energy downgrade must reject a balance above the smaller capacity");
+        long shortfall = bay.upgradeEnergyShortfall();
+        helper.assertTrue(shortfall > 0 && bay.returnUpgrades(false).equals("mcpl.error.energy")
+              && bay.upgradeEnergyShortfall() == shortfall && !bay.returningUpgrades() && !bay.upgradeMaintenancePending()
+              && bay.allocated(type, Upgrade.ENERGY) == 2 && bay.withdrawable(type, Upgrade.ENERGY) == 0
+              && original.battery.stored() == full && original.battery.capacity() == full,
+              "Both upgrade actions must report the same shortfall without changing the battery or upgrades");
+        helper.assertTrue(original.battery.spend(shortfall), "Could not use the excess energy");
         helper.assertTrue(group.batch != null && bay.returnUpgrades(false).equals("mcpl.ok.queued")
               && bay.returnUpgrades(true).equals("mcpl.ok.cancelled") && bay.allocated(type, Upgrade.ENERGY) == 2
               && bay.returnUpgrades(false).equals("mcpl.ok.queued"), "Taking upgrades changed an active batch or could not be withdrawn");
@@ -4387,6 +4429,12 @@ public final class ProductionLineGameTests {
         var pending = saved.devices();
         helper.assertTrue(!restored.frozen() && pending.returningUpgrades() && pending.allocated(type, Upgrade.FILTER) == 2
               && pending.withdrawable(type, Upgrade.ENERGY) == 0, "Waiting withdrawal was lost or applied during load");
+        restored.battery.add(shortfall, false);
+        pending.finishMaintenance();
+        helper.assertTrue(pending.returningUpgrades() && pending.upgradeEnergyShortfall() == shortfall
+              && restored.battery.stored() == full && pending.withdrawable(type, Upgrade.ENERGY) == 0,
+              "Recharging during queued maintenance must pause the return without losing stored energy or upgrades");
+        restored.battery.spend(shortfall);
         var running = pending.groups.firstEntry().getValue();
         running.batch.advance(2, 1);
         running.batch = null;
@@ -5457,7 +5505,7 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void rightClickTakesHalfAndTrimsPumpAndSharedWaterStorage(GameTestHelper helper) {
+    public static void rightClickProtectsPumpAndSharedWaterStorage(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -5478,16 +5526,30 @@ public final class ProductionLineGameTests {
         int target = LineMenu.GRAPH_TARGET + 2;
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 8, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9 && water.amount() == 10_000_000,
-              "A stale device count must refuse removal without trimming water");
+              "A stale device count must leave every tank and device unchanged");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        var details = menu.buildView();
+        helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9
+              && details.getString("result").equals("mcpl.error.remove_buffer") && details.contains("result_detail")
+              && water.amount() == 10_000_000 && pump.input().amount() == 9_000_000,
+              "A full pump tank must block removal and explain how much water needs to be drained");
+        pump.input().extract(5_000_000, false);
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        var shared = menu.buildView();
+        helper.assertTrue(menu.getCarried().isEmpty() && shared.getString("result").equals("mcpl.error.remove_buffer")
+              && shared.contains("result_detail") && !shared.get("result_detail").equals(details.get("result_detail"))
+              && water.amount() == 10_000_000,
+              "A full shared port must still block removal when the pump tank already fits");
+        water.extract(5_000_000, false);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(Type.PUMP.item()) && menu.getCarried().getCount() == 5 && pump.devices().count() == 4,
               "Right-click with nine pumps should return five and keep four installed");
         helper.assertTrue(water.amount() == 5_000_000 && water.capacity() == 5_000_000
               && pump.input().amount() == 4_000_000 && pump.input().capacity() == 4_000_000
-              && downstream.amount() == 15_000, "Removing pumps must trim only the tanks they shrank");
+              && downstream.amount() == 15_000, "Removing pumps must preserve the remaining water and downstream stock");
         var view = menu.buildView().getCompound("graph_nodes").getCompound("1");
         helper.assertTrue(view.getLong(GraphDefinition.OUT) == 5_000_000 && view.getLong(GraphDefinition.OUT + "_capacity") == 5_000_000,
-              "The dashboard did not receive the trimmed balance");
+              "The dashboard did not receive the new capacity and unchanged balance");
         helper.succeed();
     }
 

@@ -89,12 +89,12 @@ public final class Batch {
         buckets.clear();
     }
 
-    /** Discards unfinished operations beyond the remaining machines' capacity. */
+    /** Cancels unfinished operations beyond the remaining machines' capacity. The caller settles their inputs. */
     public void limitParticipants(int limit) {
         if (limit < 0) throw new IllegalArgumentException("Negative participant limit");
         if (limit >= participants) return;
+        int count = unfinishedBeyond(limit);
         participants = limit;
-        int count = Math.max(0, remaining() - participants);
         if (count == 0) return;
         process.outputs().forEach((tank, amount) -> tank.release(Math.multiplyExact(amount, count), false));
         int toDiscard = count;
@@ -106,5 +106,9 @@ public final class Batch {
             else bucket.setValue(bucket.getValue() - removed);
             toDiscard -= removed;
         }
+    }
+
+    public int unfinishedBeyond(int limit) {
+        return Math.max(0, remaining() - limit);
     }
 }

@@ -54,10 +54,27 @@ public final class CoreChecks {
 
     private static void checkEnergyFairness() {
         var scheduler = new EnergyScheduler();
-        var requests = List.of(new EnergyScheduler.Request(1, 5, 10), new EnergyScheduler.Request(2, 10, 10));
-        check(scheduler.allocate(requests, 5, 100)[0] == 1, "Affordable request should advance");
-        check(scheduler.allocate(requests, 5, 100)[0] == 0, "Expensive request must be able to accumulate one step");
-        check(scheduler.allocate(requests, 10, 100)[1] == 1, "Accumulated energy did not advance the expensive request");
+        var requests = List.of(new EnergyScheduler.Request(1, 1, 5, 10), new EnergyScheduler.Request(2, 1, 10, 10));
+        check(scheduler.allocate(requests, 5, 100).grants()[0] == 1, "Affordable request should advance");
+        check(scheduler.allocate(requests, 5, 100).grants()[0] == 0, "Expensive request must be able to accumulate one step");
+        check(scheduler.allocate(requests, 10, 100).grants()[1] == 1, "Accumulated energy did not advance the expensive request");
+
+        var split = new EnergyScheduler();
+        var splitRequests = List.of(new EnergyScheduler.Request(1, 1, 1, 5),
+              new EnergyScheduler.Request(1, 2, 1, 5), new EnergyScheduler.Request(2, 1, 1, 10));
+        int[] totaled = new int[3];
+        for (int tick = 0; tick < 120; tick++) {
+            if (tick == 33) {
+                var saved = split;
+                split = new EnergyScheduler();
+                split.restore(saved.cursor(), saved.waiting(), saved.workers());
+            }
+            int[] grants = split.allocate(splitRequests, 1, 100).grants();
+            for (int i = 0; i < grants.length; i++) totaled[i] += grants[i];
+        }
+        check(totaled[0] + totaled[1] == 60 && totaled[2] == 60,
+              "A split node received " + (totaled[0] + totaled[1]) + " grants versus " + totaled[2]);
+        check(totaled[0] == totaled[1], "Groups in one node must also rotate");
     }
 
     private static void checkFusionRear() {

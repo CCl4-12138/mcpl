@@ -6,6 +6,7 @@ import cn.mcpl.game.GraphDefinition.Kind;
 import cn.mcpl.game.GraphDefinition.Link;
 import cn.mcpl.game.GraphDefinition.Node;
 import cn.mcpl.game.GraphDefinition.Port;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
@@ -140,7 +142,9 @@ final class GraphRuntime {
                     throw new IllegalArgumentException("Clear equipment, upgrades and buffers at node " + old.definition().id());
                 }
             }
-            energy.restore(previous.energy.cursor(), previous.energy.waiting());
+            var workers = new HashMap<>(previous.energy.workers());
+            workers.keySet().retainAll(nodes.keySet());
+            energy.restore(previous.energy.cursor(), previous.energy.waiting(), workers);
             if (definition.links().equals(previous.definition.links())) transport.loadRotation(previous.transport.saveRotation());
         }
     }
@@ -211,15 +215,34 @@ final class GraphRuntime {
     List<DeviceBay> deviceBays() { return nodes.values().stream().map(NodeState::devices).filter(java.util.Objects::nonNull).toList(); }
     int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().towers.size()).sum(); }
 
-    Map<Tank, Long> deviceTankCapacities(DeviceBay bay) {
+    Map<Tank, Long> deviceTankCapacities(DeviceBay bay, Map<DeviceBay.Group, Integer> removals) {
         var tanks = new LinkedHashMap<Tank, Long>();
         for (var node : nodes.values()) {
             if (node.devices() != bay) continue;
-            node.tanks().values().forEach(tank -> tanks.put(tank, tank.capacity()));
-            portStorage.addBufferCapacities(tanks);
+            for (var port : node.definition().ports()) {
+                long base = GraphDefinition.bufferCapacity(port.material());
+                long capacity = node.machine() == null ? bay.bufferCapacity(port, base, removals) : bay.bufferCapacity(base, removals);
+                tanks.put(node.tanks().get(port.id()), Math.min(Integer.MAX_VALUE, capacity));
+            }
+            portStorage.addBufferCapacities(tanks, ports);
             break;
         }
         return tanks;
+    }
+
+    Component bufferShortfall(Tank tank, long excess) {
+        for (var node : nodes.values()) {
+            for (var port : node.definition().ports()) {
+                if (node.tanks().get(port.id()) != tank) continue;
+                var material = port.material();
+                String role = node.definition().external() ? node.definition().kind() == Kind.INPUT ? "mcpl.dashboard.inputs" : "mcpl.dashboard.outputs"
+                      : port.input() ? "mcpl.machine.material_input" : "mcpl.machine.material_output";
+                var name = Component.translatable(role).append(" · ").append(material.name());
+                String amount = Long.toString(excess) + (material.medium() == GraphMaterial.Medium.ITEM ? "" : " mB");
+                return Component.translatable("mcpl.error.remove_buffer_detail", name, amount);
+            }
+        }
+        return Component.translatable("mcpl.error.remove_buffer_detail", Component.translatable("mcpl.buffer.title"), excess);
     }
 
     Tank tank(LinePort port) { return portTank(Integer.parseInt(port.key())); }
@@ -304,8 +327,11 @@ final class GraphRuntime {
         });
         tag.put("nodes", state);
         tag.putIntArray("transport_rotation", transport.saveRotation());
-        tag.putLong("power_cursor", energy.cursor());
+        tag.putLong("power_node_cursor", energy.cursor());
         tag.putLong("power_waiting", energy.waiting());
+        var workers = new CompoundTag();
+        energy.workers().forEach((node, worker) -> workers.putInt(Integer.toString(node), worker));
+        tag.put("power_workers", workers);
         return tag;
     }
 
@@ -343,7 +369,14 @@ final class GraphRuntime {
         portStorage.refresh();
         if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
         transport.loadRotation(tag.getIntArray("transport_rotation"));
-        energy.restore(tag.getLong("power_cursor"), tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1);
+        var savedWorkers = tag.getCompound("power_workers");
+        var workers = new HashMap<Integer, Integer>();
+        nodes.keySet().forEach(node -> {
+            var key = Integer.toString(node);
+            if (savedWorkers.contains(key)) workers.put(node, savedWorkers.getInt(key));
+        });
+        long cursor = tag.contains("power_node_cursor") ? tag.getLong("power_node_cursor") : tag.getLong("power_cursor") >>> 32;
+        energy.restore(cursor, tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1, workers);
     }
 
     private static long smooth(long previous, long amount) {

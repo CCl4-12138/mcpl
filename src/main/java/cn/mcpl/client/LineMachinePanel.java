@@ -28,14 +28,17 @@ import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.capabilities.chemical.VariableCapacityChemicalTank;
 import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
 import mekanism.common.tile.component.config.DataType;
+import mekanism.common.util.text.EnergyDisplay;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -715,10 +718,10 @@ final class LineMachinePanel {
     }
 
     private Component planStatus(UpgradePlan plan, CompoundTag balance) {
-        if (pool().getBoolean("returning")) return Component.translatable("mcpl.pool.wait_return");
+        var pool = pool();
+        if (pool.getBoolean("returning")) return Component.translatable("mcpl.pool.wait_return");
         long missing = missingKinds();
         if (missing > 0) return Component.translatable("mcpl.pool.missing_kinds", missing);
-        var pool = pool();
         if (drafts.isEmpty() && pool.contains("plan_status")) return queuedStatus(pool.getString("plan_status"));
         long delta = plan.required() - balance.getInt("active");
         if (delta < 0) return Component.translatable("mcpl.pool.refund_preview", -delta);
@@ -738,13 +741,28 @@ final class LineMachinePanel {
         String result = view.getString("result");
         String key = Integer.toString(graphNode.id());
         if (!key.equals(view.getString("result_node"))) result = "";
+        else if (view.contains("result_detail")) {
+            var detail = ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, view.get("result_detail")).result();
+            if (detail.isPresent()) return detail.get();
+        }
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
         var pool = pool();
+        long energy = pool.getLong("return_energy_shortfall");
+        if (energy > 0) return Component.translatable("mcpl.error.upgrade_energy_excess", EnergyDisplay.of(energy).getTextComponent());
         if (tab != Tab.UPGRADES && pool.contains("plan_status")) {
             long missing = missingKinds();
             return missing > 0 ? Component.translatable("mcpl.pool.missing_kinds", missing) : queuedStatus(pool.getString("plan_status"));
         }
         return result.isEmpty() || result.equals("mcpl.ok.queued") || result.equals("mcpl.error.pool_shortage") ? null : Component.translatable(result);
+    }
+
+    void statusTooltip(GuiGraphics graphics, Font font, int left, int top, int mouseX, int mouseY) {
+        if (mouseX < left + 8 || mouseY < top + 224 || mouseY >= top + 235) return;
+        int powerWidth = font.width(LineDashboard.energyUsage(state().getLong("energy_used")));
+        int available = WIDTH - 21 - powerWidth;
+        if (mouseX >= left + 8 + available) return;
+        Component message = status();
+        if (message != null && font.width(message) > available) graphics.renderTooltip(font, message, mouseX, mouseY);
     }
 
     private static Component queuedStatus(String status) {

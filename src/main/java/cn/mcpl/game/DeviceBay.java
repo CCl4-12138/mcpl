@@ -3,6 +3,7 @@ package cn.mcpl.game;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
@@ -12,12 +13,14 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 final class DeviceBay {
@@ -31,6 +34,7 @@ final class DeviceBay {
     private final Type nodeDevice;
     private int nextId = 1;
     private boolean returningUpgrades;
+    private long upgradeEnergyShortfall;
 
     private record Move(Group source, Spec destination, int count) {}
 
@@ -120,9 +124,16 @@ final class DeviceBay {
         for (UpgradeTarget target : targets) {
             if (!validAllocation(target) || changes.putIfAbsent(target.upgrade(), target) != null) return "mcpl.error.selection";
         }
+        var previous = new EnumMap<>(allocations);
         allocations.putAll(changes);
+        String status = tryAllocations(true);
+        if (status.equals("mcpl.error.energy")) {
+            allocations.clear();
+            allocations.putAll(previous);
+            return status;
+        }
         host.setChanged();
-        return tryAllocations(true);
+        return status;
     }
 
     void cancelAllocations() {
@@ -141,13 +152,17 @@ final class DeviceBay {
             return "mcpl.ok.cancelled";
         }
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
+        String status = finishUpgradeReturn();
+        if (status.equals("mcpl.error.energy")) return status;
         cancelAllocations();
+        if (!status.equals("mcpl.ok.queued")) return status;
         returningUpgrades = true;
         host.setChanged();
-        return finishUpgradeReturn();
+        return status;
     }
 
     boolean returningUpgrades() { return returningUpgrades; }
+    long upgradeEnergyShortfall() { return upgradeEnergyShortfall; }
 
     private String finishUpgradeReturn() {
         var moves = new ArrayList<Move>();
@@ -156,9 +171,8 @@ final class DeviceBay {
         for (Group group : groups()) {
             addMove(moves, departing, group, clean.withTier(group.spec().tier()), group.count());
         }
-        String status = applyMoves(nodeDevice, moves, departing, true, true);
-        // Only a running batch can make a return retryable.
-        if (status.equals("mcpl.ok.queued")) return status;
+        String status = applyMoves(nodeDevice, moves, departing, true);
+        if (status.equals("mcpl.ok.queued") || status.equals("mcpl.error.energy")) return status;
         returningUpgrades = false;
         host.setChanged();
         return status.isEmpty() ? "mcpl.ok.upgrades_returned" : status;
@@ -223,11 +237,11 @@ final class DeviceBay {
         var moves = new ArrayList<Move>();
         var departing = new LinkedHashMap<Group, Integer>();
         for (Move move : assignments) addMove(moves, departing, move.source(), MekDevices.clearIneligibleEmpowered(move.destination()), move.count());
-        return applyMoves(nodeDevice, moves, departing, apply, false);
+        return applyMoves(nodeDevice, moves, departing, apply);
     }
 
-    private String applyMoves(Type type, List<Move> moves, LinkedHashMap<Group, Integer> departing,
-          boolean apply, boolean returnAll) {
+    private String applyMoves(Type type, List<Move> moves, LinkedHashMap<Group, Integer> departing, boolean apply) {
+        if (apply) upgradeEnergyShortfall = 0;
         if (moves.isEmpty()) return "";
         try {
             long capacity = capacity();
@@ -246,8 +260,11 @@ final class DeviceBay {
                       type.capacity(move.destination()) - type.capacity(move.source().spec()), move.count()));
             }
             if (survivingGroups + newSpecs.size() > MAX_GROUPS || nextId > Integer.MAX_VALUE - newSpecs.size()) return "mcpl.error.limit";
+            if (capacity < host.battery.capacity() && !host.energyFits(capacity, 0)) {
+                if (apply) upgradeEnergyShortfall = host.energyAbove(capacity);
+                return "mcpl.error.energy";
+            }
             for (var entry : departing.entrySet()) if (entry.getKey().idle() < entry.getValue()) return "mcpl.ok.queued";
-            if (!returnAll && !host.energyFits(capacity, 0)) return "mcpl.error.energy";
             if (apply) {
                 for (Upgrade upgrade : Upgrade.values()) {
                     if (!type.supports(upgrade)) continue;
@@ -257,7 +274,6 @@ final class DeviceBay {
                 }
                 departing.forEach(this::decrease);
                 for (Move move : moves) add(move.destination(), move.count(), find(move.destination()));
-                if (returnAll) host.discardEnergyAbove(capacity);
                 host.battery.setCapacity(capacity);
             }
             return "";
@@ -274,7 +290,8 @@ final class DeviceBay {
 
     boolean waitingForMaintenance(Group group) {
         if (group.batch != null) return false;
-        return returningUpgrades ? !MekDevices.counts(group.spec()).isEmpty() : allocationStatus().equals("mcpl.ok.queued");
+        return returningUpgrades ? upgradeEnergyShortfall == 0 && !MekDevices.counts(group.spec()).isEmpty()
+              : allocationStatus().equals("mcpl.ok.queued");
     }
 
     String installShared(ItemStack source, int count, Type expected) {
@@ -346,6 +363,10 @@ final class DeviceBay {
     }
 
     String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive) {
+        return forceStack(type, tier, count, half, receive, ignored -> {});
+    }
+
+    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!accepts(type)) return "mcpl.error.node_machine";
         List<Group> candidates = groups.values().stream().filter(group -> group.spec().tier() == tier).toList();
@@ -372,7 +393,27 @@ final class DeviceBay {
               && !ChemicalDisposal.canDiscard(removal.getKey().batch))) {
             return "mcpl.error.protected_material";
         }
-        var previousCapacities = host.graph.deviceTankCapacities(this);
+        var capacities = host.graph.deviceTankCapacities(this, removals);
+        var refunds = new LinkedHashMap<Tank, Long>();
+        var released = new LinkedHashMap<Tank, Long>();
+        removals.forEach((group, removed) -> {
+            if (group.batch == null) return;
+            int cancelled = group.batch.unfinishedBeyond(group.operationsFor(group.count() - removed));
+            if (cancelled == 0) return;
+            group.batch.process().inputs().forEach((tank, units) -> refunds.merge(tank, units * cancelled, Long::sum));
+            group.batch.process().outputs().forEach((tank, units) -> released.merge(tank, units * cancelled, Long::sum));
+        });
+        refunds.keySet().forEach(tank -> capacities.putIfAbsent(tank, tank.capacity()));
+        for (var entry : capacities.entrySet()) {
+            var tank = entry.getKey();
+            long refund = refunds.getOrDefault(tank, 0L);
+            long next = entry.getValue();
+            long excess = tank.amount() + tank.reserved() - released.getOrDefault(tank, 0L) + refund - next;
+            if (excess > 0 && (refund > 0 || next < tank.capacity())) {
+                explain.accept(host.graph.bufferShortfall(tank, excess));
+                return "mcpl.error.remove_buffer";
+            }
+        }
         host.discardEnergyAbove(capacity);
         host.battery.setCapacity(capacity);
         removals.forEach((group, removed) -> {
@@ -384,9 +425,7 @@ final class DeviceBay {
             decrease(group, removed);
         });
         if (allocations.values().stream().anyMatch(target -> !validAllocation(target))) cancelAllocations();
-        previousCapacities.forEach((tank, previousCapacity) -> {
-            if (tank.capacity() < previousCapacity) ChemicalDisposal.trimExcess(tank);
-        });
+        refunds.forEach((tank, amount) -> tank.insert(amount, false));
         receive.accept(stack);
         host.setChanged();
         return "mcpl.ok.force_removed";
@@ -467,17 +506,26 @@ final class DeviceBay {
     }
 
     long bufferCapacity(long perChannel) {
-        long operations = groups.values().stream().mapToLong(group -> (long) group.count() * group.operationsPerDevice()).sum();
+        return bufferCapacity(perChannel, Map.of());
+    }
+
+    long bufferCapacity(long perChannel, Map<Group, Integer> removals) {
+        long operations = groups.values().stream().mapToLong(group ->
+              (long) (group.count() - removals.getOrDefault(group, 0)) * group.operationsPerDevice()).sum();
         return perChannel * Math.max(1, operations);
     }
 
     long bufferCapacity(GraphDefinition.Port port, long perChannel) {
+        return bufferCapacity(port, perChannel, Map.of());
+    }
+
+    long bufferCapacity(GraphDefinition.Port port, long perChannel, Map<Group, Integer> removals) {
         long capacity = 0;
         for (Group group : groups.values()) {
             long perDevice = group.spec().large() && port.material().medium() != GraphMaterial.Medium.ITEM
                   ? MekDevices.largeTankCapacity(nodeDevice, port.input())
                   : group.spec().advancedPump() && !port.input() ? 10_000_000L : perChannel * group.operationsPerDevice();
-            capacity += group.count() * perDevice;
+            capacity += (group.count() - removals.getOrDefault(group, 0)) * perDevice;
         }
         return capacity > 0 ? capacity : perChannel;
     }
