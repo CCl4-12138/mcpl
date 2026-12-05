@@ -5,6 +5,7 @@ import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.game.LineMenu;
 import java.util.List;
 import mekanism.client.gui.element.button.MekanismButton;
+import mekanism.client.gui.element.slot.GuiSlot;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import net.minecraft.client.gui.GuiGraphics;
@@ -20,6 +21,7 @@ final class LineTankWindow extends GuiWindow {
     private final GraphDefinition.Node node;
     private final long graphRevision;
     private final MekanismButton dump;
+    private final GuiSlot feed;
     private int selected;
 
     LineTankWindow(LineScreen screen, GraphDefinition.Node node, int towerId, String portId) {
@@ -36,6 +38,9 @@ final class LineTankWindow extends GuiWindow {
         button(9, 61, 77, Component.translatable("mcpl.buffer.take"), this::drain);
         dump = button(90, 61, 59, Component.translatable("mcpl.buffer.dump"),
               () -> LineTankDumpButton.confirm(screen, node, port(), towerId, amount(), graphRevision));
+        feed = screen.tankFeedSlot(node, this::feedPort, towerId, relativeX + 131, relativeY + 41);
+        feed.visible = feedPort() != null;
+        addChild(feed);
     }
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
@@ -47,6 +52,11 @@ final class LineTankWindow extends GuiWindow {
 
     private GraphDefinition.Port port() {
         return node.port(stores.get(selected));
+    }
+
+    private GraphDefinition.Port feedPort() {
+        return graphRevision == screen.getMenu().view().getLong("graph_revision")
+              && (node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port().input()) ? port() : null;
     }
 
     private long amount() {
@@ -67,6 +77,7 @@ final class LineTankWindow extends GuiWindow {
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
+        feed.visible = feedPort() != null;
         super.renderForeground(graphics, mouseX, mouseY);
         String title = node.machine() == GraphDefinition.Machine.EVAPORATING
               ? towerId == 0 ? "mcpl.tower.node_tanks" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";

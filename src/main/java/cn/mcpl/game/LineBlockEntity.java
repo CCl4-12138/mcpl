@@ -44,6 +44,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
     private static final int STATE_VERSION = 11;
     final Battery battery = new Battery(BASE_CAPACITY);
+    final TankWaterSources waterSources = new TankWaterSources();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
@@ -69,6 +70,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     void replaceGraph(GraphDefinition next) {
         if (frozen() || level == null) throw new IllegalArgumentException("Controller cannot edit graphs");
+        int sourceNode = waterSources.conflictingNode(graph.definition, next);
+        if (sourceNode != 0) throw new GraphDraft.Problem("mcpl.graph.draft_remove_water_source", sourceNode);
         graph = new GraphRuntime(this, next, graph);
         feedProblem = null;
         graphRevision++;
@@ -132,7 +135,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     private void runTick(Level level) {
-        if (!frozen()) graph.tick(this, level);
+        if (frozen()) return;
+        if (!waterSources.isEmpty() && canRun()) waterSources.forEach(selection -> LineRecovery.supplyWater(this, selection));
+        graph.tick(this, level);
     }
 
     boolean energyFits(long capacity, long added) {
@@ -352,7 +357,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (!tag.contains("mcpl_state")) return;
         CompoundTag state = tag.getCompound("mcpl_state");
         try {
-            restore(state);
+            restore(state, registries);
             frozenState = null;
         } catch (IllegalArgumentException | ArithmeticException error) {
             frozenState = state.copy();
@@ -361,7 +366,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (level != null && !level.isClientSide) level.invalidateCapabilities(worldPosition);
     }
 
-    private void restore(CompoundTag state) {
+    private void restore(CompoundTag state, HolderLookup.Provider registries) {
         if (state.getInt("version") != STATE_VERSION || !state.contains("graph", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
             throw new IllegalArgumentException("Unsupported controller state format");
         }
@@ -388,6 +393,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         jouleRemainder = fraction;
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");
+        waterSources.load(state.getCompound("water_sources"), definition, registries);
     }
 
     @Override
@@ -404,6 +410,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         state.putBoolean("paused", paused);
         state.putBoolean("redstone", redstoneControl);
         state.put("graph", graph.save());
+        if (!waterSources.isEmpty()) state.put("water_sources", waterSources.save(registries));
         state.putLong("graph_revision", graphRevision);
         tag.put("mcpl_state", state);
     }
@@ -497,6 +504,18 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return inserted;
     }
 
+    long insertTankFeed(GraphDefinition.Node node, GraphDefinition.Port port, Tank tank, GraphMaterial material, long amount, boolean simulate) {
+        if (!port.material().equals(material)) {
+            return node.kind() == GraphDefinition.Kind.INPUT ? insertAutomaticMaterial(node.id(), material, amount, simulate) : 0;
+        }
+        long inserted = tank.insert(amount, simulate);
+        if (!simulate && inserted > 0) {
+            if (node.external()) graph.recordPortMovement(this, node.id(), tank, inserted);
+            acceptedFeed(node.id());
+        }
+        return inserted;
+    }
+
     private long extractPort(LinePort port, long amount, boolean simulate) {
         Tank tank = tank(port);
         long taken = tank.extract(amount, simulate);
@@ -537,7 +556,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             failedInlet = id;
         }
         var variant = match.graph();
-        return variant != null && graph.canRetuneMaterials(variant) ? variant : null;
+        return variant != null && waterSources.conflictingNode(graph.definition, variant) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
     int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {

@@ -100,8 +100,10 @@ final class LineDashboard {
             var fluid = fluidTanks.get(port);
             var node = menu.graphDefinition().nodes().stream()
                   .filter(candidate -> Integer.toString(candidate.id()).equals(port.key())).findFirst().orElseThrow();
+            boolean feed = port.input() && (fluid != null || port.medium() == TransmissionType.CHEMICAL);
+            int height = feed ? TANK_HEIGHT - 18 : TANK_HEIGHT;
             if (fluid != null) {
-                var gauge = new GuiFluidGauge(() -> fluid, () -> List.of(fluid), style, screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+                var gauge = new GuiFluidGauge(() -> fluid, () -> List.of(fluid), style, screen, x, TANK_Y, TANK_WIDTH, height) {
                     @Override public List<Component> getTooltipText() { return portTooltip(port); }
                     @Override public void onClick(double x, double y, int button) {
                         screen.openGraphTanks(node, 0);
@@ -110,7 +112,7 @@ final class LineDashboard {
                 addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.CHEMICAL) {
                 var chemical = chemicalTanks.get(port);
-                var gauge = new GuiChemicalGauge(() -> chemical, () -> List.of(chemical), style, screen, x, TANK_Y, TANK_WIDTH, TANK_HEIGHT) {
+                var gauge = new GuiChemicalGauge(() -> chemical, () -> List.of(chemical), style, screen, x, TANK_Y, TANK_WIDTH, height) {
                     @Override public List<Component> getTooltipText() { return portTooltip(port); }
                     @Override public void onClick(double x, double y, int button) {
                         screen.openGraphTanks(node, 0);
@@ -121,6 +123,7 @@ final class LineDashboard {
                 screen.addGraphSlot(addWidget, node, node.externalPort(), x, 52);
                 continue;
             }
+            if (feed) addWidget.accept(screen.tankFeedSlot(node, node::externalPort, 0, x, TANK_Y + height));
             addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x - 1, TANK_Y + TANK_HEIGHT + 1));
         }
     }

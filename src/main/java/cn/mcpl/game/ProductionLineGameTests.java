@@ -17,6 +17,7 @@ import java.util.UUID;
 import mekanism.api.Action;
 import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
+import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.radiation.IRadiationManager;
 import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.containers.item.AttachedItems;
@@ -790,6 +791,112 @@ public final class ProductionLineGameTests {
         helper.assertTrue(LineRecovery.graphDump(line, water, 0, 2_500).equals("mcpl.error.selection")
               && LineRecovery.graphDump(line, water, 0, 1_500).equals("mcpl.ok.dumped") && tank.amount() == 0,
               "Tank dump ignored the confirmed quantity");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void containersFeedOnlyMatchingInputTanks(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var inlet = line.graph.nodes.get(1).definition();
+        int water = inlet.portSelection(inlet.externalPort());
+        var tank = line.graph.portTank(1);
+        var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.WATER_BUCKET));
+        tank.insert(tank.space() - 500, false);
+        helper.assertTrue(LineRecovery.graphFeed(line, water, 0, cursor.get(), cursor::set).equals("mcpl.error.feed_container")
+              && cursor.get().is(Items.WATER_BUCKET) && tank.space() == 500, "A full bucket was partly emptied into a small gap");
+        tank.extract(tank.amount(), false);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        menu.setCarried(cursor.get());
+        menu.command(player, menu.request(LineMenu.GRAPH_FEED, water, 0, 0));
+        helper.assertTrue(menu.getCarried().is(Items.BUCKET) && tank.amount() == 1_000, "The main menu did not transfer the bucket into its inlet");
+        tank.extract(tank.amount(), false);
+        cursor.set(new ItemStack(Items.LAVA_BUCKET));
+        helper.assertTrue(LineRecovery.graphFeed(line, water, 0, cursor.get(), cursor::set).equals("mcpl.error.feed_container")
+              && cursor.get().is(Items.LAVA_BUCKET) && tank.amount() == 0, "The fixed water inlet accepted lava");
+
+        var infuser = line.graph.nodes.get(9);
+        var port = infuser.definition().port(GraphDefinition.IN);
+        var chemical = new ChemicalStack(port.material().chemical(), 1_000);
+        var container = new ItemStack(MekanismBlocks.BASIC_CHEMICAL_TANK.asItem());
+        var capability = mekanism.common.capabilities.Capabilities.CHEMICAL.item();
+        helper.assertTrue(container.getCapability(capability).insertChemical(chemical, Action.EXECUTE).isEmpty(), "Could not prepare the chemical tank");
+        var input = infuser.tanks().get(port.id());
+        input.insert(input.space() - 350, false);
+        long initial = input.amount();
+        int selection = infuser.definition().portSelection(port);
+        helper.assertTrue(LineRecovery.graphFeed(line, selection, 0, container, cursor::set).equals("mcpl.ok.fed")
+              && input.amount() == initial + 350 && cursor.get().getCapability(capability).getChemicalInTank(0).getAmount() == 650,
+              "The machine input and held tank did not settle the same chemical quantity");
+        helper.assertTrue(LineRecovery.graphFeed(line, infuser.definition().portSelection(infuser.definition().port(GraphDefinition.OUT)),
+              0, cursor.get(), cursor::set).equals("mcpl.error.selection"), "A machine output accepted container feed");
+
+        var automaticPos = new BlockPos(2, 1, 1);
+        helper.setBlock(automaticPos, McplMod.CONTROLLER.get());
+        LineBlockEntity automatic = helper.getBlockEntity(automaticPos);
+        var nodes = List.of(GraphDefinition.Node.external(1, GraphDefinition.Kind.INPUT, Medium.FLUID, "", 70, 40),
+              draftNode(2, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.EVAPORATING));
+        var graph = GraphDraft.compile(helper.getLevel(), "Automatic container feed", nodes, List.of(new GraphDefinition.Link(1, 2)),
+              GraphDefinition.EMPTY.energyFaces(), Set.of(1), Set.of());
+        automatic.replaceGraph(graph);
+        var automaticPort = graph.nodes().getFirst();
+        helper.assertTrue(LineRecovery.graphFeed(automatic, automaticPort.portSelection(automaticPort.externalPort()), 0,
+              new ItemStack(Items.WATER_BUCKET), cursor::set).equals("mcpl.ok.fed") && cursor.get().is(Items.BUCKET)
+              && automatic.graph.nodes.get(1).definition().externalPort().material().fluid() == Fluids.WATER,
+              "A filled container did not trigger forward recipe matching through the automatic inlet");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void installedSinksSupplyOnlyWaterAndSurvivePacking(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var copy = new BlockPos(2, 1, 1);
+        for (String sinkId : List.of("just_sink:sink", "cookingforblockheads:white_sink")) {
+            var id = ResourceLocation.parse(sinkId);
+            if (!ModList.get().isLoaded(id.getNamespace())) continue;
+            helper.setBlock(pos, Blocks.AIR);
+            placeGraph(helper, pos, "fusion_fuel");
+            LineBlockEntity line = helper.getBlockEntity(pos);
+            var world = helper.getLevel();
+            var inlet = line.graph.nodes.get(1).definition();
+            var tower = line.graph.nodes.get(5).definition();
+            var other = line.graph.nodes.get(3).definition();
+            int selection = sinkId.startsWith("just_sink") ? inlet.portSelection(inlet.externalPort()) : tower.portSelection(tower.port(GraphDefinition.IN));
+            var sink = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+            var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(sink, 2));
+            helper.assertTrue(!cursor.get().isEmpty() && LineRecovery.graphFeed(line, other.portSelection(other.port(GraphDefinition.IN)),
+                  0, cursor.get(), cursor::set).equals("mcpl.error.water_source_port"), "Sink could not be resolved or accepted a heavy water tank: " + sinkId);
+            helper.assertTrue(LineRecovery.graphFeed(line, selection, 0, cursor.get(), cursor::set).isEmpty()
+                  && cursor.get().getCount() == 1 && line.waterSources.stack(selection).is(sink), "Sink was not installed: " + sinkId);
+            try {
+                line.replaceGraph(GraphDefinition.EMPTY);
+                helper.fail("An edit removed an installed sink");
+            } catch (GraphDraft.Problem issue) {
+                helper.assertTrue(issue.key().equals("mcpl.graph.draft_remove_water_source"), "Edit reported the wrong failure");
+            }
+            helper.setBlock(copy, McplMod.CONTROLLER.get());
+            LineBlockEntity restored = helper.getBlockEntity(copy);
+            restored.loadWithComponents(line.packed(world.registryAccess()).get(DataComponents.CUSTOM_DATA).copyTag(), world.registryAccess());
+            var tank = tower.portSelection(tower.port(GraphDefinition.IN)) == selection ? restored.graph.nodes.get(5).input() : restored.graph.portTank(1);
+            restored.togglePause();
+            LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
+            helper.assertTrue(tank.amount() == 0, "A paused line produced water");
+            restored.togglePause();
+            LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
+            helper.assertTrue(tank.amount() > 0, "The packed sink did not supply water after restoration: " + sinkId);
+            helper.assertTrue(LineRecovery.graphFeed(restored, selection, 0, ItemStack.EMPTY, cursor::set).isEmpty()
+                  && cursor.get().is(sink) && restored.waterSources.stack(selection).isEmpty(), "Installed sink could not be recovered");
+            tank.extract(tank.amount(), false);
+            LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
+            helper.assertTrue(tank.amount() == 0, "Water was generated after the sink was removed");
+            helper.setBlock(copy, Blocks.AIR);
+        }
         helper.succeed();
     }
 

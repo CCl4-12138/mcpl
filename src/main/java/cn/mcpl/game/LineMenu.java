@@ -39,6 +39,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
     public static final int ROTARY_MODE = 37;
+    public static final int GRAPH_FEED = 38;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -197,7 +198,8 @@ public final class LineMenu extends AbstractContainerMenu {
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
-        if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP)
+        if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
+              || packet.action() == GRAPH_FEED)
               && packet.revision() != line.graphRevision()) return;
         int target = packet.target();
         int count = packet.amount();
@@ -249,6 +251,10 @@ public final class LineMenu extends AbstractContainerMenu {
                 };
             }
             case GRAPH_ITEM -> moveGraphItem(target);
+            case GRAPH_FEED -> {
+                resultNode = Integer.toString(target >>> 4);
+                yield LineRecovery.graphFeed(line, target, count, getCarried(), this::setCarried);
+            }
             case ROTARY_MODE -> {
                 resultNode = nodeKey(target);
                 yield line.setRotaryMode(target - GRAPH_TARGET, settings);
@@ -500,6 +506,10 @@ public final class LineMenu extends AbstractContainerMenu {
             });
             var direct = graph.directPort(id);
             if (direct != null) state.putInt("direct_machine", direct.machine());
+            for (var port : ports) {
+                var source = line.waterSources.stack(node.definition().portSelection(port));
+                if (!source.isEmpty()) state.put("source_" + port.id(), source.save(line.getLevel().registryAccess()));
+            }
             if (node.devices() != null) {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());

@@ -5,6 +5,7 @@ import cn.mcpl.game.GraphDefinition;
 import cn.mcpl.game.LineMenu;
 import java.util.function.Consumer;
 import java.util.List;
+import java.util.function.Supplier;
 import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiMekanism;
 import mekanism.client.gui.element.GuiInsetElement;
@@ -26,6 +27,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -165,6 +167,34 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     long graphCount(GraphDefinition.Node node, String key) {
         return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(key);
+    }
+
+    GuiSlot tankFeedSlot(GraphDefinition.Node node, Supplier<GraphDefinition.Port> selectedPort, int tower, int x, int y) {
+        var slot = new GuiSlot(SlotType.NORMAL, this, x, y) {
+            private CompoundTag sourceTag;
+            private ItemStack source = ItemStack.EMPTY;
+
+            private ItemStack source() {
+                var port = selectedPort.get();
+                if (tower != 0 || port == null) return ItemStack.EMPTY;
+                var data = menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getCompound("source_" + port.id());
+                if (!data.equals(sourceTag) && LineScreen.this.minecraft != null && LineScreen.this.minecraft.level != null) {
+                    sourceTag = data;
+                    source = data.isEmpty() ? ItemStack.EMPTY : ItemStack.parseOptional(LineScreen.this.minecraft.level.registryAccess(), data);
+                }
+                return source;
+            }
+        };
+        return slot.stored(slot::source).hover(ignored -> {
+            var stack = slot.source();
+            if (!stack.isEmpty()) return List.of(stack.getHoverName(), Component.translatable("mcpl.buffer.infinite_water"));
+            return List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"));
+        }).setRenderHover(true).click((element, mx, my) -> {
+            var port = selectedPort.get();
+            if (port == null) return false;
+            send(LineMenu.GRAPH_FEED, node.portSelection(port), tower, 0);
+            return true;
+        });
     }
 
     void openGraphTanks(GraphDefinition.Node node, int tower) {
