@@ -51,7 +51,7 @@ final class GraphMachine {
     }
 
     long bufferCapacity(GraphDefinition.Port port, long perUnit) {
-        return towers == null ? devices.bufferCapacity(port, perUnit) : perUnit * Math.max(1, towers.towers.size());
+        return towers == null ? devices.bufferCapacity(port, perUnit) : perUnit * towers.towers.size();
     }
 
     String reason() { return reason; }

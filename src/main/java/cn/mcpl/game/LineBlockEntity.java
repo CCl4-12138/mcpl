@@ -42,7 +42,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 public final class LineBlockEntity extends BlockEntity implements MenuProvider, Nameable {
-    public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
+    public static final long BASE_CAPACITY = 1_000_000;
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
     private static final int STATE_VERSION = 11;
     final Battery battery = new Battery(BASE_CAPACITY);

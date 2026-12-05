@@ -31,46 +31,46 @@ final class GraphPortStorage {
         }
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
-            if (!graph.linkEnabled(link)) continue;
             var source = nodes.get(link.from());
             var target = nodes.get(link.to());
+            boolean enabled = graph.linkEnabled(link);
             if (source.definition().kind() == Kind.INPUT && target.definition().kind() == Kind.MACHINE) {
-                bind(i, new Endpoint(link.from(), link.fromPort()), new Endpoint(link.to(), link.toPort()), nodes, uses);
-            } else if (source.definition().kind() == Kind.MACHINE && target.definition().kind() == Kind.OUTPUT) {
-                bind(i, new Endpoint(link.to(), link.toPort()), new Endpoint(link.from(), link.fromPort()), nodes, uses);
+                bind(i, new Endpoint(link.from(), link.fromPort()), new Endpoint(link.to(), link.toPort()), nodes, uses, enabled);
+            } else if (enabled && source.definition().kind() == Kind.MACHINE && target.definition().kind() == Kind.OUTPUT) {
+                bind(i, new Endpoint(link.to(), link.toPort()), new Endpoint(link.from(), link.fromPort()), nodes, uses, true);
             }
         }
         refresh();
     }
 
     private void bind(int link, Endpoint external, Endpoint machine, Map<Integer, GraphRuntime.NodeState> nodes,
-          Map<Endpoint, Integer> uses) {
+          Map<Endpoint, Integer> uses, boolean enabled) {
         var externalPort = nodes.get(external.node()).definition().externalPort();
         var machineNode = nodes.get(machine.node());
         var machinePort = machineNode.definition().port(machine.port());
-        if (externalPort.material().medium() != machinePort.material().medium()) return;
+        if (machinePort == null || externalPort.material().medium() != machinePort.material().medium()) return;
         Tank tank = machineNode.tanks().get(machine.port());
         neighbors.computeIfAbsent(external.node(), ignored -> new ArrayList<>()).add(tank);
-        if (uses.get(external) == 1 && uses.get(machine) == 1 && !machinePort.overflow()
+        if (enabled && uses.get(external) == 1 && uses.get(machine) == 1 && !machinePort.overflow()
               && externalPort.material().known() && externalPort.material().equals(machinePort.material())) {
             direct.put(external.node(), new Direct(link, machine.node(), tank));
         }
     }
 
-    long capacity(int node, long base) {
-        return capacity(node, base, Map.of());
+    long capacity(int node) {
+        return capacity(node, Map.of());
     }
 
-    private long capacity(int node, long base, Map<Tank, Long> projected) {
-        return Math.max(base, neighbors.getOrDefault(node, List.of()).stream().distinct()
-              .mapToLong(tank -> projected.getOrDefault(tank, tank.capacity())).sum());
+    private long capacity(int node, Map<Tank, Long> projected) {
+        return neighbors.getOrDefault(node, List.of()).stream().distinct()
+              .mapToLong(tank -> projected.getOrDefault(tank, tank.capacity())).sum();
     }
 
     void addBufferCapacities(Map<Tank, Long> capacities, List<LinePort> ports) {
         for (var port : ports) {
             int id = Integer.parseInt(port.key());
             if (neighbors.getOrDefault(id, List.of()).stream().anyMatch(capacities::containsKey)) {
-                capacities.put(buffers.get(id), Math.min(Integer.MAX_VALUE, capacity(id, port.initialCapacity(), capacities)));
+                capacities.put(buffers.get(id), Math.min(Integer.MAX_VALUE, capacity(id, capacities)));
             }
         }
     }

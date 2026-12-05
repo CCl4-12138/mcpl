@@ -444,6 +444,7 @@ public final class ProductionLineGameTests {
         var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, GraphDefinition.OUT, 3, GraphRecipes.SECOND_IN),
               new GraphDefinition.Link(3, 4));
         line.replaceGraph(GraphDraft.compile(level, "Unbound combiner", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 2, 4), Set.of()));
+        installMachine(helper, line, 3);
         var input = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
         var extra = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
         helper.assertTrue(input.insertItem(0, new ItemStack(Items.FLINT, 3), false).isEmpty()
@@ -502,28 +503,29 @@ public final class ProductionLineGameTests {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
-        var preset = enrichmentFixture().graph();
-        var nodes = new java.util.ArrayList<>(preset.nodes());
-        nodes.add(new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, "minecraft:raw_iron", "", "", "front", 235, 130));
-        var links = List.of(new GraphDefinition.Link(1, 4).withPriority(-1), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3));
+        var preset = LineBlueprint.builtin("fusion_fuel").graph();
+        var pump = preset.nodes().get(1);
+        var separator = preset.nodes().get(2);
+        var nodes = List.of(pump, separator, external(4, false, pump.port(GraphDefinition.OUT).material(), "front", 235, 130));
+        var links = List.of(new GraphDefinition.Link(2, 4).withPriority(-1), new GraphDefinition.Link(2, 3));
         line.replaceGraph(new GraphDefinition("Internal priority", nodes, links));
         var graph = line.graph;
-        var source = graph.nodes.get(1).output();
-        var consumer = graph.nodes.get(2);
+        var source = graph.nodes.get(2).output();
+        var consumer = graph.nodes.get(3);
         var outlet = graph.nodes.get(4).input();
-        var type = Type.ENRICHER;
-        helper.assertTrue(consumer.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
-              "Could not install the internal consumer");
-        consumer.input().insert(1, false);
-        source.insert(8, false);
+        installMachine(helper, line, 2);
+        installMachine(helper, line, 3);
+        long needed = GraphCapacity.estimates(line, consumer).get(GraphDefinition.IN).batchStock;
+        helper.assertTrue(needed > 0, "Expected a positive requirement for an electrolyzer batch");
+        source.insert(needed + 6, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.moved(0) == 6 && graph.moved(1) == 2 && source.amount() == 0 && outlet.amount() == 6,
+        helper.assertTrue(graph.moved(0) == 6 && graph.moved(1) == needed && source.amount() == 0 && outlet.amount() == 6,
               "An outlet listed first must only receive stock left after the installed consumer has enough for its next batch");
 
         outlet.insert(outlet.space(), false);
         source.insert(4, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(source.amount() == 0 && consumer.input().amount() == 7,
+        helper.assertTrue(source.amount() == 0 && consumer.input().amount() == needed + 4,
               "A full outlet should leave the internal buffer available for surplus");
         consumer.input().insert(consumer.input().space(), false);
         source.insert(4, false);
@@ -532,7 +534,7 @@ public final class ProductionLineGameTests {
               "Backpressure from both destinations should keep all stock in the source");
         consumer.input().extract(consumer.input().amount(), false);
         outlet.extract(outlet.amount(), false);
-        line.replaceGraph(new GraphDefinition("Export priority", nodes, List.of(links.getFirst().withPriority(10), links.get(1), links.getLast())));
+        line.replaceGraph(new GraphDefinition("Export priority", nodes, List.of(links.getFirst().withPriority(10), links.getLast())));
         line.graph.tick(line, helper.getLevel());
         helper.assertTrue(line.graph.moved(0) == 4 && line.graph.moved(1) == 0,
               "A higher-priority outlet must be able to take precedence over an internal machine");
@@ -636,11 +638,14 @@ public final class ProductionLineGameTests {
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
         var water = material(Medium.FLUID, "minecraft:water");
+        var separator = LineBlueprint.builtin("ethene").graph().nodes().get(2);
         var nodes = List.of(external(1, true, water, "left", 10, 40), external(2, true, water, "back", 10, 90),
-              external(3, false, water, "front", 160, 40), external(4, false, water, "right", 160, 90));
+              separator, new GraphDefinition.Node(4, separator.kind(), separator.ports(), separator.recipe(), "", 160, 90, separator.machine()));
         var links = List.of(new GraphDefinition.Link(1, 3).withPriority(10), new GraphDefinition.Link(2, 3),
               new GraphDefinition.Link(1, 4), new GraphDefinition.Link(2, 4));
         line.replaceGraph(new GraphDefinition("Combined water branches", nodes, links));
+        installMachine(helper, line, 3);
+        installMachine(helper, line, 4);
         var graph = line.graph;
         var first = graph.nodes.get(1).output();
         var second = graph.nodes.get(2).output();
@@ -927,9 +932,19 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         var world = helper.getLevel();
         var item = external(1, false, material(Medium.ITEM, "minecraft:iron_ingot"), "front", 90, 48);
-        var fluid = external(2, false, material(Medium.FLUID, "minecraft:water"), "left", 90, 90);
+        var brine = material(Medium.FLUID, "mekanism:brine");
+        var fluid = external(2, false, brine, "left", 90, 90);
         var chemical = external(3, false, material(Medium.CHEMICAL, "mekanism:oxygen"), "right", 90, 130);
-        line.replaceGraph(new GraphDefinition("Active outlets", List.of(item, fluid, chemical), List.of()));
+        var tower = graphMachine(4, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine",
+              material(Medium.FLUID, "minecraft:water"), brine, 40, 90);
+        var template = LineBlueprint.builtin("ethene").graph().nodes().get(2);
+        var separator = new GraphDefinition.Node(5, template.kind(), template.ports(), template.recipe(), "", 40, 130, template.machine());
+        line.replaceGraph(new GraphDefinition("Active outlets", List.of(item, fluid, chemical, tower, separator), List.of(
+              new GraphDefinition.Link(4, 2), new GraphDefinition.Link(5, GraphRecipes.SECONDARY, 3, GraphDefinition.IN))));
+        installMachine(helper, line, 5);
+        var towers = line.graph.nodes.get(4).towers();
+        helper.assertTrue(towers.assemble(3, 1, null).equals("mcpl.ok.assembled"), "Could not assemble the outlet's source tower");
+        var product = towers.towers.firstEntry().getValue().output;
         var itemSide = RelativeSide.FRONT.getDirection(line.facing());
         var fluidSide = RelativeSide.LEFT.getDirection(line.facing());
         var chemicalSide = RelativeSide.RIGHT.getDirection(line.facing());
@@ -947,8 +962,8 @@ public final class ProductionLineGameTests {
         var items = line.graph.portTank(1);
         var water = line.graph.portTank(2);
         var oxygen = line.graph.portTank(3);
-        items.insert(129, false);
-        water.insert(600, false);
+        items.restore(129);
+        product.insert(600, false);
         oxygen.insert(1_234, false);
         int waterSelection = fluid.portSelection(fluid.externalPort());
         helper.assertTrue(LineRecovery.graphContainer(line, waterSelection, 0, new ItemStack(Items.BUCKET), ignored -> {}).isEmpty(),
@@ -981,14 +996,14 @@ public final class ProductionLineGameTests {
                     helper.assertTrue(water.amount() == 600 && pipe.getTransmitter().getBufferWithFallback().isEmpty()
                           && oxygen.amount() == 0 && tube.getTransmitter().getBufferWithFallback().getAmount() == 1_234,
                           "A waiting bucket lost its water or the normal pressurized tube could not receive oxygen");
-                    water.insert(950, false);
+                    product.insert(950, false);
                     helper.setBlock(itemPos, MekanismBlocks.ULTIMATE_LOGISTICAL_TRANSPORTER.get());
                     var destination = itemPos.relative(itemSide);
                     helper.setBlock(destination, Blocks.CHEST);
                     ChestBlockEntity receiving = helper.getBlockEntity(destination);
                     helper.succeedWhen(() -> {
                         helper.assertTrue(water.amount() == 0 && pipe.getTransmitter().getBufferWithFallback().getAmount() == 550
-                              && line.containerSlots.stack(new TankContainerSlots.Slot(waterSelection, 0)).is(Items.WATER_BUCKET),
+                              && line.containerSlots.stack(new TankContainerSlots.Slot(waterSelection, 0)).is(brine.fluid().getBucket()),
                               "The normal mechanical pipe did not receive exactly the water left after filling the bucket");
                         helper.assertTrue(items.amount() == 0 && receiving.countItem(Items.IRON_INGOT) == 128,
                               "The normal logistical transporter did not deliver the active item output");
@@ -1049,7 +1064,7 @@ public final class ProductionLineGameTests {
         placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
         var tank = line.graph.nodes.get(1).output();
-        tank.insert(2_500, false);
+        tank.restore(2_500);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.BUCKET));
         int water = 1 << 4;
         helper.assertTrue(LineRecovery.graphDump(line, water, 0, 2_500).equals("mcpl.error.pause_required"), "Running tank was dumped");
@@ -1069,7 +1084,9 @@ public final class ProductionLineGameTests {
         placeGraph(helper, pos, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(pos);
         var world = helper.getLevel();
-        line.replaceGraph(new GraphDefinition("Container feed", line.graph.definition.nodes(), List.of()));
+        line.replaceGraph(new GraphDefinition("Container feed", line.graph.definition.nodes(), List.of(new GraphDefinition.Link(1, 2))));
+        installMachine(helper, line, 2);
+        installMachine(helper, line, 9);
         var inlet = line.graph.nodes.get(1).definition();
         int water = inlet.portSelection(inlet.externalPort());
         var waterSlot = new TankContainerSlots.Slot(water, 0);
@@ -1139,6 +1156,8 @@ public final class ProductionLineGameTests {
         var graph = GraphDraft.compile(helper.getLevel(), "Automatic container feed", nodes, List.of(new GraphDefinition.Link(1, 2)),
               GraphDefinition.EMPTY.energyFaces(), Set.of(1), Set.of());
         automatic.replaceGraph(graph);
+        helper.assertTrue(automatic.graph.nodes.get(2).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
+              "Could not assemble automatic container feed tower");
         var automaticPort = graph.nodes().getFirst();
         helper.assertTrue(LineRecovery.graphContainer(automatic, automaticPort.portSelection(automaticPort.externalPort()), 0,
               new ItemStack(Items.WATER_BUCKET), cursor::set).isEmpty() && cursor.get().isEmpty(), "The automatic inlet did not accept the bucket");
@@ -1245,6 +1264,7 @@ public final class ProductionLineGameTests {
         var outlet = external(1, false, material(Medium.FLUID, "minecraft:water"), "front", 160, 100);
         var infuser = LineBlueprint.builtin("fusion_fuel").graph().nodes().stream().filter(node -> node.id() == 9).findFirst().orElseThrow();
         line.replaceGraph(new GraphDefinition("Collect output", List.of(outlet, infuser), List.of()));
+        installMachine(helper, line, 9);
         int water = outlet.portSelection(outlet.externalPort());
         var bucketSlot = new TankContainerSlots.Slot(water, 0);
         var tank = line.graph.portTank(1);
@@ -1259,10 +1279,10 @@ public final class ProductionLineGameTests {
         menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, 0));
         helper.assertTrue(menu.getCarried().getCount() == 1 && line.containerSlots.stack(bucketSlot).is(Items.BUCKET),
               "The outlet did not hold one empty bucket before producing water");
-        tank.insert(999, false);
+        tank.restore(999);
         LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
         helper.assertTrue(tank.amount() == 999 && line.containerSlots.stack(bucketSlot).is(Items.BUCKET), "A bucket filled before reaching 1000 mB");
-        tank.insert(501, false);
+        tank.restore(1_500);
         line.togglePause();
         LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
         helper.assertTrue(tank.amount() == 1_500 && line.containerSlots.stack(bucketSlot).is(Items.BUCKET), "A paused line filled its output bucket");
@@ -1319,6 +1339,7 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(pos);
         var separator = line.graph.nodes.get(3);
         var infuser = line.graph.nodes.get(9);
+        installMachine(helper, line, 3);
         helper.assertTrue(infuser.devices().installShared(new ItemStack(Type.INFUSER.item()), 1, Type.INFUSER).equals("mcpl.ok.installed"),
               "Could not install the downstream infuser");
         var port = separator.definition().port(GraphDefinition.OUT);
@@ -1356,6 +1377,7 @@ public final class ProductionLineGameTests {
             var nodes = direct ? List.of(pump, outlet) : List.of(pump, outlet, second);
             var links = direct ? List.of(new GraphDefinition.Link(2, 3)) : List.of(new GraphDefinition.Link(2, 3), new GraphDefinition.Link(2, 4));
             line.replaceGraph(new GraphDefinition("Bucket priority", nodes, links));
+            installMachine(helper, line, pump.id());
             int selection = pump.portSelection(product);
             int outletSelection = outlet.portSelection(outlet.externalPort());
             var slot = new TankContainerSlots.Slot(selection, 0);
@@ -1414,9 +1436,9 @@ public final class ProductionLineGameTests {
         first.output.insert(55, false);
         second.output.insert(80, false);
         var oxygenTank = line.graph.nodes.get(2).input();
-        oxygenTank.insert(450, false);
+        oxygenTank.restore(450);
         var wasteTank = line.graph.nodes.get(3).input();
-        wasteTank.insert(99, false);
+        wasteTank.restore(99);
 
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = line.getBlockPos().getCenter();
@@ -1603,9 +1625,9 @@ public final class ProductionLineGameTests {
               .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(copy);
-        line.graph.nodes.get(1).output().insert(7_001, false);
-        line.graph.nodes.get(10).input().insert(918, false);
-        line.graph.nodes.get(4).input().insert(459, false);
+        line.graph.nodes.get(1).output().restore(7_001);
+        line.graph.nodes.get(10).input().restore(918);
+        line.graph.nodes.get(4).input().restore(459);
         line.togglePause();
         var level = helper.getLevel();
         var packed = line.packed(level.registryAccess());
@@ -1688,12 +1710,15 @@ public final class ProductionLineGameTests {
         var second = line.graph.nodes.get(5).machine();
         var type = Type.ENRICHER;
         var level = helper.getLevel();
-        line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
+        var inlet = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.RAW_IRON, 3), false).getCount() == 3,
+              "An empty enrichment node admitted material");
+        installMachine(helper, line, 2);
+        inlet.insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
         line.graph.tick(line, level);
         helper.assertTrue(line.graph.portTank(1) == first.input && first.input.amount() == 3 && line.graph.moved(0) == 3,
-              "A direct inlet should hold its feed in the enrichment node even while waiting for a machine");
-        helper.assertTrue(first.devices.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
-              && second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+              "A direct inlet should hold its feed in the enrichment node once a machine supplies capacity");
+        helper.assertTrue(second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
               "Two enrichment nodes did not accept independent machines");
         line.battery.add(line.deviceCapacity(), false);
         line.itemPort(RelativeSide.TOP.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 9), false);
@@ -1741,6 +1766,7 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity other = helper.getBlockEntity(otherPosition);
         line.importBlueprint(LineBlueprint.builtin("ethene"));
+        installMachine(helper, line, 3);
         var level = helper.getLevel();
         var first = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "mcpl_menu_test"),
               ClientInformation.createDefault());
@@ -1794,6 +1820,7 @@ public final class ProductionLineGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         line.importBlueprint(LineBlueprint.builtin("ethene"));
         var original = line.graph;
+        installMachine(helper, line, 3);
         long revision = line.graphRevision();
         var water = original.nodes.get(1).output();
         water.insert(500, false);
@@ -1874,29 +1901,35 @@ public final class ProductionLineGameTests {
         var enrichment = enrichmentFixture().graph();
         helper.assertTrue(enrichment.links().stream().allMatch(link -> link.fromPort().equals(GraphDefinition.OUT)
               && link.toPort().equals(GraphDefinition.IN)), "The enrichment blueprint must use named ports");
-        var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
-        var oxygen = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, ResourceLocation.parse("mekanism:oxygen"));
-        var definition = new GraphDefinition("Typed ports", java.util.List.of(
-              new GraphDefinition.Node(1, GraphDefinition.Kind.INPUT, java.util.List.of(new GraphDefinition.Port("output", false, water)), "", "left", 8, 40),
-              new GraphDefinition.Node(2, GraphDefinition.Kind.OUTPUT, java.util.List.of(new GraphDefinition.Port("input", true, water)), "", "right", 162, 40),
-              new GraphDefinition.Node(3, GraphDefinition.Kind.INPUT, java.util.List.of(new GraphDefinition.Port("output", false, oxygen)), "", "left", 8, 86),
-              new GraphDefinition.Node(4, GraphDefinition.Kind.OUTPUT, java.util.List.of(new GraphDefinition.Port("input", true, oxygen)), "", "right", 162, 86)),
-              java.util.List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(3, 4)));
+        var preset = LineBlueprint.builtin("fusion_fuel").graph();
+        var pump = preset.nodes().get(1);
+        var activator = preset.nodes().get(7);
+        var heavyWater = pump.port(GraphDefinition.OUT).material();
+        var lithium = activator.port(GraphDefinition.IN).material();
+        var tritium = activator.port(GraphDefinition.OUT).material();
+        var definition = new GraphDefinition("Typed ports", List.of(preset.nodes().getFirst(), pump, activator,
+              external(3, false, heavyWater, "right", 162, 40), external(4, true, lithium, "left", 8, 86),
+              external(5, false, tritium, "right", 162, 86)), List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
+                    new GraphDefinition.Link(4, 8), new GraphDefinition.Link(8, 5)));
         line.replaceGraph(definition);
+        installMachine(helper, line, 2);
+        installMachine(helper, line, 8);
         var left = RelativeSide.LEFT.getDirection(line.facing());
         var right = RelativeSide.RIGHT.getDirection(line.facing());
         var fluidIn = line.fluidPort(left);
         var chemicalIn = line.chemicalPort(left);
         var fluidAction = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1_250), fluidAction) == 1_250
-              && chemicalIn.insertChemical(0, new mekanism.api.chemical.ChemicalStack(MekanismChemicals.OXYGEN, 40), Action.EXECUTE).isEmpty(),
+              && chemicalIn.insertChemical(0, new ChemicalStack(lithium.chemical(), 40), Action.EXECUTE).isEmpty()
+              && line.graph.nodes.get(2).input().amount() == 1_250 && line.graph.nodes.get(8).input().amount() == 40,
               "Two media could not enter the same face");
-        line.graph.tick(line, helper.getLevel());
+        line.graph.nodes.get(2).output().insert(1_250, false);
+        line.graph.nodes.get(8).output().insert(40, false);
         helper.assertTrue(line.fluidPort(right).drain(2_000, fluidAction).getAmount() == 1_250
               && line.chemicalPort(right).extractChemical(0, 80, Action.EXECUTE).getAmount() == 40,
               "Typed graph did not expose each output to its matching capability");
         try {
-            new GraphDefinition("Invalid", definition.nodes(), java.util.List.of(new GraphDefinition.Link(1, 4)));
+            new GraphDefinition("Invalid", definition.nodes(), List.of(new GraphDefinition.Link(1, 8)));
             helper.fail("Cross-medium link was accepted");
         } catch (IllegalArgumentException expected) {
             helper.succeed();
@@ -1976,14 +2009,18 @@ public final class ProductionLineGameTests {
         var crusher = line.graph.nodes.get(4);
         var stock = crusher.input();
         int base = ItemMachineRuntime.BUFFER_CAPACITY;
-        helper.assertTrue(input != null && line.graph.portTank(2) == stock && input.insertItem(0, bamboo, false).isEmpty()
+        helper.assertTrue(input != null && line.graph.portTank(2) == stock && input.getSlotLimit(0) == 0
+              && input.insertItem(0, bamboo, false).getCount() == 64 && stock.amount() == 0,
+              "An empty crusher node must have no bamboo capacity");
+        var type = Type.CRUSHER;
+        helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && input.insertItem(0, bamboo, false).isEmpty()
               && input.insertItem(0, bamboo.copyWithCount(2), false).isEmpty(),
               "Bamboo must be accepted on the back face and stored in the crusher input");
         helper.assertTrue(input.getStackInSlot(0).getCount() == 66 && input.getSlotLimit(0) == base
               && input.insertItem(0, bamboo, true).isEmpty() && stock.amount() == 66,
               "A Pipez-style fullness check must see space at 66 items, and simulating insertion must not change stock");
-        var type = Type.CRUSHER;
-        helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+        helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
               && input.getSlotLimit(0) == 2 * base && input.getStackInSlot(0).getCount() == 66,
               "The existing item handler must report newly installed storage without changing the inventory");
         stock.insert(stock.space() - 2, false);
@@ -1993,11 +2030,68 @@ public final class ProductionLineGameTests {
               "Insertion must stop exactly at capacity and leave the input non-extractable");
 
         var output = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
-        var substrate = line.graph.nodes.get(5).output();
+        var reactor = line.graph.nodes.get(5);
+        var chamber = Type.REACTION_CHAMBER;
+        helper.assertTrue(output != null && output.getSlotLimit(0) == 0
+              && reactor.devices().installShared(new ItemStack(chamber.item()), 1, chamber).equals("mcpl.ok.installed"),
+              "The empty reaction node must expose no output capacity");
+        var substrate = reactor.output();
         substrate.insert(130, false);
         helper.assertTrue(output != null && output.getStackInSlot(0).getCount() == 130 && output.getSlotLimit(0) == substrate.capacity()
               && output.extractItem(0, 130, false).getCount() == 64 && substrate.amount() == 66,
               "Output inspection must see the whole buffer while extraction still returns a legal stack");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void fluidChemicalAndSharedPortCapacityFollowsEquipment(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var graph = line.graph;
+        var pump = graph.nodes.get(2);
+        var separator = graph.nodes.get(3);
+        var saltTower = graph.nodes.get(5);
+        var water = graph.portTank(1);
+        helper.assertTrue(water.capacity() == 0 && water.insert(1, false) == 0 && pump.input().capacity() == 0
+              && pump.output().capacity() == 0 && separator.output().capacity() == 0 && saltTower.input().capacity() == 0
+              && saltTower.output().capacity() == 0, "An empty blueprint must not offer fluid or chemical storage");
+        helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 2), 2, Type.PUMP).equals("mcpl.ok.installed")
+              && water.capacity() == 2_000_000 && pump.output().capacity() == 2_000_000,
+              "A shared inlet must gain exactly the connected pump capacity");
+        helper.assertTrue(saltTower.towers().assemble(3, 1, null).equals("mcpl.ok.assembled")
+              && water.capacity() == pump.input().capacity() + saltTower.input().capacity()
+              && saltTower.output().capacity() == saltTower.towers().towers.firstEntry().getValue().output.capacity(),
+              "The assembled tower must contribute its storage to the shared water inlet");
+        pump.output().insert(17, false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(pump.output().amount() == 17 && separator.input().amount() == 0,
+              "Output must stay in the producing node while its downstream machine is absent");
+        helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed")
+              && separator.output().capacity() == 1_000_000, "The separator must contribute chemical storage only after installation");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(pump.output().amount() == 0 && separator.input().amount() == 17,
+              "Installing the downstream machine must resume transport without losing stock");
+        helper.assertTrue(pump.devices().forceStack(Type.PUMP, 0, 2, stack -> {}).equals("mcpl.ok.force_removed")
+              && pump.input().capacity() == 0 && pump.output().capacity() == 0 && water.capacity() == saltTower.input().capacity(),
+              "Removing the last pump must remove its share of the inlet capacity");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void externalPortsRequireAnInterveningMachine(GameTestHelper helper) {
+        for (var material : List.of(material(Medium.ITEM, "minecraft:bamboo"), material(Medium.FLUID, "minecraft:water"),
+              material(Medium.CHEMICAL, "mekanism:oxygen"))) {
+            var nodes = List.of(external(1, true, material, "left", 10, 30), external(2, false, material, "right", 100, 30));
+            var links = List.of(new GraphDefinition.Link(1, 2));
+            try {
+                GraphDraft.compile(helper.getLevel(), "Direct ports", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(), Set.of());
+                helper.fail("Direct external links must be rejected");
+            } catch (GraphDraft.Problem problem) {
+                helper.assertTrue(problem.key().equals("mcpl.graph.draft_port_to_port") && problem.node() == 2,
+                      "The rejection did not identify the direct outlet");
+            }
+        }
         helper.succeed();
     }
 
@@ -2007,11 +2101,18 @@ public final class ProductionLineGameTests {
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var iron = material(GraphMaterial.Medium.ITEM, "minecraft:raw_iron");
-        var oak = material(GraphMaterial.Medium.ITEM, "minecraft:oak_log");
-        var nodes = List.of(external(1, true, iron, "left", 10, 30), external(2, true, oak, "left", 10, 60),
-              external(3, false, iron, "right", 100, 30), external(4, false, oak, "right", 100, 60));
-        var links = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, 4));
+        var cobble = material(Medium.ITEM, "minecraft:cobblestone");
+        var dust = material(Medium.ITEM, "mekanism:dust_iron");
+        var gravel = material(Medium.ITEM, "minecraft:gravel");
+        var nodes = List.of(external(1, true, iron, "left", 10, 30), external(2, true, cobble, "left", 10, 60),
+              external(3, false, dust, "right", 200, 30), external(4, false, gravel, "right", 200, 60),
+              graphMachine(5, GraphDefinition.Machine.ENRICHING, RAW_IRON_ENRICHMENT, iron, dust, 100, 30),
+              graphMachine(6, GraphDefinition.Machine.CRUSHING, "mekanism:crushing/cobblestone_to_gravel", cobble, gravel, 100, 60));
+        var links = List.of(new GraphDefinition.Link(1, 5), new GraphDefinition.Link(5, 3),
+              new GraphDefinition.Link(2, 6), new GraphDefinition.Link(6, 4));
         line.replaceGraph(new GraphDefinition("Shared faces", nodes, links));
+        installMachine(helper, line, 5);
+        installMachine(helper, line, 6);
         var left = RelativeSide.LEFT.getDirection(line.facing());
         var right = RelativeSide.RIGHT.getDirection(line.facing());
         var level = helper.getLevel();
@@ -2020,25 +2121,28 @@ public final class ProductionLineGameTests {
         helper.assertTrue(input != null && input.getSlots() == 2 && output != null && output.getSlots() == 2,
               "Both ports must be exposed on each shared face");
         var rawIron = new ItemStack(Items.RAW_IRON, 4);
-        var logs = new ItemStack(Items.OAK_LOG, 3);
-        helper.assertTrue(input.insertItem(0, logs, false).getCount() == 3 && input.insertItem(1, rawIron, false).getCount() == 4
+        var stone = new ItemStack(Items.COBBLESTONE, 3);
+        helper.assertTrue(input.insertItem(0, stone, false).getCount() == 3 && input.insertItem(1, rawIron, false).getCount() == 4
               && output.insertItem(0, rawIron, false).getCount() == 4 && input.insertItem(0, rawIron, true).isEmpty()
               && input.getStackInSlot(0).isEmpty(), "Shared slots accepted the wrong item or mutated during simulation");
-        helper.assertTrue(input.insertItem(0, rawIron, false).isEmpty() && input.insertItem(1, logs, false).isEmpty()
-              && input.extractItem(0, 4, false).isEmpty(), "Each input must accept only its own material");
-        line.graph.tick(line, level);
+        helper.assertTrue(input.insertItem(0, rawIron, false).isEmpty() && input.insertItem(1, stone, false).isEmpty()
+              && input.extractItem(0, 4, false).isEmpty() && line.graph.nodes.get(5).input().amount() == 4
+              && line.graph.nodes.get(6).input().amount() == 3, "Each input must accept only its own material");
+        line.graph.nodes.get(5).output().insert(4, false);
+        line.graph.nodes.get(6).output().insert(3, false);
         helper.assertTrue(output.extractItem(0, 64, true).getCount() == 4 && output.extractItem(1, 64, true).getCount() == 3,
               "Graph routing must preserve each material in its own output slot");
 
-        var moved = List.of(nodes.get(0), external(2, true, oak, "top", 10, 60), nodes.get(2), nodes.get(3));
-        line.replaceGraph(new GraphDefinition("Moved oak input", moved, links));
+        var moved = new java.util.ArrayList<>(nodes);
+        moved.set(1, external(2, true, cobble, "top", 10, 60));
+        line.replaceGraph(new GraphDefinition("Moved cobblestone input", moved, links));
         var reboundOutput = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), right);
         var topInput = level.getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), Direction.UP);
-        helper.assertTrue(output.extractItem(0, 64, false).isEmpty() && input.insertItem(1, logs, false).getCount() == 3
+        helper.assertTrue(output.extractItem(0, 64, false).isEmpty() && input.insertItem(1, stone, false).getCount() == 3
               && reboundOutput != null && reboundOutput.getStackInSlot(0).getCount() == 4
-              && reboundOutput.getStackInSlot(1).getCount() == 3 && topInput != null && topInput.isItemValid(0, logs),
+              && reboundOutput.getStackInSlot(1).getCount() == 3 && topInput != null && topInput.isItemValid(0, stone),
               "Rebinding must preserve storage and invalidate old item handlers");
-        for (var conflict : List.of(external(5, true, iron, "left", 200, 20), external(5, false, oak, "left", 200, 20))) {
+        for (var conflict : List.of(external(5, true, iron, "left", 200, 20), external(5, false, cobble, "left", 200, 20))) {
             try {
                 new GraphDefinition("Conflicting face", List.of(nodes.getFirst(), conflict), List.of());
                 helper.fail("Duplicate items or mixed directions cannot share an item face");
@@ -2053,7 +2157,7 @@ public final class ProductionLineGameTests {
         TileEntityLogisticalTransporter pipe = helper.getBlockEntity(pipePos);
         ChestBlockEntity chest = helper.getBlockEntity(chestPos);
         pipe.getTransmitter().setConnectionTypeRaw(right.getOpposite(), ConnectionType.PULL);
-        helper.succeedWhen(() -> helper.assertTrue(chest.countItem(Items.RAW_IRON) == 4 && chest.countItem(Items.OAK_LOG) == 3,
+        helper.succeedWhen(() -> helper.assertTrue(chest.countItem(dust.item().getItem()) == 4 && chest.countItem(Items.GRAVEL) == 3,
               "One Mekanism transporter must extract both materials from the shared output"));
     }
 
@@ -2628,8 +2732,7 @@ public final class ProductionLineGameTests {
 
         var rawIron = new GraphMaterial(GraphMaterial.Medium.ITEM, ResourceLocation.parse("minecraft:raw_iron"));
         var outlet = external(3, false, rawIron, "right", 160, 40);
-        helper.assertTrue(GraphDraft.resolve(helper.getLevel(), List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)))
-              .getFirst().waitingForMaterial(), "A fixed outlet should leave the upstream inlet unbound");
+        expectDraftProblem(helper, List.of(inlet, outlet), List.of(new GraphDefinition.Link(1, 3)), "mcpl.graph.draft_port_to_port");
         var fluid = GraphDefinition.Node.external(4, GraphDefinition.Kind.INPUT, Medium.FLUID, "left", 10, 40);
         expectDraftProblem(helper, List.of(fluid, machine), List.of(new GraphDefinition.Link(4, 2)), "mcpl.graph.draft_conflict");
         helper.succeed();
@@ -2742,6 +2845,8 @@ public final class ProductionLineGameTests {
         var level = helper.getLevel();
         var graph = GraphDraft.compile(level, "Automatic evaporation", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(1, 3), Set.of());
         line.replaceGraph(graph);
+        helper.assertTrue(line.graph.nodes.get(2).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
+              "Could not assemble evaporation tower");
         var inlet = line.fluidPort(graph.nodes().getFirst().side().getDirection(line.facing()));
         var outlet = line.fluidPort(graph.nodes().getLast().side().getDirection(line.facing()));
         var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
@@ -2791,6 +2896,9 @@ public final class ProductionLineGameTests {
               "Draft materials must remain unresolved across both branches of an automatic inlet");
         line.replaceGraph(graph);
         var brine = material(Medium.FLUID, "mekanism:brine");
+        helper.assertTrue(line.graph.nodes.get(2).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
+              "Could not assemble evaporation tower on the branch");
+        installMachine(helper, line, 4);
         var inletNode = graph.nodes().getFirst();
         var inlet = line.fluidPort(inletNode.side().getDirection(line.facing()));
         helper.assertTrue(!inletNode.externalPort().material().known() && inlet.getFluidInTank(0).isEmpty(),
@@ -2881,7 +2989,7 @@ public final class ProductionLineGameTests {
               name + " must hide all sample ports before feeding");
         int known = 0;
         for (int i = 0; i < inputs.size(); i++) {
-            line.graph.nodes.get(i + 2).output().insert(1, false);
+            line.graph.nodes.get(i + 2).output().restore(1);
             known |= 1 << configured.ports().indexOf(inputs.get(i));
             boolean complete = i == inputs.size() - 1;
             int pending = complete ? 0 : ((1 << configured.ports().size()) - 1) & ~known;
@@ -3661,15 +3769,20 @@ public final class ProductionLineGameTests {
         helper.succeed();
     }
 
+    private static void installMachine(GameTestHelper helper, LineBlockEntity line, int id) {
+        var state = line.graph.nodes.get(id);
+        var type = state.definition().machine().device();
+        helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
+              "Could not install " + type);
+    }
+
     private static void prepareBiomassLine(GameTestHelper helper, LineBlockEntity line, String id, int bamboo) {
         var blueprint = LineBlueprint.builtin(id);
         line.importBlueprint(LineBlueprint.decode(blueprint.encode()));
         for (var state : line.graph.nodes.values()) {
             if (state.devices() == null) continue;
             var node = state.definition();
-            var type = node.machine().device();
-            helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
-                  "Could not install " + type);
+            installMachine(helper, line, node.id());
             var holder = helper.getLevel().getRecipeManager().byKey(ResourceLocation.parse(node.recipe())).orElseThrow();
             helper.assertTrue(GraphRecipes.choices(node.machine(), holder).stream().anyMatch(choice ->
                   choice.ports().equals(node.ports().stream().map(port -> new GraphDefinition.Port(port.id(), port.input(), port.material())).toList())),
@@ -3963,12 +4076,19 @@ public final class ProductionLineGameTests {
         long oldCapacity = line.battery.capacity();
         line.battery.add(oldCapacity, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
+        helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.error.remove_buffer")
+              && input.amount() == 200 && output.amount() == 5 && output.reserved() == 2 && bay.count() == 3
+              && cursor.get().isEmpty() && line.battery.stored() == oldCapacity, "Rejected removal changed stock, progress, or energy");
+        helper.assertTrue(group.batch.cancel() && input.amount() == 300, "Could not cancel the fixture's remaining work");
+        group.batch = null;
+        input.extract(300, false);
+        output.extract(5, false);
         helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
               && bay.groups.isEmpty() && !bay.upgradeMaintenancePending()
-              && input.amount() == 300 && output.amount() == 5 && output.reserved() == 0
+              && input.capacity() == 0 && output.capacity() == 0 && input.amount() == 0 && output.amount() == 0 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
-              "Force removal did not preserve shared stock and the energy that fits the new capacity");
+              "Removal after draining failed to keep the energy that fits the new capacity");
         ItemStack returned = cursor.getAndSet(ItemStack.EMPTY);
         helper.assertTrue(returned.is(Type.PUMP.item()) && returned.getCount() == 3 && !MekDevices.read(returned).spec().filter()
               && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
@@ -4052,8 +4172,8 @@ public final class ProductionLineGameTests {
         var water = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.parse("minecraft:water"));
         line.replaceGraph(new GraphDefinition("Waste handling", List.of(
               external(1, false, waste, "front", 8, 40), external(2, true, water, "left", 8, 100)), List.of()));
-        line.graph.nodes.get(1).input().insert(50, false);
-        line.graph.nodes.get(2).output().insert(37, false);
+        line.graph.nodes.get(1).input().restore(50);
+        line.graph.nodes.get(2).output().restore(37);
         line.togglePause();
         helper.assertTrue(LineRecovery.graphDump(line, 1 << 4, 0, 50).equals("mcpl.error.protected_material"),
               "Dumping a protected graph tank must be rejected");
@@ -4119,8 +4239,8 @@ public final class ProductionLineGameTests {
               && towers.attach(1, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Could not prepare evaporation tower");
         towers.towers.get(1).input.insert(200, false);
         towers.towers.get(1).output.insert(50, false);
-        line.graph.portTank(4).insert(50, false);
-        line.graph.portTank(5).insert(250, false);
+        line.graph.portTank(4).restore(50);
+        line.graph.portTank(5).restore(250);
         int selection = waterPort.portSelection(waterPort.externalPort());
         helper.assertTrue(LineRecovery.graphContainer(line, selection, 0, new ItemStack(Items.WATER_BUCKET), ignored -> {}).isEmpty(),
               "Could not prepare the installed water bucket");
@@ -4242,6 +4362,8 @@ public final class ProductionLineGameTests {
         bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed));
         bay.finishMaintenance();
         var active = bay.groups.firstEntry().getValue();
+        pump.input().extract(pump.input().amount(), false);
+        pump.output().extract(pump.output().amount(), false);
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(active.spec().speed() == 1 && active.count() == 20
               && bay.forceStack(Type.PUMP, 0, 20, returned::set).equals("mcpl.ok.force_removed")
@@ -4622,7 +4744,7 @@ public final class ProductionLineGameTests {
         var original = line.graph;
         var revision = line.graphRevision();
         var input = line.graph.nodes.get(1).output();
-        input.insert(1, false);
+        input.restore(1);
         try {
             line.replaceGraph(GraphDefinition.EMPTY);
             helper.fail("Clearing a stocked line should be rejected");
@@ -4821,10 +4943,15 @@ public final class ProductionLineGameTests {
               "Saving and reloading lost the reaction factory or its reserved operations");
         for (int tick = 0; tick < factory.batch.period(); tick++) biomassTick(restored, helper.getLevel());
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restored.graph.portTank(6).amount() == 300 && restored.graph.portTank(7).amount() == 3
-              && resumed.devices().forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
-              && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get()),
-              "The reaction factory did not produce both outputs and return its original item");
+        helper.assertTrue(restored.graph.portTank(6).amount() == 300 && restored.graph.portTank(7).amount() == 3,
+              "The reaction factory did not produce both outputs");
+        helper.assertTrue(resumed.devices().forceStack(type, 1, 1, cursor::set).equals("mcpl.error.remove_buffer") && cursor.get().isEmpty(),
+              "Removing the last factory must reject any stored materials");
+        resumed.tanks().values().forEach(tank -> tank.extract(tank.amount(), false));
+        helper.assertTrue(resumed.devices().forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
+              && ItemStack.isSameItemSameComponents(new ItemStack(item), cursor.get())
+              && restored.graph.portTank(6).capacity() == 0 && restored.graph.portTank(7).capacity() == 0,
+              "An empty factory must return its original item and its final removal must leave zero storage");
         helper.succeed();
     }
 
@@ -5549,6 +5676,9 @@ public final class ProductionLineGameTests {
         var downstream = line.graph.nodes.get(3).input();
         helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 9), 9, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not install nine pumps");
+        installMachine(helper, line, 3);
+        helper.assertTrue(line.graph.nodes.get(5).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
+              "Could not prepare the other branch of the shared water inlet");
         var water = line.graph.portTank(1);
         helper.assertTrue(water != pump.input() && water.insert(10_000_000, false) == 10_000_000
               && pump.input().insert(9_000_000, false) == 9_000_000, "The shared inlet and pump tank must start full");
@@ -5661,8 +5791,15 @@ public final class ProductionLineGameTests {
         var reloadedPump = reloaded.graph.nodes.get(2);
         var remaining = reloadedPump.devices().groups.firstEntry().getValue();
         helper.assertTrue(!reloaded.frozen() && remaining.count() == 6 && remaining.batch != null && remaining.batch.participants() == 6
-              && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloadedPump.output().reserved() == 6,
+              && remaining.batch.state().buckets().getOrDefault(1, 0) == 3 && reloadedPump.output().reserved() == 6
+              && reloadedPump.input().amount() == 3_700,
               "Retrieval discarded the surviving machines' progress or corrupted reservations");
+        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.error.remove_buffer"),
+              "The final machines must keep their stock and running batch when removal would leave zero storage");
+        remaining.batch.advance(6, 1);
+        remaining.batch = null;
+        reloadedPump.input().extract(reloadedPump.input().amount(), false);
+        reloadedPump.output().extract(reloadedPump.output().amount(), false);
         helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().getCount() == 6 && reloadedPump.devices().groups.isEmpty() && reloadedPump.output().reserved() == 0,
               "The remaining machines did not come off on the next click");

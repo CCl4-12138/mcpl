@@ -512,7 +512,7 @@ final class DeviceBay {
     long bufferCapacity(long perChannel, Map<Group, Integer> removals) {
         long operations = groups.values().stream().mapToLong(group ->
               (long) (group.count() - removals.getOrDefault(group, 0)) * group.operationsPerDevice()).sum();
-        return perChannel * Math.max(1, operations);
+        return perChannel * operations;
     }
 
     long bufferCapacity(GraphDefinition.Port port, long perChannel) {
@@ -527,7 +527,7 @@ final class DeviceBay {
                   : group.spec().advancedPump() && !port.input() ? 10_000_000L : perChannel * group.operationsPerDevice();
             capacity += (group.count() - removals.getOrDefault(group, 0)) * perDevice;
         }
-        return capacity > 0 ? capacity : perChannel;
+        return capacity;
     }
 
     long capacity() { return host.deviceCapacity(); }

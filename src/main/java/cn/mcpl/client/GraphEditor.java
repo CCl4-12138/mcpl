@@ -334,6 +334,10 @@ final class GraphEditor {
     private void connect(GraphPanel.PortPin target) {
         var from = source.node();
         var to = target.node();
+        if (from.external() && to.external()) {
+            message("mcpl.graph.draft_port_to_port");
+            return;
+        }
         if (from.id() == to.id() || source.port().media().stream().noneMatch(target.port().media()::contains)) {
             message("mcpl.graph.incompatible");
             return;

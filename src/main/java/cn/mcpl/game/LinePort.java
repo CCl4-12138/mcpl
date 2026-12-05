@@ -12,11 +12,11 @@ import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
 /** An externally accessible inventory and its relative face binding. */
-public record LinePort(String key, TransmissionType medium, RelativeSide face, boolean input, long initialCapacity,
+public record LinePort(String key, TransmissionType medium, RelativeSide face, boolean input,
                        @Nullable Supplier<Fluid> fluidType, @Nullable Supplier<Holder<Chemical>> chemicalType,
                        @Nullable Supplier<ItemStack> itemType) {
     public static final LinePort ENERGY = new LinePort("energy", TransmissionType.ENERGY, RelativeSide.BACK,
-          true, 1_000_000, null, null, null);
+          true, null, null, null);
 
     public @Nullable Fluid fluid() { return fluidType == null ? null : fluidType.get(); }
     public @Nullable Holder<Chemical> chemical() { return chemicalType == null ? null : chemicalType.get(); }

@@ -216,6 +216,7 @@ public final class GraphDraft {
             order = GraphDefinition.topologicalOrder(nodes, links);
             nodes.forEach(node -> definitions.put(node.id(), node));
             for (var link : links) {
+                GraphDefinition.requireMachineLink(definitions.get(link.from()), definitions.get(link.to()));
                 incoming.computeIfAbsent(link.to(), ignored -> new ArrayList<>()).add(link);
                 outgoing.computeIfAbsent(link.from(), ignored -> new ArrayList<>()).add(link);
             }

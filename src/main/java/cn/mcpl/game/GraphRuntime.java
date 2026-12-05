@@ -111,7 +111,7 @@ final class GraphRuntime {
                 Tank tank;
                 var oldPort = retain ? old.definition().port(port.id()) : null;
                 if (node.external()) {
-                    tank = port.material().newTank(() -> portStorage.capacity(node.id(), baseCapacity), Integer.MAX_VALUE);
+                    tank = port.material().newTank(() -> portStorage.capacity(node.id()), Integer.MAX_VALUE);
                     if (sameStores) tank.restore(old.tanks().get(port.id()).amount());
                 } else if (machine != null) tank = port.input() ? machine.input : machine.output;
                 else if (oldPort != null && oldPort.material().equals(port.material())) tank = old.tanks().get(port.id());

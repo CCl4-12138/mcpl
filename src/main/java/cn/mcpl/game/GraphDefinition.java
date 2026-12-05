@@ -281,11 +281,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         var seen = new HashSet<Link>();
         for (Link link : links) {
             Node from = byId.get(link.from()), to = byId.get(link.to());
+            if (from != null && to != null) requireMachineLink(from, to);
             if (from == null || to == null || from == to || !seen.add(link.withPriority(0)) || !validLink(from, to, link)) {
                 throw new IllegalArgumentException("Invalid link " + link.from() + "/" + link.fromPort() + " → " + link.to() + "/" + link.toPort());
             }
         }
         topologicalOrder(nodes, links);
+    }
+
+    static void requireMachineLink(Node from, Node to) {
+        if (from.external() && to.external()) throw new GraphDraft.Problem("mcpl.graph.draft_port_to_port", to.id());
     }
 
     private static boolean validLink(Node from, Node to, Link link) {
@@ -429,7 +434,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     public List<LinePort> energyPorts() {
         return orderedEnergyFaces().stream().map(face -> new LinePort(LinePort.ENERGY.key(), LinePort.ENERGY.medium(), face, true,
-              LinePort.ENERGY.initialCapacity(), null, null, null)).toList();
+              null, null, null)).toList();
     }
 
     public List<LinePort> materialPorts() {
@@ -437,7 +442,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             var material = node.externalPort().material();
             boolean input = node.kind() == Kind.INPUT;
             return new LinePort(Integer.toString(node.id()), material.medium().transmission, node.side(), input,
-                  bufferCapacity(material), material.medium() == Medium.FLUID ? material::fluid : null,
+                  material.medium() == Medium.FLUID ? material::fluid : null,
                   material.medium() == Medium.CHEMICAL ? material::chemical : null,
                   material.medium() == Medium.ITEM ? material::item : null);
         }).toList();
