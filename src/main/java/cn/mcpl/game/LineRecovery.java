@@ -11,9 +11,11 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import org.jetbrains.annotations.Nullable;
 
@@ -91,6 +93,29 @@ final class LineRecovery {
         var copy = stored.copy();
         ItemStack remainder = access.fluid() != null ? feedFluid(host, access, copy) : feedChemical(host, access, copy);
         return remainder.isEmpty() ? stored : remainder;
+    }
+
+    private static @Nullable Access outputAccess(LineBlockEntity host, TankContainerSlots.Slot slot) {
+        var access = graphAccess(host, slot.selection(), slot.tower());
+        return access != null && !TankContainerSlots.input(access.definition(), access.port()) && access.port().material().known() ? access : null;
+    }
+
+    private static boolean waitsForBucket(Access access, ItemStack container, long stock) {
+        return container.is(Items.BUCKET) && stock < FluidType.BUCKET_VOLUME && access.fluid() != null
+              && access.tank().capacity() >= FluidType.BUCKET_VOLUME
+              && simulateContainerFill(access, container, FluidType.BUCKET_VOLUME) == FluidType.BUCKET_VOLUME;
+    }
+
+    static @Nullable Tank waitingForBucket(LineBlockEntity host, TankContainerSlots.Slot slot, ItemStack container) {
+        var access = outputAccess(host, slot);
+        return access != null && waitsForBucket(access, container, access.tank().amount()) ? access.tank() : null;
+    }
+
+    static long reserveForContainer(LineBlockEntity host, TankContainerSlots.Slot slot, ItemStack container, Tank tank, long stock) {
+        var access = outputAccess(host, slot);
+        if (access == null || access.tank() != tank || stock <= 0) return 0;
+        if (waitsForBucket(access, container, stock)) return stock;
+        return Math.clamp(simulateContainerFill(access, container, stock), 0, stock);
     }
 
     private static boolean hasFeedMaterial(LineBlockEntity host, Access access, ItemStack container) {

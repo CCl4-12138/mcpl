@@ -1026,7 +1026,7 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void machineContainerDoesNotTakeProductBeforeTheDownstreamMachine(GameTestHelper helper) {
+    public static void machineContainerFillsBeforeTransferringToTheDownstreamMachine(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -1044,8 +1044,63 @@ public final class ProductionLineGameTests {
         LineBlockEntity.tick(helper.getLevel(), line.getBlockPos(), line.getBlockState(), line);
         long received = infuser.input().amount();
         long packaged = line.containerSlots.stack(slot).getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.item()).getChemicalInTank(0).getAmount();
-        helper.assertTrue(received > 0 && received + packaged + separator.output().amount() == 50,
-              "The slot took material ahead of the internal link or lost product");
+        helper.assertTrue(received == 0 && packaged == 50 && separator.output().amount() == 0,
+              "The machine container did not receive the product first");
+        LineRecovery.graphContainer(line, selection, 0, ItemStack.EMPTY, ignored -> {});
+        separator.output().insert(50, false);
+        LineBlockEntity.tick(helper.getLevel(), line.getBlockPos(), line.getBlockState(), line);
+        helper.assertTrue(infuser.input().amount() == 50, "The downstream link did not resume after taking the container");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void machineBucketAccumulatesProductBeforeSendingSurplusToOutlets(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var pump = LineBlueprint.builtin("fusion_fuel").graph().nodes().get(1);
+        var product = pump.port(GraphDefinition.OUT);
+        var outlet = external(3, false, product.material(), "front", 160, 100);
+        var second = external(4, false, product.material(), "back", 180, 120);
+        var simulate = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        for (boolean direct : new boolean[]{true, false}) {
+            helper.setBlock(pos, Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            LineBlockEntity line = helper.getBlockEntity(pos);
+            var nodes = direct ? List.of(pump, outlet) : List.of(pump, outlet, second);
+            var links = direct ? List.of(new GraphDefinition.Link(2, 3)) : List.of(new GraphDefinition.Link(2, 3), new GraphDefinition.Link(2, 4));
+            line.replaceGraph(new GraphDefinition("Bucket priority", nodes, links));
+            int selection = pump.portSelection(product);
+            int outletSelection = outlet.portSelection(outlet.externalPort());
+            var slot = new TankContainerSlots.Slot(selection, 0);
+            var outletPipe = line.fluidPort(outlet.side().getDirection(line.facing()));
+            var output = line.graph.nodes.get(pump.id()).output();
+            helper.assertTrue((line.graph.directPort(outlet.id()) != null) == direct, "Did not create the intended outlet layout");
+            if (direct) {
+                helper.assertTrue(LineRecovery.graphContainer(line, outletSelection, 0, new ItemStack(Items.BUCKET), ignored -> {}).isEmpty(),
+                      "Could not install the outlet bucket before the machine bucket");
+            }
+            helper.assertTrue(LineRecovery.graphContainer(line, selection, 0, new ItemStack(Items.BUCKET), ignored -> {}).isEmpty(),
+                  "Could not install the machine bucket");
+            output.insert(400, false);
+            LineBlockEntity.tick(helper.getLevel(), line.getBlockPos(), line.getBlockState(), line);
+            helper.assertTrue(output.amount() == 400 && line.containerSlots.stack(slot).is(Items.BUCKET)
+                  && outletPipe.drain(2_000, simulate).isEmpty() && outletPipe.drain(2_000, execute).isEmpty(),
+                  "A graph link or pipe took stock from a waiting bucket");
+            output.insert(850, false);
+            LineBlockEntity.tick(helper.getLevel(), line.getBlockPos(), line.getBlockState(), line);
+            helper.assertTrue(line.containerSlots.stack(slot).is(product.material().fluid().getBucket()),
+                  "The machine bucket did not fill before the outlet");
+            if (direct) {
+                var outletSlot = new TankContainerSlots.Slot(outletSelection, 0);
+                helper.assertTrue(line.containerSlots.stack(outletSlot).is(Items.BUCKET) && output.amount() == 250,
+                      "The shared outlet bucket filled ahead of the machine bucket");
+                LineRecovery.graphContainer(line, outletSelection, 0, ItemStack.EMPTY, ignored -> {});
+                helper.assertTrue(outletPipe.drain(2_000, execute).getAmount() == 250, "The surplus did not become available to the pipe");
+            } else {
+                helper.assertTrue(output.amount() == 0 && line.graph.portTank(outlet.id()).amount() + line.graph.portTank(second.id()).amount() == 250,
+                      "The graph did not send precisely the surplus to the buffered outlets");
+            }
+        }
         helper.succeed();
     }
 

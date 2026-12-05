@@ -137,11 +137,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     private void runTick(Level level) {
         if (frozen()) return;
-        boolean transferContainers = !containerSlots.isEmpty() && canRun();
-        if (transferContainers) containerSlots.tick(this, true);
+        if (!containerSlots.isEmpty() && canRun()) containerSlots.tick(this);
         graph.tick(this, level);
-        // Give the graph's links first access to machine output before filling containers.
-        if (transferContainers) containerSlots.tick(this, false);
     }
 
     boolean energyFits(long capacity, long added) {
@@ -522,7 +519,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     private long extractPort(LinePort port, long amount, boolean simulate) {
         Tank tank = tank(port);
-        long taken = tank.extract(amount, simulate);
+        long reserved = canRun() ? containerSlots.reservedForContainers(this, tank) : 0;
+        long taken = tank.extract(reserved == 0 ? amount : Math.min(amount, tank.amount() - reserved), simulate);
         if (!simulate && taken > 0) {
             graph.recordPortMovement(this, nodeId(port), tank, taken);
             graph.recordExtraction(nodeId(port), taken);

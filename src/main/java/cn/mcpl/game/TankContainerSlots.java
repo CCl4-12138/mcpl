@@ -1,7 +1,11 @@
 package cn.mcpl.game;
 
+import cn.mcpl.core.Tank;
+import cn.mcpl.game.GraphDefinition.Kind;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -9,6 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 
 final class TankContainerSlots {
@@ -75,8 +80,37 @@ final class TankContainerSlots {
         return installed.keySet().stream().anyMatch(slot -> slot.node() == node && slot.tower() == tower);
     }
 
-    void tick(LineBlockEntity host, boolean inputs) {
-        installed.replaceAll((slot, container) -> LineRecovery.transferContainer(host, slot, container, inputs));
+    void tick(LineBlockEntity host) {
+        installed.replaceAll((slot, container) -> LineRecovery.transferContainer(host, slot, container, true));
+        collectOutputs(host, Kind.MACHINE);
+        collectOutputs(host, Kind.OUTPUT);
+    }
+
+    private void collectOutputs(LineBlockEntity host, Kind kind) {
+        installed.replaceAll((slot, container) -> host.graph.nodes.get(slot.node()).definition().kind() == kind
+              ? LineRecovery.transferContainer(host, slot, container, false) : container);
+    }
+
+    Set<Tank> waitingForBuckets(LineBlockEntity host) {
+        if (installed.isEmpty()) return Set.of();
+        var waiting = new HashSet<Tank>();
+        installed.forEach((slot, container) -> {
+            if (!container.is(Items.BUCKET)) return;
+            Tank tank = LineRecovery.waitingForBucket(host, slot, container);
+            if (tank != null) waiting.add(tank);
+        });
+        return waiting;
+    }
+
+    long reservedForContainers(LineBlockEntity host, Tank tank) {
+        long stock = tank.amount();
+        if (stock == 0 || installed.isEmpty()) return 0;
+        long reserved = 0;
+        for (var entry : installed.entrySet()) {
+            reserved += LineRecovery.reserveForContainer(host, entry.getKey(), entry.getValue(), tank, stock - reserved);
+            if (reserved == stock) break;
+        }
+        return reserved;
     }
 
     CompoundTag save(HolderLookup.Provider registries) {

@@ -75,13 +75,13 @@ final class GraphTransport {
         return new Tier(List.copyOf(bySource.values()), List.copyOf(byTarget.values()), edges.size());
     }
 
-    boolean transfer(LineBlockEntity host, long[] moved) {
+    boolean transfer(LineBlockEntity host, long[] moved, Set<Tank> waitingForBuckets) {
         if (tiers.isEmpty()) return false;
         Arrays.fill(batchLimits, Long.MAX_VALUE);
         if (!batchLimited.isEmpty()) reserveBatches(host);
         boolean transferred = false;
-        for (var tier : tiers) transferred |= transfer(tier, moved, false);
-        if (!batchLimited.isEmpty()) for (var tier : tiers) transferred |= transfer(tier, moved, true);
+        for (var tier : tiers) transferred |= transfer(tier, moved, false, waitingForBuckets);
+        if (!batchLimited.isEmpty()) for (var tier : tiers) transferred |= transfer(tier, moved, true, waitingForBuckets);
         if (transferred) for (var tier : tiers) {
             for (var edges : tier.sources()) advance(edges, moved, 0);
             for (var edges : tier.sinks()) advance(edges, moved, 1);
@@ -89,7 +89,7 @@ final class GraphTransport {
         return transferred;
     }
 
-    private boolean transfer(Tier tier, long[] moved, boolean fillBuffers) {
+    private boolean transfer(Tier tier, long[] moved, boolean fillBuffers, Set<Tank> waitingForBuckets) {
         boolean anyMoved = false;
         // A round exhausts an eligible source or fills a destination. Re-propose unaccepted stock to the remaining destinations.
         for (int round = 0; round < tier.size(); round++) {
@@ -101,7 +101,9 @@ final class GraphTransport {
                 for (var incoming : sink) rooms[incoming.index()] = room;
             }
             Arrays.fill(offers, 0);
-            for (var edges : tier.sources()) offer(edges);
+            for (var edges : tier.sources()) {
+                if (!waitingForBuckets.contains(edges.getFirst().source())) offer(edges);
+            }
             boolean changed = false;
             for (var sink : tier.sinks()) changed |= accept(sink, moved);
             if (!changed) break;

@@ -239,10 +239,11 @@ final class GraphRuntime {
         System.arraycopy(directMoved, 0, moved, 0, moved.length);
         java.util.Arrays.fill(directMoved, 0);
         if (host.canRun()) {
-            if (transport.transfer(host, moved)) host.setChanged();
+            var waitingForBuckets = host.containerSlots.waitingForBuckets(host);
+            if (transport.transfer(host, moved, waitingForBuckets)) host.setChanged();
             checkPortStorage(host);
             for (var output : overflowOutputs) {
-                if (ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
+                if (!waitingForBuckets.contains(output) && ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
             }
         }
         var power = new LinePower();
