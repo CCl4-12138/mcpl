@@ -149,8 +149,8 @@ final class LineMachinePanel {
 
                 @Override protected void drawContents(GuiGraphics graphics) {
                     int count = stackInfo(selected).count();
-                    if (count > 0) gui().renderItemWithOverlay(graphics, new ItemStack(type().item(selected)),
-                          relativeX + 1, relativeY + 1, 1, count == 1 ? null : Integer.toString(count));
+                    if (count > 0) LineScreen.renderSlotItem(gui(), graphics, new ItemStack(type().item(selected)),
+                          relativeX + 1, relativeY + 1, count == 1 ? null : Integer.toString(count));
                 }
             }
                   .hover(slot -> machineTooltip(selected)).setRenderHover(true)
@@ -206,13 +206,13 @@ final class LineMachinePanel {
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 6, 43) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 int count = balance(upgrade).getInt("active");
-                gui().renderItemWithOverlay(graphics, prototype, relativeX + 1, relativeY + 1, 1, Integer.toString(count));
+                LineScreen.renderSlotItem(gui(), graphics, prototype, relativeX + 1, relativeY + 1, Integer.toString(count));
             }
         }.hover(slot -> activeTooltip(upgrade)));
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 6, 97) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 int count = balance(upgrade).getInt("free");
-                gui().renderItemWithOverlay(graphics, prototype, relativeX + 1, relativeY + 1, 1, Integer.toString(count));
+                LineScreen.renderSlotItem(gui(), graphics, prototype, relativeX + 1, relativeY + 1, Integer.toString(count));
             }
         }.hover(slot -> stockTooltip(upgrade)).setRenderHover(true).click((element, mx, my) -> movePoolItem(screen, upgrade)));
     }
@@ -319,8 +319,8 @@ final class LineMachinePanel {
             @Override protected void drawContents(GuiGraphics graphics) {
                 CompoundTag preview = installer();
                 int stock = preview.getInt("stock");
-                if (stock > 0) gui().renderItemWithOverlay(graphics, new ItemStack(MekDevices.factoryInstaller(preview.getInt("from"))),
-                      relativeX + 1, relativeY + 1, 1, stock == 1 ? null : Integer.toString(stock));
+                if (stock > 0) LineScreen.renderSlotItem(gui(), graphics, new ItemStack(MekDevices.factoryInstaller(preview.getInt("from"))),
+                      relativeX + 1, relativeY + 1, stock == 1 ? null : Integer.toString(stock));
             }
         }
               .hover(slot -> List.of(Component.translatable("mcpl.factory.installer_help"),

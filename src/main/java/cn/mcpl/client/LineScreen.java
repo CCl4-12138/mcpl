@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.Supplier;
 import mekanism.client.SpecialColors;
 import mekanism.client.gui.GuiMekanism;
+import mekanism.client.gui.IGuiWrapper;
 import mekanism.client.gui.element.GuiInsetElement;
 import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
@@ -34,6 +35,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT)
@@ -44,6 +46,27 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     static Tooltip adjustmentTooltip() {
         return Tooltip.create(Component.translatable("mcpl.control.adjustment_step"));
+    }
+
+    static void renderSlotItem(IGuiWrapper gui, GuiGraphics graphics, ItemStack stack, int x, int y, @Nullable String count) {
+        var font = gui.font();
+        int width = count == null ? 0 : font.width(count);
+        if (width + 1 <= 16) {
+            gui.renderItemWithOverlay(graphics, stack, x, y, 1, count);
+            return;
+        }
+        gui.renderItemWithOverlay(graphics, stack, x, y, 1, null);
+        float scale = 16F / (width + 1);
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            // Match Mek's slot decoration layer, above the icon and below popup windows.
+            pose.translate(x + 16, y + 16, 175);
+            pose.scale(scale, scale, 1);
+            graphics.drawString(font, count, -width - 1, -font.lineHeight, 0xffffff, true);
+        } finally {
+            pose.popPose();
+        }
     }
 
     private enum Page { CONTROLLER, FLOW, EDIT, MACHINE, TOWER }
@@ -154,7 +177,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, port.id());
                 if (item.isEmpty() || count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
-                gui().renderItemWithOverlay(graphics, item, relativeX + 1, relativeY + 1, 1, Long.toString(count));
+                renderSlotItem(gui(), graphics, item, relativeX + 1, relativeY + 1, Long.toString(count));
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
@@ -318,6 +341,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);
+    }
+
+    @Override protected void renderTooltip(GuiGraphics graphics, int x, int y) {
+        super.renderTooltip(graphics, x, y);
         if (!getWindows().isEmpty()) return;
         if (page == Page.EDIT) editor.tooltip(graphics, x, y);
         if (page == Page.FLOW) GraphPanel.diagnosticsTooltip(graphics, font, menu, leftPos, topPos, x, y);
