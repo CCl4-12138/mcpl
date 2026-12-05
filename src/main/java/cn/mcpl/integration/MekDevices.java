@@ -157,6 +157,12 @@ public final class MekDevices {
         }
 
         public boolean supports(int tier, Upgrade upgrade) {
+            Upgrade prerequisite = empoweredPrerequisite(upgrade);
+            if (prerequisite != null) {
+                if (!available(tier) || !supports(tier, prerequisite) || !(item(tier) instanceof BlockItem block)) return false;
+                var attributes = Attribute.get(block.getBlock(), AttributeUpgradeSupport.class);
+                return attributes != null && attributes.supportedUpgrades().contains(upgrade);
+            }
             if (tier == DeviceGroup.ADVANCED_PUMP_VARIANT) {
                 return available(tier) && (upgrade == Upgrade.SPEED || upgrade == Upgrade.ENERGY || upgrade == Upgrade.FILTER
                       || isMembraneUpgrade(upgrade));
@@ -180,6 +186,8 @@ public final class MekDevices {
             return path.equals(spec.type()) && available(spec.tier())
                   && validLevel(spec.tier(), Upgrade.SPEED, spec.speed()) && validLevel(spec.tier(), Upgrade.ENERGY, spec.energy())
                   && validLevel(spec.tier(), Upgrade.CHEMICAL, spec.chemical())
+                  && validLevel(spec.tier(), empoweredSpeed(), spec.empoweredSpeed())
+                  && validLevel(spec.tier(), empoweredEnergy(), spec.empoweredEnergy())
                   && (!spec.filter() || supports(spec.tier(), Upgrade.FILTER)) && (!spec.muffling() || supports(spec.tier(), Upgrade.MUFFLING))
                   && (!spec.membrane() || supports(spec.tier(), UpgradeItems.MEMBRANE))
                   && (spec.stack() == 0 || stackingUpgrade() != null && spec.stack() <= upgradeLimit(stackingUpgrade())
@@ -187,7 +195,7 @@ public final class MekDevices {
         }
 
         private boolean validLevel(int tier, Upgrade upgrade, int level) {
-            return level == 0 || level <= upgradeLimit(upgrade) && supports(tier, upgrade);
+            return level == 0 || upgrade != null && level <= upgradeLimit(upgrade) && supports(tier, upgrade);
         }
 
         public Spec spec(int speed, int energy, boolean filtering, boolean quiet) {
@@ -280,7 +288,9 @@ public final class MekDevices {
         Spec spec = new Spec(type.key(), upgrade.getUpgradeCount(Upgrade.SPEED), upgrade.getUpgradeCount(Upgrade.ENERGY),
               upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0, tier,
               upgrade.getUpgradeCount(Upgrade.CHEMICAL), stacking == null ? 0 : upgrade.getUpgradeCount(stacking),
-              membrane != null && upgrade.getUpgradeCount(membrane) != 0);
+              membrane != null && upgrade.getUpgradeCount(membrane) != 0,
+              empoweredSpeed() == null ? 0 : upgrade.getUpgradeCount(empoweredSpeed()),
+              empoweredEnergy() == null ? 0 : upgrade.getUpgradeCount(empoweredEnergy()));
         if (!type.valid(spec)) throw new IllegalArgumentException("mcpl.error.upgrades");
         long energy = 0;
         var attached = stack.get(MekanismDataComponents.ATTACHED_ENERGY);
@@ -305,6 +315,7 @@ public final class MekDevices {
               MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
         for (var entry : stack.getComponentsPatch().entrySet()) {
             if (tier > 0 && tier <= MekAddonFactories.MAX_TIER && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
+            if (MekEmpowered.isInserterConfig(entry.getKey())) continue;
             if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
         }
     }
@@ -325,6 +336,8 @@ public final class MekDevices {
         if (spec.muffling()) map.put(Upgrade.MUFFLING, 1);
         if (spec.stack() > 0) map.put(stackingUpgrade(), spec.stack());
         if (spec.membrane()) map.put(UpgradeItems.MEMBRANE, 1);
+        if (spec.empoweredSpeed() > 0) map.put(empoweredSpeed(), spec.empoweredSpeed());
+        if (spec.empoweredEnergy() > 0) map.put(empoweredEnergy(), spec.empoweredEnergy());
         return map;
     }
 
@@ -332,12 +345,15 @@ public final class MekDevices {
         return switch (upgrade) {
             case SPEED, ENERGY, CHEMICAL -> upgrade.getMax();
             case FILTER, MUFFLING -> 1;
-            default -> isStackingUpgrade(upgrade) ? Math.min(8, upgrade.getMax()) : isMembraneUpgrade(upgrade) ? 1 : 0;
+            default -> empoweredPrerequisite(upgrade) != null ? upgrade.getMax()
+                  : isStackingUpgrade(upgrade) ? Math.min(8, upgrade.getMax()) : isMembraneUpgrade(upgrade) ? 1 : 0;
         };
     }
 
     public static Spec withUpgrade(Spec spec, Upgrade upgrade, int level) {
-        return switch (upgrade) {
+        if (upgrade == empoweredSpeed()) return spec.withEmpowered(level, spec.empoweredEnergy());
+        if (upgrade == empoweredEnergy()) return spec.withEmpowered(spec.empoweredSpeed(), level);
+        Spec updated = switch (upgrade) {
             case SPEED -> new Spec(spec.type(), level, spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
             case ENERGY -> new Spec(spec.type(), spec.speed(), level, spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), spec.stack(), spec.membrane());
             case CHEMICAL -> new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), level, spec.stack(), spec.membrane());
@@ -351,6 +367,7 @@ public final class MekDevices {
                 yield new Spec(spec.type(), spec.speed(), spec.energy(), spec.filter(), spec.muffling(), spec.tier(), spec.chemical(), level, spec.membrane());
             }
         };
+        return updated.withEmpowered(spec.empoweredSpeed(), spec.empoweredEnergy());
     }
 
     public static Map<Upgrade, Item> upgradeItems() {
@@ -359,6 +376,25 @@ public final class MekDevices {
 
     public static boolean isStackingUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == stackingUpgrade(); }
     public static boolean isMembraneUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == UpgradeItems.MEMBRANE; }
+    public static Upgrade empoweredSpeed() { return MekEmpowered.speed(); }
+    public static Upgrade empoweredEnergy() { return MekEmpowered.energy(); }
+
+    public static Upgrade empoweredPrerequisite(Upgrade upgrade) {
+        if (upgrade == null || !MekEmpowered.LOADED) return null;
+        if (upgrade == empoweredSpeed()) return Upgrade.SPEED;
+        return upgrade == empoweredEnergy() ? Upgrade.ENERGY : null;
+    }
+
+    public static boolean eligibleForEmpowered(Spec spec, Upgrade upgrade) {
+        Upgrade prerequisite = empoweredPrerequisite(upgrade);
+        return prerequisite == null || (prerequisite == Upgrade.SPEED ? spec.speed() : spec.energy()) >= prerequisite.getMax();
+    }
+
+    public static Spec clearIneligibleEmpowered(Spec spec) {
+        if (!MekEmpowered.LOADED) return spec;
+        int speed = MekEmpowered.effectiveSpeed(spec), energy = MekEmpowered.effectiveEnergy(spec);
+        return speed == spec.empoweredSpeed() && energy == spec.empoweredEnergy() ? spec : spec.withEmpowered(speed, energy);
+    }
 
     private static Upgrade stackingUpgrade() { return UpgradeItems.STACK; }
 
@@ -378,6 +414,10 @@ public final class MekDevices {
             items.put(Upgrade.MUFFLING, MekanismItems.MUFFLING_UPGRADE.get());
             if (STACK != null && MekAddonFactories.stackingItem() != Items.AIR) items.put(STACK, MekAddonFactories.stackingItem());
             if (MEMBRANE != null && MekAddonFactories.ionicMembraneItem() != Items.AIR) items.put(MEMBRANE, MekAddonFactories.ionicMembraneItem());
+            if (MekEmpowered.LOADED) {
+                items.put(empoweredSpeed(), BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath(MekEmpowered.ID, "upgrade_empowered_speed")));
+                items.put(empoweredEnergy(), BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath(MekEmpowered.ID, "upgrade_empowered_energy")));
+            }
             return Map.copyOf(items);
         }
     }
@@ -389,12 +429,15 @@ public final class MekDevices {
     public static long pumpOperations(Spec spec) {
         if (!MekUpgradeMath.unleashed() || spec.advancedPump()) return 1;
         double ticks = MekUpgradeMath.ticks(spec, 19);
+        if (MekEmpowered.LOADED) return ticks < 1 ? Math.min(1L + MekEmpowered.pumpExtraOperations(), (long) (1 / ticks)) : 1;
         // The base Mek pump performs the normal update before Unleashed runs its extra updates.
         return ticks < 1 ? 1 + (long) Math.min(Integer.MAX_VALUE, 1 / ticks) : 1;
     }
 
     public static int pumpHeavyWaterAmount(Spec spec) {
-        return spec.advancedPump() ? AdvancedPumpConfig.HEAVY_WATER.getAsInt() : MekanismConfig.general.pumpHeavyWaterAmount.get();
+        int amount = spec.advancedPump() ? AdvancedPumpConfig.HEAVY_WATER.getAsInt() : MekanismConfig.general.pumpHeavyWaterAmount.get();
+        int level = MekEmpowered.LOADED ? MekEmpowered.effectiveSpeed(spec) : 0;
+        return level == 0 ? amount : (int) (amount * (1 + 8.0 * level / empoweredSpeed().getMax()));
     }
 
     private static final class AdvancedPumpConfig {
@@ -457,10 +500,14 @@ public final class MekDevices {
 
     public static long immediateOperations(Spec spec) {
         double base = spec.large() ? 4.0 * Math.max(1, spec.speed()) : 1;
+        if (MekEmpowered.LOADED) return (long) base * MekEmpowered.operationBaseline(spec);
         return (long) Math.scalb(base, spec.speed());
     }
 
-    public static long solarParallelism(Spec spec) { return spec.large() ? (long) Math.scalb(1.0, spec.speed()) : 1; }
+    public static long solarParallelism(Spec spec) {
+        if (!spec.large()) return 1;
+        return MekEmpowered.LOADED ? MekEmpowered.operationBaseline(spec) : (long) Math.scalb(1.0, spec.speed());
+    }
 
     public static long largeTankCapacity(Type type, boolean input) { return MekLargeMachines.tankCapacity(type, input); }
 
@@ -483,7 +530,28 @@ public final class MekDevices {
     public static long stepCost(Type type, Spec spec, long recipeEnergy) {
         var energy = spec.tier() == 0 ? null : type.variantEnergy(spec);
         long base = spec.tier() == 0 ? baseUsage(type) : energy == null ? 0 : energy.getUsage();
-        return MekUpgradeMath.stepCost(Math.addExact(base, recipeEnergy), spec);
+        long cost = MekUpgradeMath.stepCost(Math.addExact(base, recipeEnergy), spec);
+        return MekEmpowered.LOADED ? empoweredStepCost(type, spec, cost) : cost;
+    }
+
+    public static long separatorStepCost(Spec spec, long base) {
+        return MekEmpowered.LOADED && spec.large() ? empoweredStepCost(Type.SEPARATOR, spec, base) : base;
+    }
+
+    private static long empoweredStepCost(Type type, Spec spec, long cost) {
+        if (cost == 0) return 0;
+        if (spec.large()) {
+            long tank = switch (type) {
+                case SEPARATOR -> 24_000_000;
+                case ROTARY -> 10_000_000;
+                case INFUSER -> 5_000_000;
+                case PIGMENT_MIXER -> 1_000;
+                default -> 0;
+            };
+            if (tank > 0) cost = (long) MekEmpowered.largeEnergyCost(spec, cost, tank, immediateOperations(spec));
+        }
+        long capacity = type.capacity(spec);
+        return capacity > 0 ? Math.min(cost, capacity) : cost;
     }
 
     private static long baseUsage(Type type) {

@@ -443,7 +443,13 @@ final class LineMachinePanel {
     private CompoundTag installer() { return state().getCompound("installers"); }
     private CompoundTag balance(Upgrade upgrade) { return pool().getCompound(upgrade.getSerializedName()); }
     private CompoundTag target(Upgrade upgrade) { return balance(upgrade).getCompound("target"); }
-    private int eligible(Upgrade upgrade) { return balance(upgrade).getInt("eligible"); }
+    private int eligible(Upgrade upgrade) {
+        Upgrade prerequisite = MekDevices.empoweredPrerequisite(upgrade);
+        if (prerequisite == null) return balance(upgrade).getInt("eligible");
+        var plan = pendingPlan(prerequisite);
+        if (plan == null) return balance(upgrade).getInt("qualified");
+        return plan.level() == MekDevices.upgradeLimit(prerequisite) ? Math.min(plan.count(), balance(upgrade).getInt("eligible")) : 0;
+    }
 
     private record UpgradePlan(int count, int level) {
         long required() { return (long) count * level; }
@@ -560,6 +566,9 @@ final class LineMachinePanel {
         var plan = pendingPlan(upgrade);
         var tooltip = new ArrayList<Component>();
         tooltip.add(upgradeName(upgrade));
+        Upgrade prerequisite = MekDevices.empoweredPrerequisite(upgrade);
+        if (prerequisite != null) tooltip.add(Component.translatable("mcpl.pool.empowered_requirement",
+              upgradeName(prerequisite), MekDevices.upgradeLimit(prerequisite), eligible(upgrade)));
         tooltip.add(Component.translatable("mcpl.pool.slot_help"));
         if (plan == null) tooltip.add(Component.translatable("mcpl.pool.no_plan"));
         else {

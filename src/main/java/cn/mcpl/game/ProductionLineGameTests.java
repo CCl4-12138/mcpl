@@ -1818,6 +1818,24 @@ public final class ProductionLineGameTests {
         helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 1_000
               && DeviceBay.readSpec(DeviceBay.writeSpec(fitted)).equals(fitted),
               "A fitted pump must consume one bucket of feed and produce one bucket of fuel");
+        var reinforcedSpeed = MekDevices.empoweredSpeed();
+        var reinforcedEnergy = MekDevices.empoweredEnergy();
+        if (reinforcedSpeed != null && Type.PUMP.supports(variant, reinforcedSpeed) && Type.PUMP.supports(variant, reinforcedEnergy)) {
+            var targets = List.of(new UpgradeTarget(Upgrade.SPEED, 1, Upgrade.SPEED.getMax()),
+                  new UpgradeTarget(Upgrade.ENERGY, 1, Upgrade.ENERGY.getMax()), new UpgradeTarget(reinforcedSpeed, 1, reinforcedSpeed.getMax()),
+                  new UpgradeTarget(reinforcedEnergy, 1, reinforcedEnergy.getMax()));
+            var devices = conversion.devices();
+            for (var target : targets) {
+                helper.assertTrue(devices.deposit(Type.PUMP, target.upgrade(), new ItemStack(MekDevices.upgradeItems().get(target.upgrade()), target.level()))
+                      == target.level(), "Could not fund upgraded membrane processing");
+            }
+            helper.assertTrue(devices.planNodeAllocations(Type.PUMP, targets).equals("mcpl.ok.maintained"), "Could not activate all pump upgrades");
+            conversion.input().insert(1_000, false);
+            restored.battery.add(restored.battery.capacity(), false);
+            restored.graph.tick(restored, level);
+            helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 2_000,
+                  "Empowered Speed must preserve the ionic membrane conversion ratio");
+        }
         helper.succeed();
     }
 
@@ -4184,6 +4202,124 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void empoweredUpgradePlanUsesEachDevicesFinalPrerequisites(GameTestHelper helper) {
+        var speed = MekDevices.empoweredSpeed();
+        var energy = MekDevices.empoweredEnergy();
+        if (speed == null || energy == null) {
+            helper.succeed();
+            return;
+        }
+        var position = new BlockPos(1, 1, 1);
+        var originalPos = new BlockPos(3, 1, 1);
+        var copy = new BlockPos(5, 1, 1);
+        placeGraph(helper, position, "enrichment");
+        helper.setBlock(copy, McplMod.CONTROLLER.get());
+        var type = Type.ENRICHER;
+        helper.setBlock(originalPos, ((BlockItem) type.item(1)).getBlock());
+        TileEntityMekanism original = helper.getBlockEntity(originalPos);
+        LineBlockEntity line = helper.getBlockEntity(position);
+        LineBlockEntity restored = helper.getBlockEntity(copy);
+        int ordinarySpeed = Upgrade.SPEED.getMax(), ordinaryEnergy = Upgrade.ENERGY.getMax();
+        original.getComponent().addUpgrades(Upgrade.SPEED, ordinarySpeed);
+        original.getComponent().addUpgrades(Upgrade.ENERGY, ordinaryEnergy);
+        original.getComponent().addUpgrades(speed, 4);
+        original.getComponent().addUpgrades(energy, 3);
+        var drop = Block.getDrops(original.getBlockState(), helper.getLevel(), original.getBlockPos(), original).getFirst();
+        var imported = MekDevices.read(drop);
+        helper.assertTrue(imported.spec().empoweredSpeed() == 4 && imported.spec().empoweredEnergy() == 3,
+              "The native factory drop must retain both kinds of empowered upgrades");
+        var bay = line.graph.nodes.get(2).devices();
+        helper.assertTrue(bay.installShared(drop, 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
+              && bay.withdrawable(type, speed) == 4 && bay.withdrawable(type, energy) == 3,
+              "Both grades must share the ordinary and empowered upgrade stocks");
+        helper.assertTrue(bay.planNodeAllocation(type, 1, speed, 4).equals("mcpl.error.empowered_prerequisite")
+              && bay.allocated(type, speed) == 0, "An unqualified device must not consume an empowered upgrade");
+        helper.assertTrue(bay.planNodeAllocations(type, List.of(new UpgradeTarget(energy, 1, 3),
+              new UpgradeTarget(Upgrade.SPEED, 1, ordinarySpeed), new UpgradeTarget(Upgrade.ENERGY, 1, ordinaryEnergy)))
+              .equals("mcpl.ok.maintained") && bay.qualified(speed) == 1 && bay.qualified(energy) == 1
+              && bay.allocated(type, speed) == 4 && bay.allocated(type, energy) == 3,
+              "One application must resolve both ordinary prerequisites before the empowered upgrades");
+        var registry = helper.getLevel().registryAccess();
+        restored.loadWithComponents(line.saveCustomOnly(registry), registry);
+        var loaded = restored.graph.nodes.get(2).devices();
+        helper.assertTrue(!restored.frozen() && loaded.allocated(type, speed) == 4 && loaded.allocated(type, energy) == 3,
+              "Both empowered allocations must survive save and load");
+        helper.assertTrue(loaded.planNodeAllocation(type, 1, Upgrade.SPEED, ordinarySpeed - 1).equals("mcpl.ok.maintained")
+              && loaded.allocated(type, speed) == 0 && loaded.withdrawable(type, speed) == 4 && loaded.allocated(type, energy) == 3,
+              "Lowering ordinary speed must refund empowered speed without changing empowered energy");
+        for (int tier : new int[]{0, 1}) loaded.forceStack(type, tier, 1, returned ->
+              helper.assertTrue(returned.getComponentsPatch().isEmpty(), "Recovered machines must be normalized"));
+        helper.assertTrue(loaded.count() == 0 && loaded.withdrawable(type, energy) == 3,
+              "Recovering the machines must refund the remaining empowered upgrades");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void empoweredCurvesMatchRealMachineCapacityPowerAndCycles(GameTestHelper helper) throws ReflectiveOperationException {
+        var empoweredSpeed = MekDevices.empoweredSpeed();
+        var empoweredEnergy = MekDevices.empoweredEnergy();
+        if (empoweredSpeed == null || empoweredEnergy == null) {
+            helper.succeed();
+            return;
+        }
+        var block = MekanismBlocks.ENRICHMENT_CHAMBER.get();
+        var original = (TileEntityMekanism) ((EntityBlock) block).newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
+        int ordinaryEnergy = Math.min(16, Upgrade.ENERGY.getMax());
+        original.getComponent().addUpgrades(Upgrade.SPEED, 8);
+        original.getComponent().addUpgrades(Upgrade.ENERGY, ordinaryEnergy);
+        var energyContainer = (mekanism.common.capabilities.energy.MachineEnergyContainer<?>) original.getEnergyContainers(null).getFirst();
+        helper.assertTrue(MekDevices.stepCost(Type.ENRICHER, Type.ENRICHER.spec(8, ordinaryEnergy, false, false))
+              == energyContainer.getEnergyPerTick(), "The ordinary offset must match the native 8 Speed and 16 Energy case");
+        for (Type type : DeviceBay.NODE_TYPES) {
+            for (int tier = 0; tier <= DeviceGroup.ADVANCED_PUMP_VARIANT; tier++) {
+                if (!type.available(tier)) continue;
+                var nativeBlock = ((BlockItem) type.item(tier)).getBlock();
+                var nativeTile = (TileEntityMekanism) ((EntityBlock) nativeBlock).newBlockEntity(BlockPos.ZERO, nativeBlock.defaultBlockState());
+                int speed = type.supports(tier, Upgrade.SPEED) ? Upgrade.SPEED.getMax() : 0;
+                int energy = type.supports(tier, Upgrade.ENERGY) ? Upgrade.ENERGY.getMax() : 0;
+                int reinforcedSpeed = type.supports(tier, empoweredSpeed) ? empoweredSpeed.getMax() : 0;
+                int reinforcedEnergy = type.supports(tier, empoweredEnergy) ? empoweredEnergy.getMax() : 0;
+                helper.assertTrue((reinforcedSpeed > 0) == (speed > 0 && nativeTile.supportsUpgrade(empoweredSpeed))
+                      && (reinforcedEnergy > 0) == (energy > 0 && nativeTile.supportsUpgrade(empoweredEnergy)),
+                      type + " tier " + tier + ": native reinforced upgrade support differs");
+                if (speed > 0) nativeTile.getComponent().addUpgrades(Upgrade.SPEED, speed);
+                if (energy > 0) nativeTile.getComponent().addUpgrades(Upgrade.ENERGY, energy);
+                if (reinforcedSpeed > 0) nativeTile.getComponent().addUpgrades(empoweredSpeed, reinforcedSpeed);
+                if (reinforcedEnergy > 0) nativeTile.getComponent().addUpgrades(empoweredEnergy, reinforcedEnergy);
+                var spec = type.spec(speed, energy, false, false).withTier(tier).withEmpowered(reinforcedSpeed, reinforcedEnergy);
+                String kind = type + " tier " + tier;
+                for (var container : nativeTile.getEnergyContainers(null)) {
+                    if (!(container instanceof mekanism.common.capabilities.energy.MachineEnergyContainer<?> machineEnergy)) continue;
+                    long cost = type == Type.SEPARATOR ? MekDevices.separatorStepCost(spec, machineEnergy.getBaseEnergyPerTick())
+                          : MekDevices.stepCost(type, spec);
+                    helper.assertTrue(type.capacity(spec) == machineEnergy.getMaxEnergy(), kind + ": native storage differs");
+                    helper.assertTrue(cost == machineEnergy.getEnergyPerTick(), kind + ": native unit cost " + machineEnergy.getEnergyPerTick() + ", controller " + cost);
+                }
+                if (speed > 0) {
+                    int ticks = MekanismUtils.getTicks(nativeTile, 200);
+                    helper.assertTrue(MekDevices.progressPeriod(spec, 200) == Math.max(1, ticks), kind + ": native duration differs");
+                }
+                if (type == Type.PUMP) {
+                    var output = nativeTile.getClass().getDeclaredMethod("getOutput", net.minecraft.world.level.material.Fluid.class, boolean.class);
+                    output.setAccessible(true);
+                    var heavyWater = (FluidStack) output.invoke(nativeTile, Fluids.WATER, true);
+                    helper.assertTrue(MekDevices.pumpHeavyWaterAmount(spec) == heavyWater.getAmount(), kind + ": native heavy-water yield differs");
+                }
+                if (spec.large() && type != Type.NUCLEOSYNTHESIZER) {
+                    var baseline = nativeTile.getClass().getDeclaredField("baselineMaxOperations");
+                    baseline.setAccessible(true);
+                    long expected = baseline.getInt(nativeTile);
+                    if (type != Type.ACTIVATOR) expected *= 4L * Math.max(1, speed);
+                    long actual = type == Type.ACTIVATOR ? MekDevices.solarParallelism(spec) : MekDevices.immediateOperations(spec);
+                    helper.assertTrue(expected == actual, kind + ": native parallelism " + expected + ", controller " + actual);
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void unleashedUpgradeCurvesMatchEverySupportedNativeDevice(GameTestHelper helper) {
         helper.assertTrue(new UpgradeTarget(Upgrade.SPEED, 64, Integer.MAX_VALUE).required() == 64L * Integer.MAX_VALUE,
               "Upgrade requirements must not wrap when an addon sets a high upgrade limit");
@@ -4409,10 +4545,10 @@ public final class ProductionLineGameTests {
         if (loaded) {
             var separator = Type.SEPARATOR.spec(0, 0, false, false).withTier(large);
             helper.assertTrue(MekDevices.immediateOperations(separator) == 4
-                  && MekDevices.immediateOperations(Type.SEPARATOR.spec(2, 0, false, false).withTier(large)) == 32,
+                  && (MekDevices.empoweredSpeed() != null || MekDevices.immediateOperations(Type.SEPARATOR.spec(2, 0, false, false).withTier(large)) == 32),
                   "Large separator must follow its native Speed upgrade curve");
             helper.assertTrue(Type.ACTIVATOR.supports(large, Upgrade.SPEED) && !Type.ACTIVATOR.supports(0, Upgrade.SPEED)
-                  && MekDevices.solarParallelism(Type.ACTIVATOR.spec(2, 0, false, false).withTier(large)) == 4
+                  && (MekDevices.empoweredSpeed() != null || MekDevices.solarParallelism(Type.ACTIVATOR.spec(2, 0, false, false).withTier(large)) == 4)
                   && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withTier(large), 1_000) == 64,
                   "The large activator and nucleosynthesizer must keep their native processing differences");
             withDeviceLimits(3, 10, () -> verifyLargeEquipment(helper, large));
@@ -4493,16 +4629,18 @@ public final class ProductionLineGameTests {
               "Could not install the downstream reaction chamber");
         reactor.input().insert(10, false);
         reactor.tanks().get(GraphRecipes.FLUID_IN).insert(1_000, false);
-        separator.input().insert(4L * operations, false);
+        separator.input().insert(2L * operations, false);
         line.battery.add(line.battery.capacity(), false);
-        long cost = 2 * ChemicalUtil.hydrogenEnergyDensity();
+        long cost = MekDevices.separatorStepCost(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT),
+              2 * ChemicalUtil.hydrogenEnergyDensity());
         long initialEnergy = line.battery.stored();
         var level = helper.getLevel();
         line.graph.tick(line, level);
-        helper.assertTrue(separator.input().amount() == 2L * operations && separator.output().amount() == 2L * operations
+        helper.assertTrue(separator.input().amount() == 0 && separator.output().amount() == 2L * operations
               && separator.tanks().get(GraphRecipes.SECONDARY).amount() == operations
               && line.battery.stored() == initialEnergy - cost * operations,
               "One tick must settle all 73,728 operations with exact water, products and energy");
+        separator.input().insert(2L * operations, false);
         line.graph.tick(line, level);
         var batch = reactor.devices().groups().iterator().next().batch;
         helper.assertTrue(separator.input().amount() == 0 && batch != null

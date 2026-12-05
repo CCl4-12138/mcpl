@@ -12,33 +12,38 @@ final class MekUpgradeMath {
 
     private MekUpgradeMath() {}
 
-    static boolean unleashed() { return UNLEASHED; }
+    static boolean unleashed() { return UNLEASHED || MekEmpowered.LOADED; }
 
     static double ticks(Spec spec, int baseTicks) {
-        return baseTicks * Math.pow(multiplier(), -fraction(spec.speed(), Upgrade.SPEED));
+        double ticks = baseTicks * Math.pow(multiplier(), -fraction(spec.speed(), Upgrade.SPEED));
+        return MekEmpowered.LOADED ? ticks / MekEmpowered.speedMultiplier(spec) : ticks;
     }
 
     static long progressOperations(Spec spec, int baseTicks, int batchSize) {
-        double rate = UNLEASHED ? Math.floor(1 / ticks(spec, baseTicks))
+        double rate = unleashed() ? Math.floor(1 / ticks(spec, baseTicks))
               : Math.pow(multiplier(), fraction(spec.speed(), Upgrade.SPEED)) / baseTicks;
         return (long) (Math.max(1, rate) * batchSize);
     }
 
     static long capacity(long base, Spec spec) {
-        return base == 0 ? 0 : checkedEnergy(base * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY)));
+        if (base == 0) return 0;
+        double capacity = base * Math.pow(multiplier(), fraction(spec.energy(), Upgrade.ENERGY));
+        return checkedEnergy(MekEmpowered.LOADED ? capacity * MekEmpowered.energyMultiplier(spec) : capacity);
     }
 
     static long stepCost(long base, Spec spec) {
         if (base == 0) return 0;
-        int energy = UNLEASHED ? Math.min(spec.energy(), Math.max(VANILLA_UPGRADE_COUNT, spec.speed())) : spec.energy();
+        double energy = MekEmpowered.LOADED ? MekEmpowered.ordinaryEnergyOffset(spec.speed(), spec.energy())
+              : UNLEASHED ? Math.min(spec.energy(), Math.max(VANILLA_UPGRADE_COUNT, spec.speed())) : spec.energy();
         double cost = base * Math.pow(multiplier(), 2 * fraction(spec.speed(), Upgrade.SPEED) - fraction(energy, Upgrade.ENERGY));
+        if (MekEmpowered.LOADED) return checkedEnergy(Math.ceil(cost * MekEmpowered.stepCostMultiplier(spec)));
         return checkedEnergy(UNLEASHED ? cost : Math.ceil(cost));
     }
 
     static double multiplier() { return MekanismConfig.general.maxUpgradeMultiplier.get(); }
 
-    private static double fraction(int level, Upgrade upgrade) {
-        return level / (double) (UNLEASHED ? VANILLA_UPGRADE_COUNT : upgrade.getMax());
+    private static double fraction(double level, Upgrade upgrade) {
+        return level / (unleashed() ? VANILLA_UPGRADE_COUNT : upgrade.getMax());
     }
 
     static long checkedEnergy(double value) {

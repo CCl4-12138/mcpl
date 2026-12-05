@@ -174,6 +174,11 @@ final class DeviceBay {
         return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)).mapToInt(Group::count).sum();
     }
 
+    int qualified(Upgrade upgrade) {
+        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)
+              && MekDevices.eligibleForEmpowered(group.spec(), upgrade)).mapToInt(Group::count).sum();
+    }
+
     String allocationStatus() { return tryAllocations(false); }
 
     private String tryAllocations(boolean apply) {
@@ -188,7 +193,9 @@ final class DeviceBay {
     private String applyPlan(boolean apply) {
         var assignments = new ArrayList<Move>();
         for (Group group : groups()) assignments.add(new Move(group, group.spec(), group.count()));
-        for (UpgradeTarget target : allocations.values()) {
+        var orderedTargets = allocations.values().stream()
+              .sorted(java.util.Comparator.comparing(target -> MekDevices.empoweredPrerequisite(target.upgrade()) != null)).toList();
+        for (UpgradeTarget target : orderedTargets) {
             // Assign against the proposed specs so all upgrade kinds commit in a single change.
             Upgrade upgrade = target.upgrade();
             int level = target.level();
@@ -199,7 +206,8 @@ final class DeviceBay {
             var updated = new ArrayList<Move>();
             int remaining = level == 0 ? 0 : target.count();
             for (Move move : assignments) {
-                if (!nodeDevice.supports(move.destination().tier(), upgrade)) {
+                if (!nodeDevice.supports(move.destination().tier(), upgrade)
+                      || !MekDevices.eligibleForEmpowered(move.destination(), upgrade)) {
                     updated.add(move);
                     continue;
                 }
@@ -209,11 +217,12 @@ final class DeviceBay {
                 if (selected < move.count()) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, 0),
                       move.count() - selected));
             }
+            if (remaining > 0) return "mcpl.error.empowered_prerequisite";
             assignments = updated;
         }
         var moves = new ArrayList<Move>();
         var departing = new LinkedHashMap<Group, Integer>();
-        for (Move move : assignments) addMove(moves, departing, move.source(), move.destination(), move.count());
+        for (Move move : assignments) addMove(moves, departing, move.source(), MekDevices.clearIneligibleEmpowered(move.destination()), move.count());
         return applyMoves(nodeDevice, moves, departing, apply, false);
     }
 
@@ -280,9 +289,12 @@ final class DeviceBay {
             if (!limit.isEmpty()) return limit;
             var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
-            for (Upgrade upgrade : Upgrade.values()) {
+            var orderedUpgrades = MekDevices.upgradeItems().keySet().stream()
+                  .sorted(java.util.Comparator.comparing((Upgrade upgrade) -> MekDevices.empoweredPrerequisite(upgrade) != null)
+                        .thenComparingInt(Upgrade::ordinal)).toList();
+            for (Upgrade upgrade : orderedUpgrades) {
                 if (!expected.supports(upgrade)) continue;
-                boolean eligible = expected.supports(target.tier(), upgrade);
+                boolean eligible = expected.supports(target.tier(), upgrade) && MekDevices.eligibleForEmpowered(target, upgrade);
                 int level = eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
                 long importedCount = (long) UpgradePool.count(admission.spec(), upgrade) * count;
@@ -291,7 +303,7 @@ final class DeviceBay {
                 int imported = (int) importedCount;
                 int remaining = withdrawable(expected, upgrade) + imported - inherited;
                 var pending = updated.get(upgrade);
-                if (eligible && pending != null && pending.count() == eligible(upgrade)) {
+                if (eligible && pending != null && MekDevices.empoweredPrerequisite(upgrade) == null && pending.count() == eligible(upgrade)) {
                     pending = new UpgradeTarget(upgrade, pending.count() + count, pending.level());
                     updated.put(upgrade, pending);
                 }
@@ -321,7 +333,7 @@ final class DeviceBay {
     private int uniformLevel(Upgrade upgrade) {
         int level = -1;
         for (Group group : groups()) {
-            if (!nodeDevice.supports(group.spec().tier(), upgrade)) continue;
+            if (!nodeDevice.supports(group.spec().tier(), upgrade) || !MekDevices.eligibleForEmpowered(group.spec(), upgrade)) continue;
             int current = UpgradePool.count(group.spec(), upgrade);
             if (current == 0 || (level >= 0 && current != level)) return 0;
             level = current;
@@ -401,6 +413,7 @@ final class DeviceBay {
                 }
                 if (source.idle() < entry.count()) return "mcpl.ok.queued";
                 Spec destination = source.spec().withTier(from + 1);
+                if (!type.valid(destination)) return "mcpl.error.upgrades";
                 if (find(destination) == null) newGroups.add(destination);
                 if (entry.count() == source.count()) emptied++;
                 capacity = Math.addExact(capacity, Math.multiplyExact(
@@ -561,6 +574,8 @@ final class DeviceBay {
         if (spec.chemical() != 0) tag.putInt("chemical", spec.chemical());
         if (spec.stack() != 0) tag.putInt("stack", spec.stack());
         if (spec.membrane()) tag.putBoolean("membrane", true);
+        if (spec.empoweredSpeed() != 0) tag.putInt("empowered_speed", spec.empoweredSpeed());
+        if (spec.empoweredEnergy() != 0) tag.putInt("empowered_energy", spec.empoweredEnergy());
         tag.putBoolean("filter", spec.filter());
         tag.putBoolean("quiet", spec.muffling());
         if (spec.tier() != 0) tag.putInt("tier", spec.tier());
@@ -569,6 +584,7 @@ final class DeviceBay {
 
     static Spec readSpec(CompoundTag tag) {
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"), tag.getBoolean("membrane"));
+              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"),
+              tag.getBoolean("membrane"), tag.getInt("empowered_speed"), tag.getInt("empowered_energy"));
     }
 }

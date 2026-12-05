@@ -180,7 +180,8 @@ final class GraphMachine {
         Type type = node.machine().device();
         long expense;
         try {
-            expense = type == Type.SEPARATOR ? Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), multiplier)
+            expense = type == Type.SEPARATOR ? MekDevices.separatorStepCost(group.spec(),
+                  Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), multiplier))
                   : MekDevices.stepCost(type, group.spec());
         } catch (ArithmeticException error) {
             reason = "power";

@@ -39,7 +39,12 @@ final class UpgradePool {
             case CHEMICAL -> spec.chemical();
             case FILTER -> spec.filter() ? 1 : 0;
             case MUFFLING -> spec.muffling() ? 1 : 0;
-            default -> MekDevices.isStackingUpgrade(upgrade) ? spec.stack() : MekDevices.isMembraneUpgrade(upgrade) && spec.membrane() ? 1 : 0;
+            default -> {
+                if (upgrade == MekDevices.empoweredSpeed()) yield spec.empoweredSpeed();
+                if (upgrade == MekDevices.empoweredEnergy()) yield spec.empoweredEnergy();
+                if (MekDevices.isStackingUpgrade(upgrade)) yield spec.stack();
+                yield MekDevices.isMembraneUpgrade(upgrade) && spec.membrane() ? 1 : 0;
+            }
         };
     }
 
