@@ -234,10 +234,8 @@ final class GraphEditor {
             configureButton.setMessage(Component.translatable(node.external() ? "mcpl.graph.action_material" : "mcpl.graph.action_recipe"));
         }
         if (hasFace) portButton.setMessage(Component.translatable("mcpl.graph.face"));
-        else if (byproduct != null) {
-            portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.keep"
-                  : byproduct.overflow() ? "mcpl.graph.discard" : "mcpl.graph.overflow"));
-        }
+        else if (byproduct != null) portButton.setMessage(Component.translatable(byproduct.discard() ? "mcpl.graph.discard"
+              : byproduct.overflow() ? "mcpl.graph.overflow" : "mcpl.graph.keep"));
         else if (rotary) portButton.setMessage(Component.translatable("mcpl.rotary.configure"));
         else if (recipeMode) portButton.setMessage(Component.translatable("mcpl.graph.auto_recipe"));
     }
