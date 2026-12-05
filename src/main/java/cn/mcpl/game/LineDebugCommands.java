@@ -5,6 +5,7 @@ import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -72,6 +73,30 @@ public final class LineDebugCommands {
         return player instanceof ServerPlayer server && server.hasPermissions(PERMISSION_LEVEL) && ENABLED.contains(server);
     }
 
+    public record Loadout(int count, int factoryTier, boolean preferLarge, int speed, int energy, int empoweredSpeed, int empoweredEnergy) {
+        Loadout(int count, int speed, int energy) {
+            this(count, 0, false, speed, energy, 0, 0);
+        }
+    }
+
+    record Options(int maxFactoryTier, boolean large, int empoweredSpeedLimit, int empoweredEnergyLimit) {}
+
+    static Options options(LineBlockEntity line) {
+        int maxFactoryTier = 0;
+        boolean large = false;
+        for (var node : line.graph.nodes.values()) {
+            if (node.devices() == null) continue;
+            Type type = node.definition().machine().device();
+            maxFactoryTier = Math.max(maxFactoryTier, type.tierCount() - 1);
+            large |= type.available(DeviceGroup.LARGE_VARIANT);
+        }
+        return new Options(maxFactoryTier, large, empoweredLimit(MekDevices.empoweredSpeed()), empoweredLimit(MekDevices.empoweredEnergy()));
+    }
+
+    private static int empoweredLimit(Upgrade upgrade) {
+        return upgrade == null ? 0 : MekDevices.upgradeLimit(upgrade);
+    }
+
     record FillResult(int machines, int towers, int skipped) {
         int added() { return machines + towers; }
 
@@ -86,18 +111,26 @@ public final class LineDebugCommands {
         if (!level.isLoaded(pos) || !(level.getBlockEntity(pos) instanceof LineBlockEntity line)
               || line.isRemoved() || line.frozen()) throw problem("mcpl.debug.controller");
         if (line.hasOpenMenu()) throw problem("mcpl.error.controller_in_use");
-        var result = fillController(line, count, speed, energy, source::sendFailure);
+        var result = fillController(line, new Loadout(count, speed, energy), source::sendFailure);
         source.sendSuccess(result::summary, result.added() > 0);
         return result.added();
     }
 
-    static FillResult fillController(LineBlockEntity line, int count, int speed, int energy, Consumer<Component> report) throws CommandSyntaxException {
+    static FillResult fillController(LineBlockEntity line, Loadout loadout, Consumer<Component> report) throws CommandSyntaxException {
         if (line.isRemoved() || line.frozen()) throw problem("mcpl.debug.controller");
-        if (count < 1 || count > McplConfig.HARD_NODE_DEVICE_LIMIT) throw problem("mcpl.error.selection");
+        var options = options(line);
+        if (loadout.count() < 1 || loadout.count() > McplConfig.HARD_NODE_DEVICE_LIMIT || loadout.factoryTier() < 0
+              || loadout.factoryTier() > options.maxFactoryTier() || loadout.preferLarge() && !options.large()) {
+            throw problem("mcpl.error.selection");
+        }
         int speedLimit = MekDevices.upgradeLimit(Upgrade.SPEED);
         int energyLimit = MekDevices.upgradeLimit(Upgrade.ENERGY);
-        if (speed < 0 || speed > speedLimit || energy < 0 || energy > energyLimit) {
+        if (loadout.speed() < 0 || loadout.speed() > speedLimit || loadout.energy() < 0 || loadout.energy() > energyLimit) {
             throw problem("mcpl.debug.upgrade_limit", speedLimit, energyLimit);
+        }
+        if (loadout.empoweredSpeed() < 0 || loadout.empoweredSpeed() > options.empoweredSpeedLimit()
+              || loadout.empoweredEnergy() < 0 || loadout.empoweredEnergy() > options.empoweredEnergyLimit()) {
+            throw problem("mcpl.debug.empowered_limit", options.empoweredSpeedLimit(), options.empoweredEnergyLimit());
         }
 
         int machines = 0;
@@ -107,27 +140,33 @@ public final class LineDebugCommands {
             var bay = node.devices();
             var towerBay = node.towers();
             if (bay != null) {
-                if (bay.count() == 0) machines += install(report, node, bay, count, speed, energy);
+                if (bay.count() == 0) machines += install(report, node, bay, loadout);
                 else skipped++;
             } else if (towerBay != null) {
-                if (towerBay.towers.isEmpty()) towers += assemble(report, node, towerBay, count);
+                if (towerBay.towers.isEmpty()) towers += assemble(report, node, towerBay, loadout.count());
                 else skipped++;
             }
         }
         return new FillResult(machines, towers, skipped);
     }
 
-    private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, int count, int speed, int energy) {
+    private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, Loadout loadout) {
         Type type = node.definition().machine().device();
         boolean membrane = GraphRecipes.usesMembrane(node.execution());
-        int tier = membrane ? DeviceGroup.ADVANCED_PUMP_VARIANT : 0;
-        int installed = Math.min(count, bay.deviceSlotsRemaining(tier));
+        int tier = Math.min(loadout.factoryTier(), type.tierCount() - 1);
+        if (membrane) tier = DeviceGroup.ADVANCED_PUMP_VARIANT;
+        else if (loadout.preferLarge() && type.available(DeviceGroup.LARGE_VARIANT)) tier = DeviceGroup.LARGE_VARIANT;
+        int installed = Math.min(loadout.count(), bay.deviceSlotsRemaining(tier));
         if (installed == 0) {
             report.accept(failure(node, bay.installLimit(tier, 1)));
             return 0;
         }
+        int empoweredSpeed = loadout.empoweredSpeed() > 0 && type.supports(tier, MekDevices.empoweredSpeed()) ? loadout.empoweredSpeed() : 0;
+        int empoweredEnergy = loadout.empoweredEnergy() > 0 && type.supports(tier, MekDevices.empoweredEnergy()) ? loadout.empoweredEnergy() : 0;
+        int speed = empoweredSpeed > 0 ? MekDevices.upgradeLimit(Upgrade.SPEED) : loadout.speed();
+        int energy = empoweredEnergy > 0 ? MekDevices.upgradeLimit(Upgrade.ENERGY) : loadout.energy();
         var spec = type.spec(type.supports(tier, Upgrade.SPEED) ? speed : 0, type.supports(tier, Upgrade.ENERGY) ? energy : 0,
-              type == Type.PUMP && !membrane, false).withTier(tier);
+              type == Type.PUMP && !membrane, false).withTier(tier).withEmpowered(empoweredSpeed, empoweredEnergy);
         if (membrane) {
             var upgrade = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
             if (upgrade.isEmpty()) {
@@ -140,13 +179,21 @@ public final class LineDebugCommands {
             report.accept(failure(node, "mcpl.error.node_machine"));
             return 0;
         }
+        var upgradeCounts = MekDevices.counts(spec);
+        for (var entry : upgradeCounts.entrySet()) {
+            installed = Math.min(installed, (UpgradePool.MAX_HELD - bay.held(type, entry.getKey())) / entry.getValue());
+        }
+        if (installed <= 0) {
+            report.accept(failure(node, "mcpl.error.pool_full"));
+            return 0;
+        }
         String result = bay.installShared(MekDevices.make(spec, installed), installed, type);
         if (!result.equals("mcpl.ok.installed")) {
             report.accept(failure(node, result));
             return 0;
         }
-        var upgrades = MekDevices.counts(spec).entrySet().stream()
-              .map(entry -> new UpgradeTarget(entry.getKey(), installed, entry.getValue())).toList();
+        var upgrades = new ArrayList<UpgradeTarget>(upgradeCounts.size());
+        for (var entry : upgradeCounts.entrySet()) upgrades.add(new UpgradeTarget(entry.getKey(), installed, entry.getValue()));
         if (!upgrades.isEmpty()) {
             result = bay.planNodeAllocations(type, upgrades);
             if (!result.equals("mcpl.ok.maintained")) report.accept(failure(node, result));

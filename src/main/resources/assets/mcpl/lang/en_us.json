@@ -434,5 +434,14 @@
   "mcpl.debug.speed_count": "Speed %s / %s",
   "mcpl.debug.energy_count": "Energy %s / %s",
   "mcpl.debug.install": "Install devices",
-  "mcpl.debug.installing": "Installing devices…"
+  "mcpl.debug.installing": "Installing devices…",
+  "mcpl.debug.factory_tier": "Tier: %s",
+  "mcpl.debug.factory_hint": "Choose a factory tier. Each node uses the highest available tier up to this choice.",
+  "mcpl.debug.large_on": "Prefer large: On",
+  "mcpl.debug.large_off": "Prefer large: Off",
+  "mcpl.debug.large_hint": "Install large machines where available. Each uses four equipment slots.",
+  "mcpl.debug.empowered_speed_count": "Emp. speed %s / %s",
+  "mcpl.debug.empowered_energy_count": "Emp. energy %s / %s",
+  "mcpl.debug.empowered_hint": "Supported machines automatically receive the required maximum ordinary upgrade.",
+  "mcpl.debug.empowered_limit": "Each machine can take up to %s empowered speed and %s empowered energy upgrades."
 }

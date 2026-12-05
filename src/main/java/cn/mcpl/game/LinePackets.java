@@ -129,6 +129,28 @@ public final class LinePackets {
         @Override public Type<UpgradePlan> type() { return TYPE; }
     }
 
+    public record DebugFill(int menu, long session, int sequence, long revision, LineDebugCommands.Loadout loadout) implements CustomPacketPayload {
+        static final Type<DebugFill> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "debug_fill"));
+        static final StreamCodec<RegistryFriendlyByteBuf, DebugFill> CODEC = StreamCodec.of((buf, request) -> {
+            buf.writeVarInt(request.menu);
+            buf.writeLong(request.session);
+            buf.writeVarInt(request.sequence);
+            buf.writeLong(request.revision);
+            var loadout = request.loadout;
+            buf.writeVarInt(loadout.count());
+            buf.writeVarInt(loadout.factoryTier());
+            buf.writeBoolean(loadout.preferLarge());
+            buf.writeVarInt(loadout.speed());
+            buf.writeVarInt(loadout.energy());
+            buf.writeVarInt(loadout.empoweredSpeed());
+            buf.writeVarInt(loadout.empoweredEnergy());
+        }, buf -> new DebugFill(buf.readVarInt(), buf.readLong(), buf.readVarInt(), buf.readLong(),
+              new LineDebugCommands.Loadout(buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(),
+                    buf.readVarInt(), buf.readVarInt())));
+
+        @Override public Type<DebugFill> type() { return TYPE; }
+    }
+
     public record Edit(int menu, long session, long revision, int kind, String graph) implements CustomPacketPayload {
         static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
@@ -143,7 +165,7 @@ public final class LinePackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("28");
+        var registrar = event.registrar("29");
         registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);
@@ -157,6 +179,11 @@ public final class LinePackets {
         registrar.playToServer(UpgradePlan.TYPE, UpgradePlan.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.applyUpgrades(context.player(), data);
+            }
+        });
+        registrar.playToServer(DebugFill.TYPE, DebugFill.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.applyDebugFill(context.player(), data);
             }
         });
         registrar.playToServer(Edit.TYPE, Edit.CODEC, (data, context) -> {

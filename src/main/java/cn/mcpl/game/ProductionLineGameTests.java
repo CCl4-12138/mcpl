@@ -170,6 +170,11 @@ public final class ProductionLineGameTests {
         var origin = new BlockPos(1, 1, 1);
         placeGraph(helper, origin, "fusion_fuel");
         LineBlockEntity line = helper.getBlockEntity(origin);
+        var graph = line.graph.definition;
+        var nodes = new java.util.ArrayList<>(graph.nodes());
+        nodes.add(graphMachine(11, GraphDefinition.Machine.ENRICHING, RAW_IRON_ENRICHMENT,
+              material(Medium.ITEM, "minecraft:raw_iron"), material(Medium.ITEM, "mekanism:dust_iron"), 85, 100));
+        line.replaceGraph(new GraphDefinition(graph.name(), nodes, graph.links(), graph.energyFaces()));
         var level = helper.getLevel();
         var player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "mcpl_debug_gui")) {
             @Override protected int getPermissionLevel() { return 2; }
@@ -181,7 +186,8 @@ public final class ProductionLineGameTests {
         player.containerMenu = menu;
         menu.acceptView(menu.buildView());
         helper.assertTrue(!menu.view().getBoolean("debug_enabled"), "The initial menu exposed debug controls");
-        menu.command(player, menu.debugFillRequest(2, 1, 1));
+        var plain = new LineDebugCommands.Loadout(2, 1, 1);
+        menu.applyDebugFill(player, menu.debugFillRequest(plain));
         helper.assertTrue(line.deviceCount() == 0 && line.graph.towerCount() == 0, "The menu filled without debug mode");
 
         var source = player.createCommandSourceStack().withSuppressedOutput();
@@ -191,24 +197,57 @@ public final class ProductionLineGameTests {
         helper.assertTrue(menu.view().getBoolean("debug_enabled")
               && menu.view().getInt("debug_speed_limit") == MekDevices.upgradeLimit(Upgrade.SPEED),
               "The menu did not sync debug mode and its upgrade limit");
-        var stale = menu.debugFillRequest(2, 1, 1);
-        menu.command(player, new LinePackets.Command(stale.menu(), stale.session(), stale.sequence(), stale.action(),
-              stale.target(), stale.amount(), stale.options(), stale.revision() - 1));
+        var stale = menu.debugFillRequest(plain);
+        menu.applyDebugFill(player, new LinePackets.DebugFill(stale.menu(), stale.session(), stale.sequence(), stale.revision() - 1, stale.loadout()));
         helper.assertTrue(line.deviceCount() == 0, "A stale debug request changed the controller");
 
-        var request = menu.debugFillRequest(2, 1, 1);
-        menu.command(player, request);
+        int factory = Type.ENRICHER.tierCount() - 1;
+        boolean large = Type.SEPARATOR.available(DeviceGroup.LARGE_VARIANT);
+        var empoweredSpeed = MekDevices.empoweredSpeed();
+        var empoweredEnergy = MekDevices.empoweredEnergy();
+        int reinforcedSpeed = empoweredSpeed == null ? 0 : Math.min(2, MekDevices.upgradeLimit(empoweredSpeed));
+        int reinforcedEnergy = empoweredEnergy == null ? 0 : Math.min(3, MekDevices.upgradeLimit(empoweredEnergy));
+        helper.assertTrue(menu.view().getInt("debug_factory_limit") >= factory && menu.view().getBoolean("debug_large") == large
+              && (menu.view().getInt("debug_empowered_speed_limit") > 0) == (empoweredSpeed != null)
+              && (menu.view().getInt("debug_empowered_energy_limit") > 0) == (empoweredEnergy != null),
+              "The menu did not report the equipment or upgrade options for this profile");
+        var unavailable = new LineDebugCommands.Loadout(2, factory, large, 1, 1, menu.view().getInt("debug_empowered_speed_limit") + 1, 0);
+        menu.applyDebugFill(player, menu.debugFillRequest(unavailable));
+        helper.assertTrue(line.deviceCount() == 0, "An unavailable empowered upgrade changed the controller");
+
+        var request = menu.debugFillRequest(new LineDebugCommands.Loadout(2, factory, large, 1, 1, reinforcedSpeed, reinforcedEnergy));
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+        try {
+            LinePackets.DebugFill.CODEC.encode(buffer, request);
+            var decoded = LinePackets.DebugFill.CODEC.decode(buffer);
+            helper.assertTrue(decoded.equals(request) && !buffer.isReadable(), "The debug packet lost options during encoding");
+            menu.applyDebugFill(player, decoded);
+        } finally {
+            buffer.release();
+        }
         var view = menu.buildView();
         var reply = view.getCompound("debug_reply");
         var feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();
-        var pump = line.graph.nodes.get(2).devices();
+        var pump = line.graph.nodes.get(2).devices().groups().iterator().next().spec();
+        var enricher = line.graph.nodes.get(11).devices().groups().iterator().next().spec();
+        var separator = line.graph.nodes.get(3).devices().groups().iterator().next().spec();
         helper.assertTrue(reply.getInt("sequence") == request.sequence() && feedback.size() == 1
-              && line.deviceCount() == 10 && line.graph.towerCount() == 4 && pump.allocated(Type.PUMP, Upgrade.SPEED) == 2
-              && pump.allocated(Type.PUMP, Upgrade.ENERGY) == 2, "The active menu did not install the requested devices or return its result");
+              && line.deviceCount() == 12 && line.graph.towerCount() == 4 && pump.tier() == 0 && pump.filter()
+              && enricher.tier() == factory && separator.large() == large && (!large || line.deviceSlotsUsed() >= 18),
+              "The menu did not install the requested tier, large device and standard fallback together");
+        for (var spec : List.of(pump, enricher, separator)) {
+            var type = MekDevices.type(spec.type());
+            int expectedSpeed = reinforcedSpeed > 0 && type.supports(spec.tier(), empoweredSpeed) ? reinforcedSpeed : 0;
+            int expectedEnergy = reinforcedEnergy > 0 && type.supports(spec.tier(), empoweredEnergy) ? reinforcedEnergy : 0;
+            helper.assertTrue(spec.empoweredSpeed() == expectedSpeed && spec.empoweredEnergy() == expectedEnergy
+                  && spec.speed() == (expectedSpeed > 0 ? Upgrade.SPEED.getMax() : 1)
+                  && spec.energy() == (expectedEnergy > 0 ? Upgrade.ENERGY.getMax() : 1),
+                  "The loadout did not apply the native empowered prerequisites on " + type);
+        }
 
         commands.execute("mcpl debug off", source);
-        var blocked = menu.debugFillRequest(6, 2, 2);
-        menu.command(player, blocked);
+        var blocked = menu.debugFillRequest(new LineDebugCommands.Loadout(6, 2, 2));
+        menu.applyDebugFill(player, blocked);
         view = menu.buildView();
         reply = view.getCompound("debug_reply");
         feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();

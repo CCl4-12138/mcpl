@@ -434,5 +434,14 @@
   "mcpl.debug.speed_count": "每台速度 %s / %s",
   "mcpl.debug.energy_count": "每台能量 %s / %s",
   "mcpl.debug.install": "一键装机",
-  "mcpl.debug.installing": "正在装机…"
+  "mcpl.debug.installing": "正在装机…",
+  "mcpl.debug.factory_tier": "等级 · %s",
+  "mcpl.debug.factory_hint": "选择工厂等级。节点没有此等级时，使用可用的下一档。",
+  "mcpl.debug.large_on": "优先大型 · 开",
+  "mcpl.debug.large_off": "优先大型 · 关",
+  "mcpl.debug.large_hint": "有大型机型的节点优先装大型机器，每台占用 4 格设备额度。",
+  "mcpl.debug.empowered_speed_count": "强化速度 %s / %s",
+  "mcpl.debug.empowered_energy_count": "强化能量 %s / %s",
+  "mcpl.debug.empowered_hint": "支持强化升级的设备会自动装满对应的普通升级。",
+  "mcpl.debug.empowered_limit": "每台设备最多可装 %s 件强化速度升级和 %s 件强化能量升级。"
 }

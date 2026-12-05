@@ -45,7 +45,6 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_DUMP = 36;
     public static final int ROTARY_MODE = 37;
     public static final int GRAPH_CONTAINER = 38;
-    public static final int DEBUG_FILL = 39;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -110,8 +109,8 @@ public final class LineMenu extends AbstractContainerMenu {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
     }
 
-    public LinePackets.Command debugFillRequest(int count, int speed, int energy) {
-        return request(DEBUG_FILL, energy, count, speed);
+    public LinePackets.DebugFill debugFillRequest(LineDebugCommands.Loadout loadout) {
+        return new LinePackets.DebugFill(containerId, view.getLong("session"), ++nextSequence, view.getLong("graph_revision"), loadout);
     }
 
     LinePackets.UpgradePlan upgradeRequest(int node, java.util.List<UpgradeTarget> targets) {
@@ -208,13 +207,6 @@ public final class LineMenu extends AbstractContainerMenu {
 
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
-        if (packet.action() == DEBUG_FILL) {
-            lastSequence = packet.sequence();
-            debugFill(player, packet);
-            updateDelay = 0;
-            broadcastChanges();
-            return;
-        }
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
               || packet.action() == GRAPH_CONTAINER)
@@ -289,17 +281,17 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
-    private void debugFill(Player player, LinePackets.Command packet) {
+    void applyDebugFill(Player player, LinePackets.DebugFill packet) {
+        if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
+        lastSequence = packet.sequence();
         var feedback = new ArrayList<Component>();
         if (!LineDebugCommands.enabled(player)) {
             feedback.add(Component.translatable("mcpl.debug.required"));
         } else if (packet.revision() != line.graphRevision()) {
             feedback.add(Component.translatable("mcpl.graph.stale"));
-        } else if ((int) packet.options() != packet.options()) {
-            feedback.add(Component.translatable("mcpl.error.selection"));
         } else {
             try {
-                var result = LineDebugCommands.fillController(line, packet.amount(), (int) packet.options(), packet.target(), feedback::add);
+                var result = LineDebugCommands.fillController(line, packet.loadout(), feedback::add);
                 feedback.addFirst(result.summary());
             } catch (CommandSyntaxException error) {
                 feedback.add(ComponentUtils.fromMessage(error.getRawMessage()));
@@ -308,6 +300,8 @@ public final class LineMenu extends AbstractContainerMenu {
         debugReply = new CompoundTag();
         debugReply.putInt("sequence", packet.sequence());
         debugReply.put("messages", ComponentSerialization.CODEC.listOf().encodeStart(NbtOps.INSTANCE, feedback).getOrThrow());
+        updateDelay = 0;
+        broadcastChanges();
     }
 
     private @Nullable TowerBay towerBay(int target) {
@@ -492,9 +486,14 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putLong("graph_revision", line.graphRevision());
         data.putString("graph_error", editError);
         if (LineDebugCommands.enabled(owner) && !line.frozen()) {
+            var options = LineDebugCommands.options(line);
             data.putBoolean("debug_enabled", true);
             data.putInt("debug_speed_limit", MekDevices.upgradeLimit(Upgrade.SPEED));
             data.putInt("debug_energy_limit", MekDevices.upgradeLimit(Upgrade.ENERGY));
+            data.putInt("debug_factory_limit", options.maxFactoryTier());
+            data.putBoolean("debug_large", options.large());
+            data.putInt("debug_empowered_speed_limit", options.empoweredSpeedLimit());
+            data.putInt("debug_empowered_energy_limit", options.empoweredEnergyLimit());
         }
         if (!debugReply.isEmpty()) data.put("debug_reply", debugReply);
         if (!line.frozen()) putGraph(data);
