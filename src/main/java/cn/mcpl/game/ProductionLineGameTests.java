@@ -1966,6 +1966,42 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void itemPortsExposeActualBufferCountsAndLimits(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var back = RelativeSide.BACK.getDirection(line.facing());
+        var input = helper.getLevel().getCapability(Capabilities.ItemHandler.BLOCK, line.getBlockPos(), back);
+        var bamboo = new ItemStack(Items.BAMBOO, 64);
+        var crusher = line.graph.nodes.get(4);
+        var stock = crusher.input();
+        int base = ItemMachineRuntime.BUFFER_CAPACITY;
+        helper.assertTrue(input != null && line.graph.portTank(2) == stock && input.insertItem(0, bamboo, false).isEmpty()
+              && input.insertItem(0, bamboo.copyWithCount(2), false).isEmpty(),
+              "Bamboo must be accepted on the back face and stored in the crusher input");
+        helper.assertTrue(input.getStackInSlot(0).getCount() == 66 && input.getSlotLimit(0) == base
+              && input.insertItem(0, bamboo, true).isEmpty() && stock.amount() == 66,
+              "A Pipez-style fullness check must see space at 66 items, and simulating insertion must not change stock");
+        var type = Type.CRUSHER;
+        helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && input.getSlotLimit(0) == 2 * base && input.getStackInSlot(0).getCount() == 66,
+              "The existing item handler must report newly installed storage without changing the inventory");
+        stock.insert(stock.space() - 2, false);
+        helper.assertTrue(input.insertItem(0, bamboo, false).getCount() == 62
+              && input.getStackInSlot(0).getCount() == input.getSlotLimit(0)
+              && input.insertItem(0, bamboo, false).getCount() == 64 && input.extractItem(0, 64, false).isEmpty(),
+              "Insertion must stop exactly at capacity and leave the input non-extractable");
+
+        var output = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        var substrate = line.graph.nodes.get(5).output();
+        substrate.insert(130, false);
+        helper.assertTrue(output != null && output.getStackInSlot(0).getCount() == 130 && output.getSlotLimit(0) == substrate.capacity()
+              && output.extractItem(0, 130, false).getCount() == 64 && substrate.amount() == 66,
+              "Output inspection must see the whole buffer while extraction still returns a legal stack");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void graphSharesItemFacesAndRoutesWithMekTransporter(GameTestHelper helper) {
         var origin = new BlockPos(2, 1, 2);
         helper.setBlock(origin, McplMod.CONTROLLER.get());

@@ -522,8 +522,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             @Override public ItemStack getStackInSlot(int slot) {
                 var port = activePort(slot);
                 if (port == null) return ItemStack.EMPTY;
-                ItemStack stack = port.item();
-                return stack.copyWithCount((int) Math.min(tank(port).amount(), stack.getMaxStackSize()));
+                return port.item().copyWithCount((int) tank(port).amount());
             }
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
                 var port = activePort(slot);
@@ -541,7 +540,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
                 int taken = (int) extractPort(port, Math.min(amount, result.getMaxStackSize()), simulate);
                 return result.copyWithCount(taken);
             }
-            @Override public int getSlotLimit(int slot) { return slot >= 0 && slot < getSlots() ? 64 : 0; }
+            @Override public int getSlotLimit(int slot) {
+                var port = activePort(slot);
+                return port == null ? 0 : (int) tank(port).capacity();
+            }
             @Override public boolean isItemValid(int slot, ItemStack stack) {
                 var port = activePort(slot);
                 return accepts(port, stack) || port != null && port.input() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
