@@ -7,6 +7,7 @@ public final class McplConfig {
     static final int HARD_CONTROLLER_DEVICE_LIMIT = 1024;
     static final ModConfigSpec.IntValue NODE_DEVICES;
     static final ModConfigSpec.IntValue CONTROLLER_DEVICES;
+    static final ModConfigSpec.BooleanValue EXPAND_TICK_STORAGE;
     public static final ModConfigSpec SPEC;
 
     static {
@@ -16,6 +17,10 @@ public final class McplConfig {
               .defineInRange("maxDevicesPerNode", 64, 1, HARD_NODE_DEVICE_LIMIT);
         CONTROLLER_DEVICES = builder.comment("Maximum equipment slots used across one controller. Large machines use four slots each.")
               .defineInRange("maxDevicesPerController", 256, 1, HARD_CONTROLLER_DEVICE_LIMIT);
+        builder.pop();
+        builder.push("storage");
+        EXPAND_TICK_STORAGE = builder.comment("Expand machine buffers when their native capacity cannot hold one tick of processing work.")
+              .define("expandToTickWork", false);
         builder.pop();
         SPEC = builder.build();
     }
@@ -28,6 +33,10 @@ public final class McplConfig {
 
     static int controllerDeviceLimit() {
         return bounded(CONTROLLER_DEVICES, HARD_CONTROLLER_DEVICE_LIMIT);
+    }
+
+    static boolean expandTickStorage() {
+        return SPEC.isLoaded() ? EXPAND_TICK_STORAGE.getAsBoolean() : EXPAND_TICK_STORAGE.getDefault();
     }
 
     private static int bounded(ModConfigSpec.IntValue value, int ceiling) {

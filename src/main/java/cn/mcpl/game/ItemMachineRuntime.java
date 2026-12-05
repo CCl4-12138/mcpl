@@ -7,7 +7,6 @@ import cn.mcpl.core.Work;
 import cn.mcpl.game.GraphDefinition.Machine;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
-import java.util.function.LongSupplier;
 import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -19,7 +18,6 @@ import org.jetbrains.annotations.Nullable;
 
 /** Shared timed processing for single-item recipes and their factories. */
 final class ItemMachineRuntime {
-    static final int BUFFER_CAPACITY = 4096;
     final Tank input;
     final Tank output;
     final FactoryInstallers installers;
@@ -35,7 +33,7 @@ final class ItemMachineRuntime {
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
     ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, @Nullable ResourceLocation recipeId,
-          ItemStack inputItem, ItemStack outputItem, ItemMachineRuntime previous) {
+          ItemStack inputItem, ItemStack outputItem, Tank input, Tank output, ItemMachineRuntime previous) {
         this.host = host;
         this.devices = devices;
         this.node = node;
@@ -44,11 +42,8 @@ final class ItemMachineRuntime {
         this.recipeId = recipeId;
         this.inputItem = inputItem;
         this.outputItem = outputItem;
-        LongSupplier capacity = () -> devices.bufferCapacity(BUFFER_CAPACITY);
-        input = previous != null && ItemStack.isSameItemSameComponents(previous.inputItem, inputItem)
-              ? previous.input : new Tank(capacity, Integer.MAX_VALUE);
-        output = previous != null && ItemStack.isSameItemSameComponents(previous.outputItem, outputItem)
-              ? previous.output : new Tank(capacity, Integer.MAX_VALUE);
+        this.input = input;
+        this.output = output;
         installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
     }
 

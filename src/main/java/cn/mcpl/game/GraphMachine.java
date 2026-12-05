@@ -50,10 +50,6 @@ final class GraphMachine {
         return devices.groups().stream().anyMatch(group -> node.machine() != Machine.PUMP || GraphRecipes.eligiblePump(node, group.spec()));
     }
 
-    long bufferCapacity(GraphDefinition.Port port, long perUnit) {
-        return towers == null ? devices.bufferCapacity(port, perUnit) : perUnit * towers.towers.size();
-    }
-
     String reason() { return reason; }
 
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
@@ -248,7 +244,7 @@ final class GraphMachine {
 
     private void collectTowers(Node node, Map<String, Tank> tanks, GraphRecipes.Operation operation, LinePower power) {
         var general = MekanismConfig.general;
-        var inlet = tanks.get(GraphDefinition.IN);
+        var inlet = ((TowerInputs) tanks.get(GraphDefinition.IN)).pending();
         if (host.canRun() && operation != null && towerFeed.distribute(inlet,
               towers.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
         for (var tower : towers.towers.values()) {

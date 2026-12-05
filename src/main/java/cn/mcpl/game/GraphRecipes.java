@@ -126,6 +126,11 @@ public final class GraphRecipes {
 
     private record ItemOperation(long consumed, int produced) {}
 
+    static Operation storageOperation(Level level, Node node) {
+        if (!node.machine().itemProcessor()) return resolve(level, node);
+        return operationIdentity(level, node) instanceof ItemOperation item ? pair(item.consumed(), item.produced()) : null;
+    }
+
     static Object operationIdentity(Level level, Node node) {
         if (!node.machine().itemProcessor()) return resolve(level, node);
         var holder = holder(level, node.machine(), ResourceLocation.parse(node.recipe()));

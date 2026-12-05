@@ -48,13 +48,14 @@ final class GraphCapacity {
         var operation = GraphRecipes.resolve(level, node.execution());
         if (operation == null) return estimates;
         if (node.towers() != null) {
+            long pending = ((TowerInputs) node.input()).pending().amount();
             for (var tower : node.towers().towers.values()) {
                 double operations = variableRate(tower.rate);
                 long input = operation.inputs().get(GraphDefinition.IN);
                 long output = operation.outputs().get(GraphDefinition.OUT);
                 var inlet = estimates.computeIfAbsent(GraphDefinition.IN, key -> new PortStatus());
                 double batch = Math.max(1, operations) * input;
-                inlet.sample(operations, input, tower.input.amount() + node.input().amount(), batch - tower.input.amount());
+                inlet.sample(operations, input, tower.input.amount() + pending, batch - tower.input.amount());
                 sample(estimates, GraphDefinition.OUT, tower.output, false, operations, Math.max(1, operations), output);
             }
         } else {

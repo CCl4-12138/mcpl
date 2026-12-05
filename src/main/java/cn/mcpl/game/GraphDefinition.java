@@ -448,7 +448,4 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }).toList();
     }
 
-    static long bufferCapacity(GraphMaterial material) {
-        return material.medium() == Medium.ITEM ? ItemMachineRuntime.BUFFER_CAPACITY : 1_000_000;
-    }
 }

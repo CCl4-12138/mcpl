@@ -24,6 +24,7 @@ import mekanism.api.security.SecurityMode;
 import mekanism.common.attachments.containers.item.AttachedItems;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.lib.transmitter.TransmissionType;
+import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismChemicals;
 import mekanism.common.registries.MekanismDataComponents;
@@ -561,7 +562,7 @@ public final class ProductionLineGameTests {
                   "Could not install both water consumers");
         }
         var inlet = line.graph.nodes.get(1).output();
-        helper.assertTrue(line.graph.portTank(1) == inlet && inlet.capacity() == 4_000_000,
+        helper.assertTrue(line.graph.portTank(1) == inlet && inlet.capacity() == 96_000,
               "The shared water inlet should scale with both consumers");
         for (int i = 0; i < 4; i++) {
             inlet.insert(1, false);
@@ -1181,6 +1182,8 @@ public final class ProductionLineGameTests {
             var inlet = line.graph.nodes.get(1).definition();
             var tower = line.graph.nodes.get(5).definition();
             var other = line.graph.nodes.get(3).definition();
+            helper.assertTrue(line.graph.nodes.get(5).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
+                  "Could not assemble the sink's receiving tower");
             int selection = sinkId.startsWith("just_sink") ? inlet.portSelection(inlet.externalPort()) : tower.portSelection(tower.port(GraphDefinition.IN));
             var slot = new TankContainerSlots.Slot(selection, 0);
             var sink = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
@@ -1211,7 +1214,7 @@ public final class ProductionLineGameTests {
             helper.setBlock(copy, McplMod.CONTROLLER.get());
             LineBlockEntity restored = helper.getBlockEntity(copy);
             restored.loadWithComponents(line.packed(world.registryAccess()).get(DataComponents.CUSTOM_DATA).copyTag(), world.registryAccess());
-            var tank = tower.portSelection(tower.port(GraphDefinition.IN)) == selection ? restored.graph.nodes.get(5).input() : restored.graph.portTank(1);
+            var tank = restored.graph.nodes.get(5).input();
             restored.togglePause();
             LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
             helper.assertTrue(tank.amount() == 0, "A paused line produced water");
@@ -1250,7 +1253,7 @@ public final class ProductionLineGameTests {
         LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
         var restoredNode = restored.graph.nodes.get(5);
         var slot = new TankContainerSlots.Slot(selection, 1);
-        helper.assertTrue(restoredNode.input().amount() == 0 && restoredNode.towers().towers.get(1).input.amount() == 1_000
+        helper.assertTrue(restoredNode.input().amount() == 1_000 && restoredNode.towers().towers.get(1).input.amount() == 1_000
               && restored.containerSlots.stack(slot).is(Items.BUCKET), "Packed tower feed did not go to its own tank or keep the drained bucket");
         helper.succeed();
     }
@@ -1306,9 +1309,9 @@ public final class ProductionLineGameTests {
         var first = line.containerSlots.stack(chemicalSlot).getCapability(capability).getChemicalInTank(0);
         helper.assertTrue(first.is(output.material().chemical()) && first.getAmount() == 300 && chemicalTank.amount() == 0,
               "The machine product did not enter the chemical tank");
-        long stock = capacity - 300 + 123;
-        helper.assertTrue(chemicalTank.insert(stock, false) == stock, "Could not stage enough machine product to fill the chemical tank");
-        for (int tick = 0; tick < 128 && chemicalTank.amount() > 123; tick++) {
+        long remaining = capacity - 300 + 123;
+        for (int tick = 0; tick < 128 && (remaining > 0 || chemicalTank.amount() > 123); tick++) {
+            remaining -= chemicalTank.insert(remaining, false);
             LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
         }
         LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
@@ -1919,9 +1922,9 @@ public final class ProductionLineGameTests {
         var fluidIn = line.fluidPort(left);
         var chemicalIn = line.chemicalPort(left);
         var fluidAction = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
-        helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1_250), fluidAction) == 1_250
+        helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1_250), fluidAction) == 1_000
               && chemicalIn.insertChemical(0, new ChemicalStack(lithium.chemical(), 40), Action.EXECUTE).isEmpty()
-              && line.graph.nodes.get(2).input().amount() == 1_250 && line.graph.nodes.get(8).input().amount() == 40,
+              && line.graph.nodes.get(2).input().amount() == 1_000 && line.graph.nodes.get(8).input().amount() == 40,
               "Two media could not enter the same face");
         line.graph.nodes.get(2).output().insert(1_250, false);
         line.graph.nodes.get(8).output().insert(40, false);
@@ -2008,21 +2011,22 @@ public final class ProductionLineGameTests {
         var bamboo = new ItemStack(Items.BAMBOO, 64);
         var crusher = line.graph.nodes.get(4);
         var stock = crusher.input();
-        int base = ItemMachineRuntime.BUFFER_CAPACITY;
+        int base = bamboo.getMaxStackSize();
         helper.assertTrue(input != null && line.graph.portTank(2) == stock && input.getSlotLimit(0) == 0
               && input.insertItem(0, bamboo, false).getCount() == 64 && stock.amount() == 0,
               "An empty crusher node must have no bamboo capacity");
         var type = Type.CRUSHER;
         helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
               && input.insertItem(0, bamboo, false).isEmpty()
-              && input.insertItem(0, bamboo.copyWithCount(2), false).isEmpty(),
-              "Bamboo must be accepted on the back face and stored in the crusher input");
-        helper.assertTrue(input.getStackInSlot(0).getCount() == 66 && input.getSlotLimit(0) == base
-              && input.insertItem(0, bamboo, true).isEmpty() && stock.amount() == 66,
-              "A Pipez-style fullness check must see space at 66 items, and simulating insertion must not change stock");
+              && input.insertItem(0, bamboo.copyWithCount(1), false).getCount() == 1
+              && input.getSlotLimit(0) == base,
+              "One crusher must accept exactly one native stack of bamboo through the back face");
         helper.assertTrue(crusher.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
-              && input.getSlotLimit(0) == 2 * base && input.getStackInSlot(0).getCount() == 66,
+              && input.getSlotLimit(0) == 2 * base && input.getStackInSlot(0).getCount() == base,
               "The existing item handler must report newly installed storage without changing the inventory");
+        helper.assertTrue(input.insertItem(0, bamboo.copyWithCount(2), false).isEmpty()
+              && input.getStackInSlot(0).getCount() == 66 && input.insertItem(0, bamboo, true).getCount() == 2
+              && stock.amount() == 66, "A Pipez-style fullness check must see space beyond one stack without mutating stock");
         stock.insert(stock.space() - 2, false);
         helper.assertTrue(input.insertItem(0, bamboo, false).getCount() == 62
               && input.getStackInSlot(0).getCount() == input.getSlotLimit(0)
@@ -2033,7 +2037,7 @@ public final class ProductionLineGameTests {
         var reactor = line.graph.nodes.get(5);
         var chamber = Type.REACTION_CHAMBER;
         helper.assertTrue(output != null && output.getSlotLimit(0) == 0
-              && reactor.devices().installShared(new ItemStack(chamber.item()), 1, chamber).equals("mcpl.ok.installed"),
+              && reactor.devices().installShared(new ItemStack(chamber.item(), 3), 3, chamber).equals("mcpl.ok.installed"),
               "The empty reaction node must expose no output capacity");
         var substrate = reactor.output();
         substrate.insert(130, false);
@@ -2057,7 +2061,7 @@ public final class ProductionLineGameTests {
               && pump.output().capacity() == 0 && separator.output().capacity() == 0 && saltTower.input().capacity() == 0
               && saltTower.output().capacity() == 0, "An empty blueprint must not offer fluid or chemical storage");
         helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 2), 2, Type.PUMP).equals("mcpl.ok.installed")
-              && water.capacity() == 2_000_000 && pump.output().capacity() == 2_000_000,
+              && water.capacity() == 2_000 && pump.output().capacity() == 20_000,
               "A shared inlet must gain exactly the connected pump capacity");
         helper.assertTrue(saltTower.towers().assemble(3, 1, null).equals("mcpl.ok.assembled")
               && water.capacity() == pump.input().capacity() + saltTower.input().capacity()
@@ -2068,7 +2072,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(pump.output().amount() == 17 && separator.input().amount() == 0,
               "Output must stay in the producing node while its downstream machine is absent");
         helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR).equals("mcpl.ok.installed")
-              && separator.output().capacity() == 1_000_000, "The separator must contribute chemical storage only after installation");
+              && separator.output().capacity() == 2_400, "The separator must contribute chemical storage only after installation");
         graph.tick(line, helper.getLevel());
         helper.assertTrue(pump.output().amount() == 0 && separator.input().amount() == 17,
               "Installing the downstream machine must resume transport without losing stock");
@@ -2199,13 +2203,13 @@ public final class ProductionLineGameTests {
         var cold = lower.towers().towers.firstEntry().getValue();
         cold.heat = cold.heatCapacity * 295;
         graph.tick(line, level);
-        helper.assertTrue(graph.moved(1) == held && lower.input().amount() + cold.input.amount() == held,
+        helper.assertTrue(graph.moved(1) == held && lower.input().amount() == held,
               "Assembling the destination must allow the stored brine to transfer without losing it");
-        cold.input.insert(cold.input.capacity(), false);
-        lower.input().insert(lower.input().capacity(), false);
+        lower.input().insert(lower.input().space(), false);
         held = upper.output().amount();
         graph.tick(line, level);
-        helper.assertTrue(graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == upper.output().amount(),
+        helper.assertTrue(cold.input.amount() == cold.input.capacity() && lower.input().insert(1, true) == 0
+              && graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == upper.output().amount(),
               "A full downstream buffer must stop transfer while upstream production fills the tower tank");
         helper.succeed();
     }
@@ -2237,7 +2241,7 @@ public final class ProductionLineGameTests {
         helper.assertTrue(graph.moved(0) == 20_000 && graph.moved(1) == 80_000
               && almostFull.space() == 0 && graph.nodes.get(3).input().amount() == 80_000 && source.output().amount() == 0,
               "The unblocked output must receive the remaining stock in the same tick");
-        helper.assertTrue(source.input().amount() == 0 && source.towers().towers.values().stream()
+        helper.assertTrue(source.input().amount() == 90_000 && source.input().space() == 10_000 && source.towers().towers.values().stream()
               .allMatch(tower -> tower.input.amount() == 45_000), "Both towers must receive their share of the full feed batch");
         helper.succeed();
     }
@@ -2267,16 +2271,19 @@ public final class ProductionLineGameTests {
         var fluidOut = line.fluidPort(RelativeSide.RIGHT.getDirection(line.facing()));
         var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         var simulate = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
-        var feed = new FluidStack(Fluids.WATER, 1_500_000);
-        helper.assertTrue(fluidIn.getTankCapacity(0) == 2_000_000 && fluidIn.fill(feed, simulate) == 1_500_000
-              && node.input().amount() == 0 && fluidIn.fill(feed, execute) == 1_500_000 && node.input().amount() == 1_500_000,
+        var feed = new FluidStack(Fluids.WATER, 15_000);
+        helper.assertTrue(fluidIn.getTankCapacity(0) == 20_000 && fluidIn.fill(feed, simulate) == 15_000
+              && node.input().amount() == 0 && fluidIn.fill(feed, execute) == 15_000 && node.input().amount() == 15_000,
               "A direct fluid port must follow the live capacity and simulate without mutating the machine");
         first.output.insert(1_500, false);
         second.output.insert(2_500, false);
+        second.input.insert(3_000, false);
+        helper.assertTrue(fluidIn.fill(feed, simulate) == 2_000 && node.input().amount() == 18_000,
+              "The direct inlet must share capacity with the individual tower tanks");
         helper.assertTrue(fluidOut.getTankCapacity(0) == 20_000 && fluidOut.drain(2_000, simulate).getAmount() == 2_000
               && node.output().amount() == 4_000, "The direct outlet must expose the physical tower tanks");
         line.graph.tick(line, helper.getLevel());
-        helper.assertTrue(line.graph.moved(0) == 1_500_000 && line.graph.moved(1) == 0, "Simulation polluted the measured port flow");
+        helper.assertTrue(line.graph.moved(0) == 15_000 && line.graph.moved(1) == 0, "Simulation polluted the measured port flow");
 
         var saved = line.saveCustomOnly(helper.getLevel().registryAccess());
         var stored = saved.getCompound("mcpl_state").getCompound("graph").getCompound("nodes");
@@ -2285,7 +2292,7 @@ public final class ProductionLineGameTests {
         restored.loadWithComponents(saved, helper.getLevel().registryAccess());
         var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), restored);
         var view = menu.buildView().getCompound("graph_nodes");
-        helper.assertTrue(!restored.frozen() && view.getCompound("1").getLong(GraphDefinition.OUT) == 1_500_000
+        helper.assertTrue(!restored.frozen() && view.getCompound("1").getLong(GraphDefinition.OUT) == 18_000
               && view.getCompound("3").getLong(GraphDefinition.IN) == 4_000
               && view.getCompound("3").getInt("direct_machine") == 2, "Reloaded dashboard and node stock disagree");
         var restoredOutlet = restored.fluidPort(RelativeSide.RIGHT.getDirection(restored.facing()));
@@ -2310,13 +2317,80 @@ public final class ProductionLineGameTests {
         helper.assertTrue(pump.devices().installShared(new ItemStack(Type.PUMP.item(), 2), 2, Type.PUMP).equals("mcpl.ok.installed")
               && separator.devices().installShared(new ItemStack(Type.SEPARATOR.item(), 2), 2, Type.SEPARATOR).equals("mcpl.ok.installed"),
               "Could not install the devices");
-        helper.assertTrue(pump.output().capacity() == 2_000_000 && separator.input().capacity() == 2_000_000
-              && separator.output().capacity() == 2_000_000 && separator.tanks().get("secondary").capacity() == 2_000_000,
+        helper.assertTrue(pump.output().capacity() == 20_000 && separator.input().capacity() == 48_000
+              && separator.output().capacity() == 4_800 && separator.tanks().get("secondary").capacity() == 4_800,
               "Both fluid and chemical machine buffers must scale with the installed devices");
-        helper.assertTrue(pump.output().insert(1_300_000, false) == 1_300_000, "The old machine buffer size still limits stock");
+        helper.assertTrue(pump.output().insert(17_000, false) == 17_000, "The pump did not store the test stock");
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.moved(1) == 1_300_000 && pump.output().amount() == 0 && separator.input().amount() == 1_300_000,
-              "The link must transfer all available stock beyond the previous rate and capacity limits");
+        helper.assertTrue(graph.moved(1) == 17_000 && pump.output().amount() == 0 && separator.input().amount() == 17_000,
+              "The link must transfer all available stock that fits the receiving tank");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void tickStorageExpansionIsOptional(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var level = helper.getLevel();
+        var manager = level.getRecipeManager();
+        var original = List.copyOf(manager.getRecipes());
+        var separator = LineBlueprint.builtin("ethene").graph().nodes().get(2);
+        var id = ResourceLocation.parse("mcpl:high_yield_storage_test");
+        var recipe = new mekanism.api.recipes.basic.BasicElectrolysisRecipe(
+              mekanism.api.recipes.ingredients.creator.IngredientCreatorAccess.fluid().from(Fluids.WATER, 2), 1,
+              new ChemicalStack(separator.port(GraphDefinition.OUT).material().chemical(), 1_000),
+              new ChemicalStack(separator.port(GraphRecipes.SECONDARY).material().chemical(), 1_000));
+        var recipes = new java.util.ArrayList<>(original);
+        recipes.add(new net.minecraft.world.item.crafting.RecipeHolder<>(id, recipe));
+
+        boolean previous = McplConfig.expandTickStorage();
+        try {
+            manager.replaceRecipes(recipes);
+            MekanismRecipeType.clearCache();
+            line.replaceGraph(new GraphDefinition("Optional storage", List.of(separator.withRecipe(id.toString())), List.of()));
+            var node = line.graph.nodes.get(separator.id());
+            var type = Type.SEPARATOR;
+            var spec = type.spec(4, 8, false, false);
+            var bay = node.devices();
+            helper.assertTrue(bay.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+                  && bay.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 4),
+                        new UpgradeTarget(Upgrade.ENERGY, 1, 8))).equals("mcpl.ok.maintained"),
+                  "Could not prepare an upgraded separator");
+            long operations = MekDevices.immediateOperations(bay.groups().iterator().next().spec());
+            long yield = Math.min(Integer.MAX_VALUE, operations * 1_000);
+            var secondary = node.tanks().get(GraphRecipes.SECONDARY);
+            node.input().insert(1_000, false);
+            line.battery.add(line.battery.capacity(), false);
+            McplConfig.EXPAND_TICK_STORAGE.set(false);
+            line.graph.tick(line, level);
+            helper.assertTrue(yield > 2_400 && node.output().capacity() == 2_400 && secondary.capacity() == 2_400
+                  && node.output().amount() == 2_000 && secondary.amount() == 2_000,
+                  "Native storage must remain the limit when expansion is disabled");
+            node.output().extract(2_000, false);
+            secondary.extract(2_000, false);
+            line.battery.add(line.battery.capacity(), false);
+
+            McplConfig.EXPAND_TICK_STORAGE.set(true);
+            long feed = Math.min(Integer.MAX_VALUE, operations * 2);
+            helper.assertTrue(node.input().capacity() == Math.max(24_000, feed)
+                  && node.output().capacity() == yield && secondary.capacity() == yield,
+                  "Only the tanks that cannot hold one tick of work should expand");
+            node.input().insert(feed, false);
+            long cost = 2 * ChemicalUtil.hydrogenEnergyDensity();
+            long produced = Math.min(yield / 1_000, line.battery.stored() / cost) * 1_000;
+            line.graph.tick(line, level);
+            helper.assertTrue(produced > 2_400 && node.output().amount() == produced && secondary.amount() == produced,
+                  "Expanded tanks must let the same equipment settle one full affordable tick of work");
+            McplConfig.EXPAND_TICK_STORAGE.set(false);
+            helper.assertTrue(node.output().amount() == produced && node.output().insert(1, false) == 0
+                  && node.output().extract(produced, false) == produced && node.output().capacity() == 2_400,
+                  "Disabling expansion must stop filling above the native limit and retain any existing stock for extraction");
+        } finally {
+            McplConfig.EXPAND_TICK_STORAGE.set(previous);
+            manager.replaceRecipes(original);
+            MekanismRecipeType.clearCache();
+        }
         helper.succeed();
     }
 
@@ -2331,7 +2405,7 @@ public final class ProductionLineGameTests {
         line.importBlueprint(enrichmentFixture());
         var machine = line.graph.nodes.get(2).machine();
         var type = Type.ENRICHER;
-        long base = ItemMachineRuntime.BUFFER_CAPACITY;
+        long base = Items.RAW_IRON.getDefaultMaxStackSize();
         helper.assertTrue(machine.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
               && machine.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed")
               && machine.input.capacity() == 5 * base && machine.output.capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
@@ -2441,7 +2515,7 @@ public final class ProductionLineGameTests {
         line.battery.add(1_000, false);
         graph.nodes.get(1).output().insert(6_000, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.moved(0) == 2_000 && graph.moved(1) == 2_000 && graph.moved(2) == 2_000
+        helper.assertTrue(graph.moved(0) == 1_000 && graph.moved(1) == 2_500 && graph.moved(2) == 2_500
               && pump.groups().iterator().next().batch != null && warm.batch != null && cold.batch == null && cold.supplied > 0,
               "Water, heat, power or work was shared incorrectly");
         var packed = Block.getDrops(line.getBlockState(), helper.getLevel(), line.getBlockPos(), line).getFirst();
@@ -2544,7 +2618,7 @@ public final class ProductionLineGameTests {
         pump.input().insert(2_000, false);
         line.battery.add(line.battery.capacity(), false);
         for (int tick = 0; tick < MekDevices.pumpPeriod(advanced); tick++) line.graph.tick(line, level);
-        helper.assertTrue(pump.input().amount() == 2_000 && pump.output().capacity() == 11_000_000
+        helper.assertTrue(pump.input().capacity() == 2_000 && pump.input().amount() == 2_000 && pump.output().capacity() == 10_010_000
               && pump.output().amount() == MekDevices.pumpHeavyWaterAmount(standard) + MekDevices.pumpHeavyWaterAmount(advanced),
               "Mixed pumps must contribute their own native yield and output capacity");
 
@@ -2578,12 +2652,13 @@ public final class ProductionLineGameTests {
         helper.assertTrue(conversion.devices().installShared(MekDevices.make(fitted, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not install the advanced pump with its membrane");
         restored.battery.add(restored.battery.capacity(), false);
-        conversion.input().insert(1_050, false);
+        helper.assertTrue(conversion.input().capacity() == 1_000 && conversion.input().insert(1_050, false) == 1_000,
+              "An advanced pump must store exactly one bucket of feed");
         restored.graph.tick(restored, level);
-        helper.assertTrue(conversion.input().amount() == 1_050, "A membrane in the shared stock must not start the conversion");
+        helper.assertTrue(conversion.input().amount() == 1_000, "A membrane in the shared stock must not start the conversion");
         conversion.devices().planNodeAllocation(Type.PUMP, 1, upgrade, 1);
         for (int tick = 0; tick < MekDevices.pumpPeriod(bare); tick++) restored.graph.tick(restored, level);
-        helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 1_000
+        helper.assertTrue(conversion.input().amount() == 0 && conversion.output().amount() == 1_000
               && DeviceBay.readSpec(DeviceBay.writeSpec(fitted)).equals(fitted),
               "A fitted pump must consume one bucket of feed and produce one bucket of fuel");
         var reinforcedSpeed = MekDevices.empoweredSpeed();
@@ -2601,7 +2676,7 @@ public final class ProductionLineGameTests {
             conversion.input().insert(1_000, false);
             restored.battery.add(restored.battery.capacity(), false);
             restored.graph.tick(restored, level);
-            helper.assertTrue(conversion.input().amount() == 50 && conversion.output().amount() == 2_000,
+            helper.assertTrue(conversion.input().amount() == 0 && conversion.output().amount() == 2_000,
                   "Empowered Speed must preserve the ionic membrane conversion ratio");
         }
     }
@@ -3534,9 +3609,10 @@ public final class ProductionLineGameTests {
         }
         runOre(helper, line, 3);
         assertIngots(helper, line, Items.IRON_INGOT, 3);
-        var oxygen = line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN);
+        long oxygen = line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN).amount();
         line.replaceGraph(forcedGold);
-        helper.assertTrue(line.graph.nodes.get(10).devices() == purifier && line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN) == oxygen,
+        helper.assertTrue(oxygen > 0 && line.graph.nodes.get(10).devices() == purifier
+              && line.graph.nodes.get(10).tanks().get(GraphRecipes.SECOND_IN).amount() == oxygen,
               "Applying the new material lost the purifier or its reagent");
         helper.assertTrue(!oreIn(line).insertItem(0, new ItemStack(Blocks.COPPER_ORE), false).isEmpty()
               && oreIn(line).insertItem(0, new ItemStack(Blocks.GOLD_ORE), false).isEmpty(), "The fixed inlet accepted the wrong material");
@@ -3654,18 +3730,22 @@ public final class ProductionLineGameTests {
             helper.assertTrue(state.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
                   "Could not install " + type);
         }
+        feedOreReagents(line);
+        return line;
+    }
+
+    private static void feedOreReagents(LineBlockEntity line) {
         for (var port : line.graph.ports) {
             if (port.medium() == TransmissionType.CHEMICAL) {
                 var chemical = new mekanism.api.chemical.ChemicalStack(port.chemical(), 20_000);
                 var handler = line.chemicalPort(port.face().getDirection(line.facing()));
-                helper.assertTrue(handler.insertChemical(0, chemical, Action.EXECUTE).isEmpty(), "Could not fill " + port.key());
+                handler.insertChemical(0, chemical, Action.EXECUTE);
             } else if (port.medium() == TransmissionType.FLUID) {
                 var handler = line.fluidPort(port.face().getDirection(line.facing()));
-                helper.assertTrue(handler.fill(new FluidStack(Fluids.WATER, 30_000),
-                      net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 30_000, "Could not fill wash water");
+                handler.fill(new FluidStack(Fluids.WATER, 30_000),
+                      net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
             }
         }
-        return line;
     }
 
     private static net.neoforged.neoforge.items.IItemHandler oreIn(LineBlockEntity line) {
@@ -3674,7 +3754,10 @@ public final class ProductionLineGameTests {
 
     private static void runOre(GameTestHelper helper, LineBlockEntity line, int expected) {
         var output = line.graph.portTank(14);
-        for (int tick = 0; tick < 6_000 && output.amount() < expected; tick++) biomassTick(line, helper.getLevel());
+        for (int tick = 0; tick < 6_000 && output.amount() < expected; tick++) {
+            feedOreReagents(line);
+            biomassTick(line, helper.getLevel());
+        }
         helper.assertTrue(output.amount() == expected, "Expected " + expected + " ingots, got " + output.amount());
     }
 
@@ -3698,7 +3781,7 @@ public final class ProductionLineGameTests {
               "Could not insert the crusher's factory installer");
         runInstallerBatch(crusher.installers);
         helper.assertTrue(crusher.devices.groups().iterator().next().spec().tier() == 1
-              && crusher.input.capacity() == 3L * ItemMachineRuntime.BUFFER_CAPACITY, "Could not upgrade the crusher to a three-lane factory");
+              && crusher.input.capacity() == 3L * Items.BAMBOO.getDefaultMaxStackSize(), "Could not upgrade the crusher to a three-lane factory");
         var chamber = line.graph.nodes.get(5);
         var group = chamber.devices().groups().iterator().next();
         for (int tick = 0; tick < 600 && group.batch == null; tick++) biomassTick(line, level);
@@ -3828,10 +3911,14 @@ public final class ProductionLineGameTests {
             helper.assertTrue(stack.isEmpty(), "The shared rear inlet did not accept " + resource);
         }
         var left = RelativeSide.LEFT.getDirection(line.facing());
-        var acid = new ChemicalStack(MekanismChemicals.HYDROFLUORIC_ACID, 150_000);
-        helper.assertTrue(line.chemicalPort(left).insertChemical(0, acid, Action.EXECUTE).isEmpty(), "The acid inlet rejected the feed");
+        var acid = new ChemicalStack(MekanismChemicals.HYDROFLUORIC_ACID, 10_000);
+        var chemicalIn = line.chemicalPort(left);
+        helper.assertTrue(chemicalIn.insertChemical(0, acid, Action.EXECUTE).isEmpty(), "The acid inlet rejected the feed");
         var level = helper.getLevel();
-        for (int tick = 0; tick < 8_000 && (graph.portTank(19).amount() < 200 || graph.portTank(20).amount() < 1); tick++) biomassTick(line, level);
+        for (int tick = 0; tick < 8_000 && (graph.portTank(19).amount() < 200 || graph.portTank(20).amount() < 1); tick++) {
+            chemicalIn.insertChemical(0, acid, Action.EXECUTE);
+            biomassTick(line, level);
+        }
         var fuel = line.chemicalPort(RelativeSide.FRONT.getDirection(line.facing())).extractChemical(0, 200, Action.EXECUTE);
         var shard = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing())).extractItem(0, 1, false);
         helper.assertTrue(fuel.getAmount() == 200 && fuel.is(material(Medium.CHEMICAL, "mekanism_extras:naquadah_uranium_fuel").chemical())
@@ -4999,7 +5086,8 @@ public final class ProductionLineGameTests {
               "The high-tier factory must normalize its two carried upgrades independently of the ordinary machine");
         helper.assertTrue(bay.planNodeAllocation(type, 2, upgrade, 1).equals("mcpl.error.selection")
               && bay.planNodeAllocation(type, 1, upgrade, 2).equals("mcpl.ok.maintained")
-              && node.input().capacity() == 45L * ItemMachineRuntime.BUFFER_CAPACITY, "The plan must apply only to the eligible factory and resize its buffer");
+              && node.input().capacity() == (1 + 11 * 8L) * Items.RAW_IRON.getDefaultMaxStackSize(),
+              "Stacking upgrades must not resize the ordinary or Extras processing slots");
         node.input().insert(135, false);
         biomassTick(line, helper.getLevel());
         var factory = bay.groups.values().stream().filter(group -> group.spec().tier() == 5).findFirst().orElseThrow();
@@ -5012,8 +5100,11 @@ public final class ProductionLineGameTests {
               "Reloading lost the installed stack parts or the higher batch size");
         for (int tick = 0; tick < factory.batch.period(); tick++) biomassTick(restored, helper.getLevel());
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restored.graph.portTank(3).amount() == 180
-              && resumed.devices().forceStack(type, 5, 1, returned::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(restored.graph.portTank(3).amount() == 180,
+              "The restored factory did not finish all the reserved work");
+        resumed.output().extract(116, false);
+        helper.assertTrue(resumed.devices().forceStack(type, 5, 1, returned::set).equals("mcpl.ok.force_removed")
+              && resumed.output().capacity() == 64 && resumed.output().amount() == 64
               && MekDevices.read(returned.get()).spec().stack() == 0 && resumed.devices().withdrawable(type, upgrade) == 2,
               "Returning the normalized factory did not preserve both upgrade items");
         helper.succeed();
@@ -5391,6 +5482,10 @@ public final class ProductionLineGameTests {
               && restored.battery.stored() == stored - operations * cost, "Reloaded pump must settle the affordable operations without consuming water");
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         var devices = reloaded.devices();
+        helper.assertTrue(devices.forceStack(type, 0, 1, returned::set).equals("mcpl.error.remove_buffer")
+              && returned.get().isEmpty(), "Removing the last pump must protect its retained material");
+        reloaded.input().extract(reloaded.input().amount(), false);
+        reloaded.output().extract(reloaded.output().amount(), false);
         helper.assertTrue(devices.forceStack(type, 0, 1, returned::set).equals("mcpl.ok.force_removed") && returned.get().is(type.item())
               && devices.withdrawable(type, Upgrade.SPEED) == 32 && devices.withdrawable(type, Upgrade.ENERGY) == 32,
               "Removing the pump must return the full upgrade counts to the shared slots");
@@ -5500,7 +5595,7 @@ public final class ProductionLineGameTests {
         var view = menu.buildView();
         helper.assertTrue(bay.count() == 3 && menu.getCarried().getCount() == 1 && view.getInt("device_count") == 3
               && view.getInt("device_slots_used") == 9 && view.getInt("device_limit") == 10
-              && node.input().capacity() == 49_000_000, "Mixed devices must expose actual count, weighted slots and combined tank capacity");
+              && node.input().capacity() == 48_024_000, "Mixed devices must expose actual count, weighted slots and combined tank capacity");
         var other = line.graph.nodes.get(4).devices();
         helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.error.node_device_limit")
               && other.installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER).equals("mcpl.ok.installed")
@@ -5522,7 +5617,7 @@ public final class ProductionLineGameTests {
         menu.setCarried(ItemStack.EMPTY);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 2, large | LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
-              && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 25_000_000,
+              && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 24_024_000,
               "Taking half the large stack must return a large block and release exactly four controller slots");
     }
 
@@ -5680,8 +5775,9 @@ public final class ProductionLineGameTests {
         helper.assertTrue(line.graph.nodes.get(5).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"),
               "Could not prepare the other branch of the shared water inlet");
         var water = line.graph.portTank(1);
-        helper.assertTrue(water != pump.input() && water.insert(10_000_000, false) == 10_000_000
-              && pump.input().insert(9_000_000, false) == 9_000_000, "The shared inlet and pump tank must start full");
+        long full = water.capacity();
+        helper.assertTrue(water != pump.input() && water.insert(full, false) == full
+              && pump.input().insert(9_000, false) == 9_000, "The shared inlet and pump tank must start full");
         downstream.insert(15_000, false);
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = line.getBlockPos().getCenter();
@@ -5691,30 +5787,30 @@ public final class ProductionLineGameTests {
         menu.acceptView(menu.buildView());
         int target = LineMenu.GRAPH_TARGET + 2;
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 8, LineMenu.REMOVE_HALF));
-        helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9 && water.amount() == 10_000_000,
+        helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9 && water.amount() == full,
               "A stale device count must leave every tank and device unchanged");
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         var details = menu.buildView();
         helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9
               && details.getString("result").equals("mcpl.error.remove_buffer") && details.contains("result_detail")
-              && water.amount() == 10_000_000 && pump.input().amount() == 9_000_000,
+              && water.amount() == full && pump.input().amount() == 9_000,
               "A full pump tank must block removal and explain how much water needs to be drained");
-        pump.input().extract(5_000_000, false);
+        pump.input().extract(5_000, false);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         var shared = menu.buildView();
         helper.assertTrue(menu.getCarried().isEmpty() && shared.getString("result").equals("mcpl.error.remove_buffer")
               && shared.contains("result_detail") && !shared.get("result_detail").equals(details.get("result_detail"))
-              && water.amount() == 10_000_000,
+              && water.amount() == full,
               "A full shared port must still block removal when the pump tank already fits");
-        water.extract(5_000_000, false);
+        water.extract(5_000, false);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(Type.PUMP.item()) && menu.getCarried().getCount() == 5 && pump.devices().count() == 4,
               "Right-click with nine pumps should return five and keep four installed");
-        helper.assertTrue(water.amount() == 5_000_000 && water.capacity() == 5_000_000
-              && pump.input().amount() == 4_000_000 && pump.input().capacity() == 4_000_000
+        helper.assertTrue(water.amount() == full - 5_000 && water.capacity() == full - 5_000
+              && pump.input().amount() == 4_000 && pump.input().capacity() == 4_000
               && downstream.amount() == 15_000, "Removing pumps must preserve the remaining water and downstream stock");
         var view = menu.buildView().getCompound("graph_nodes").getCompound("1");
-        helper.assertTrue(view.getLong(GraphDefinition.OUT) == 5_000_000 && view.getLong(GraphDefinition.OUT + "_capacity") == 5_000_000,
+        helper.assertTrue(view.getLong(GraphDefinition.OUT) == full - 5_000 && view.getLong(GraphDefinition.OUT + "_capacity") == full - 5_000,
               "The dashboard did not receive the new capacity and unchanged balance");
         helper.succeed();
     }

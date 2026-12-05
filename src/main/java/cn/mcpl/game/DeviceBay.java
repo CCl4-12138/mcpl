@@ -505,31 +505,6 @@ final class DeviceBay {
         return groups.values().stream().mapToInt(group -> group.count() * MekDevices.deviceWeight(group.spec().tier())).sum();
     }
 
-    long bufferCapacity(long perChannel) {
-        return bufferCapacity(perChannel, Map.of());
-    }
-
-    long bufferCapacity(long perChannel, Map<Group, Integer> removals) {
-        long operations = groups.values().stream().mapToLong(group ->
-              (long) (group.count() - removals.getOrDefault(group, 0)) * group.operationsPerDevice()).sum();
-        return perChannel * operations;
-    }
-
-    long bufferCapacity(GraphDefinition.Port port, long perChannel) {
-        return bufferCapacity(port, perChannel, Map.of());
-    }
-
-    long bufferCapacity(GraphDefinition.Port port, long perChannel, Map<Group, Integer> removals) {
-        long capacity = 0;
-        for (Group group : groups.values()) {
-            long perDevice = group.spec().large() && port.material().medium() != GraphMaterial.Medium.ITEM
-                  ? MekDevices.largeTankCapacity(nodeDevice, port.input())
-                  : group.spec().advancedPump() && !port.input() ? 10_000_000L : perChannel * group.operationsPerDevice();
-            capacity += (group.count() - removals.getOrDefault(group, 0)) * perDevice;
-        }
-        return capacity;
-    }
-
     long capacity() { return host.deviceCapacity(); }
 
     long addedCapacity() {
