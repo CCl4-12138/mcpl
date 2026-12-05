@@ -27,7 +27,7 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 final class LineDashboard {
-    static final int WIDTH = 176;
+    static final int BASE_WIDTH = 176;
     static final int HEIGHT = 232;
     private static final int TEXT = 0xff333333;
     private static final int TANK_Y = 33;
@@ -35,16 +35,21 @@ final class LineDashboard {
     private static final int TANK_HEIGHT = 42;
     private static final int PORT_SPACING = 24;
     private static final int GRAPH_INPUT_X = 9;
-    private static final int GRAPH_OUTPUT_X = 143;
     private final LineMenu menu;
     private List<LinePort> inputs = List.of();
     private List<LinePort> outputs = List.of();
     private final HashMap<LinePort, VariableCapacityFluidTank> fluidTanks = new HashMap<>();
     private final HashMap<LinePort, IChemicalTank> chemicalTanks = new HashMap<>();
     private CompoundTag displayed;
+    private int width = BASE_WIDTH;
 
     LineDashboard(LineMenu menu) {
         this.menu = menu;
+    }
+
+    static int width(GraphDefinition graph) {
+        long ports = graph.nodes().stream().filter(GraphDefinition.Node::external).count();
+        return BASE_WIDTH + (int) Math.max(0, ports - 6) * PORT_SPACING;
     }
 
     private void rebuildPorts() {
@@ -79,6 +84,7 @@ final class LineDashboard {
 
     void addGauges(LineScreen screen, Consumer<GuiElement> addWidget) {
         rebuildPorts();
+        width = screen.getXSize();
         addGauges(screen, addWidget, inputs, GRAPH_INPUT_X);
         addGauges(screen, addWidget, outputs, graphOutputStart());
         addWidget.accept(new GuiVerticalPowerBar(screen, new IBarInfoHandler() {
@@ -89,7 +95,7 @@ final class LineDashboard {
                 long capacity = LinePort.ENERGY.capacity(view);
                 return capacity <= 0 ? 0 : Math.min(1, LinePort.ENERGY.amount(view) / (double) capacity);
             }
-        }, 162, TANK_Y, TANK_HEIGHT - 2));
+        }, width - 14, TANK_Y, TANK_HEIGHT - 2));
     }
 
     private void addGauges(LineScreen screen, Consumer<GuiElement> addWidget, List<LinePort> ports, int firstX) {
@@ -127,7 +133,7 @@ final class LineDashboard {
         }
     }
 
-    private int graphOutputStart() { return GRAPH_OUTPUT_X - (outputs.size() - 1) * PORT_SPACING; }
+    private int graphOutputStart() { return width - 33 - (outputs.size() - 1) * PORT_SPACING; }
 
     private static int displayedFluid(long amount) { return (int) Math.min(amount, Integer.MAX_VALUE); }
 
@@ -177,14 +183,14 @@ final class LineDashboard {
 
     void draw(GuiGraphics graphics, Font font, CompoundTag view) {
         var name = menu.graphDefinition().name();
-        centered(graphics, font, name.isBlank() ? Component.translatable("block.mcpl.production_line") : Component.literal(name), WIDTH / 2, 10, WIDTH - 16);
+        centered(graphics, font, name.isBlank() ? Component.translatable("block.mcpl.production_line") : Component.literal(name), width / 2, 10, width - 16);
         drawGraphHeading(graphics, font, inputs, GRAPH_INPUT_X, GraphDefinition.Kind.INPUT);
         drawGraphHeading(graphics, font, outputs, graphOutputStart(), GraphDefinition.Kind.OUTPUT);
         drawLabels(graphics, font, inputs, GRAPH_INPUT_X);
         drawLabels(graphics, font, outputs, graphOutputStart());
         graphics.fill(9, 112, 13, 116, active(view) ? 0xff3e852f : 0xff846937);
         String power = energyUsage(view.getLong("energy_used")).getString();
-        int powerX = WIDTH - 8 - font.width(power);
+        int powerX = width - 8 - font.width(power);
         graphics.drawString(font, power, powerX, 110, TEXT, false);
         String text = font.plainSubstrByWidth(Component.translatable(status(view)).getString(), Math.max(0, powerX - 22));
         graphics.drawString(font, text, 17, 110, TEXT, false);

@@ -63,7 +63,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         dashboard = new LineDashboard(menu);
         machine = new LineMachinePanel(menu);
         towers = new LineTowerPanel(menu);
-        imageWidth = LineDashboard.WIDTH;
+        imageWidth = LineDashboard.BASE_WIDTH;
         imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
     }
@@ -75,7 +75,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
     @Override protected void init() {
         imageWidth = switch (page) {
-            case CONTROLLER -> LineDashboard.WIDTH;
+            case CONTROLLER -> LineDashboard.width(menu.graphDefinition());
             case MACHINE -> LineMachinePanel.WIDTH;
             case FLOW, EDIT -> GraphPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
@@ -115,9 +115,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             addRenderableWidget(redstone);
             addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()),
                   LineDashboard.energyUsage(menu.view().getLong("energy_used")))));
-            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 66, 121, 44, () -> openPage(Page.FLOW));
+            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 44) / 2, 121, 44, () -> openPage(Page.FLOW));
             addNativeControl("mcpl.dashboard.pack", "mcpl.control.pack", 8, 121, 56, () -> send(LineMenu.PACK, 0, 0, 0));
-            addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", 112, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", imageWidth - 64, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
             addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {

@@ -25,7 +25,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                               Set<Integer> inferredPorts) {
     private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
     public static final GraphDefinition EMPTY = new GraphDefinition("", List.of(), List.of());
-    public static final int MAX_PORTS = 6;
+    public static final int MAX_PORTS = 8;
     public static final int MAX_NODES = 24;
     public static final int MAX_LINKS = 48;
     public static final String IN = "input";

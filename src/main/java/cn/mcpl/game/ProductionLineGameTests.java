@@ -1546,13 +1546,15 @@ public final class ProductionLineGameTests {
         var newPort = new GraphDefinition.Port(GraphDefinition.OUT, false, water);
         var nodes = new java.util.ArrayList<>(blueprint.nodes());
         nodes.add(new GraphDefinition.Node(9, GraphDefinition.Kind.INPUT, List.of(newPort), "", "top", 12, 130));
-        var sixPorts = new GraphDefinition("Six material ports", nodes, blueprint.links());
-        helper.assertTrue(sixPorts.materialPorts().size() == 6 && sixPorts.energyPorts().size() == 6,
+        nodes.add(external(10, true, material(Medium.ITEM, "minecraft:raw_gold"), "back", 12, 163));
+        nodes.add(external(11, true, material(Medium.ITEM, "minecraft:raw_iron"), "back", 74, 163));
+        var eightPorts = new GraphDefinition("Eight material ports", nodes, blueprint.links());
+        helper.assertTrue(eightPorts.materialPorts().size() == 8 && eightPorts.energyPorts().size() == 6,
               "A fluid inlet and chemical outlet may share a face, and power faces do not count toward the material limit");
-        nodes.add(new GraphDefinition.Node(10, GraphDefinition.Kind.INPUT, List.of(newPort), "", "bottom", 12, 163));
+        nodes.add(new GraphDefinition.Node(12, GraphDefinition.Kind.INPUT, List.of(newPort), "", "bottom", 12, 184));
         expectInvalidGraph(helper, nodes, blueprint.links(), "Too many external ports");
         nodes.removeLast();
-        nodes.set(nodes.size() - 1, nodes.getLast().withPorts(List.of(newPort), "left"));
+        nodes.set(nodes.size() - 3, nodes.get(nodes.size() - 3).withPorts(List.of(newPort), "left"));
         expectInvalidGraph(helper, nodes, blueprint.links(), "Conflicting FLUID ports");
 
         var repeated = new java.util.ArrayList<>(blueprint.links());
@@ -3349,50 +3351,56 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void extraNaquadahBlueprintsProduceFuelAndKeepOsmiumShards(GameTestHelper helper) {
+    public static void extraNaquadahBlueprintProducesAllThreeFuelsAndKeepsOsmiumShards(GameTestHelper helper) {
         boolean extra = ModList.get().isLoaded("mekanism_extras");
-        helper.assertTrue(LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_precursor")) == extra
-              && LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_fuel")) == extra,
-              "The Extra blueprints must appear only when Extra is loaded");
+        helper.assertTrue(LineBlueprint.examples().stream().anyMatch(example -> example.id().equals("naquadah_fuel")) == extra,
+              "The Naquadah fuel blueprint must appear only when Extra is loaded");
         if (!extra) {
             helper.succeed();
             return;
         }
         var origin = new BlockPos(1, 1, 1);
-        var destination = new BlockPos(3, 1, 1);
-        placeGraph(helper, origin, "naquadah_precursor");
-        placeGraph(helper, destination, "naquadah_fuel");
-        LineBlockEntity precursor = helper.getBlockEntity(origin);
-        LineBlockEntity finish = helper.getBlockEntity(destination);
-        for (var line : List.of(precursor, finish)) {
-            for (var node : line.graph.nodes.values()) {
-                if (node.devices() == null) continue;
-                var type = node.definition().machine().device();
-                helper.assertTrue(node.devices().installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed"),
-                      "Could not install a machine from the Extra blueprint");
+        placeGraph(helper, origin, "naquadah_fuel");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var graph = line.graph;
+        helper.assertTrue(graph.ports.size() == GraphDefinition.MAX_PORTS && graph.ports.stream().filter(LinePort::input).count() == 4,
+              "The complete blueprint must fit four inputs and four outputs in one controller");
+        var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst().orElseThrow();
+        for (var node : graph.nodes.values()) {
+            if (node.devices() == null) continue;
+            var type = node.definition().machine().device();
+            var equipment = type == Type.PUMP ? MekDevices.make(MekDevices.withUpgrade(
+                  Type.PUMP.spec(0, 0, false, false).withTier(DeviceGroup.ADVANCED_PUMP_VARIANT), membrane, 1), 1) : new ItemStack(type.item());
+            helper.assertTrue(node.devices().installShared(equipment, 1, type).equals("mcpl.ok.installed"),
+                  "Could not install " + type + " at node " + node.definition().id());
+            if (type == Type.PUMP) {
+                helper.assertTrue(node.devices().planNodeAllocation(type, 1, membrane, 1).equals("mcpl.ok.maintained"),
+                      "Could not activate the ionic membrane at node " + node.definition().id());
             }
         }
-        precursor.graph.portTank(1).insert(1_000, false);
-        precursor.graph.portTank(2).insert(2, false);
-        precursor.graph.portTank(3).insert(1, false);
-        precursor.graph.portTank(4).insert(1, false);
-        finish.graph.portTank(2).insert(2, false);
+        var back = line.itemPort(RelativeSide.BACK.getDirection(line.facing()));
+        for (var resource : List.of("mekanism_extras:ingot_naquadah", "mekanism:ingot_uranium", "mekanism:dust_osmium")) {
+            ItemStack stack = material(Medium.ITEM, resource).item().copyWithCount(64);
+            for (int slot = 0; slot < back.getSlots(); slot++) stack = back.insertItem(slot, stack, false);
+            helper.assertTrue(stack.isEmpty(), "The shared rear inlet did not accept " + resource);
+        }
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        var acid = new ChemicalStack(MekanismChemicals.HYDROFLUORIC_ACID, 150_000);
+        helper.assertTrue(line.chemicalPort(left).insertChemical(0, acid, Action.EXECUTE).isEmpty(), "The acid inlet rejected the feed");
         var level = helper.getLevel();
-        for (int tick = 0; tick < 1600 && precursor.graph.portTank(12).amount() < 200; tick++) biomassTick(precursor, level);
-        var outlet = precursor.fluidPort(RelativeSide.RIGHT.getDirection(precursor.facing()));
-        var inlet = finish.fluidPort(RelativeSide.LEFT.getDirection(finish.facing()));
-        var liquid = outlet.drain(200, net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
-        helper.assertTrue(liquid.getAmount() == 200 && inlet.fill(liquid,
-              net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE) == 200,
-              "The first blueprint did not supply usable liquid precursor to the second: " + liquid.getAmount()
-                    + ", stores " + precursor.graph.nodes.entrySet().stream().map(entry -> entry.getKey() + "=" + entry.getValue().tanks()
-                          .entrySet().stream().map(tank -> tank.getKey() + ":" + tank.getValue().amount()).toList()).toList());
-        for (int tick = 0; tick < 800 && finish.graph.portTank(5).amount() < 200; tick++) biomassTick(finish, level);
-        var fuel = finish.chemicalPort(RelativeSide.FRONT.getDirection(finish.facing())).extractChemical(0, 200, Action.EXECUTE);
-        var shard = finish.itemPort(RelativeSide.RIGHT.getDirection(finish.facing())).extractItem(0, 64, false);
+        for (int tick = 0; tick < 8_000 && (graph.portTank(11).amount() < 1_000 || graph.portTank(14).amount() < 1_000
+              || graph.portTank(19).amount() < 200 || graph.portTank(20).amount() < 1); tick++) biomassTick(line, level);
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        var naquadah = line.fluidPort(left).drain(1_000, execute);
+        var uranium = line.fluidPort(RelativeSide.TOP.getDirection(line.facing())).drain(1_000, execute);
+        var fuel = line.chemicalPort(RelativeSide.FRONT.getDirection(line.facing())).extractChemical(0, 200, Action.EXECUTE);
+        var shard = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing())).extractItem(0, 1, false);
+        helper.assertTrue(naquadah.getAmount() == 1_000 && naquadah.is(material(Medium.FLUID, "mekanism_extras:rich_naquadah_fuel").fluid())
+              && uranium.getAmount() == 1_000 && uranium.is(material(Medium.FLUID, "mekanism_extras:rich_uranium_fuel").fluid()),
+              "Both rich liquid fuels must reach their own outlets, got " + naquadah.getAmount() + " and " + uranium.getAmount());
         helper.assertTrue(fuel.getAmount() == 200 && fuel.is(material(Medium.CHEMICAL, "mekanism_extras:naquadah_uranium_fuel").chemical())
               && shard.getCount() == 1 && shard.is(material(Medium.ITEM, "mekanism:shard_osmium").item().getItem()),
-              "The finishing line must make 200 mB of Extra fuel and keep the osmium shard");
+              "The same line must export Naquadah Uranium Fuel and keep the osmium shard");
         helper.succeed();
     }
 

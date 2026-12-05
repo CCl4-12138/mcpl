@@ -40,7 +40,6 @@ public record LineBlueprint(GraphDefinition graph) {
           new Example("ore_3x", "mcpl.blueprint.ore_3x"),
           new Example("ore_4x", "mcpl.blueprint.ore_4x"),
           new Example("ore_5x", "mcpl.blueprint.ore_5x"),
-          new Example("naquadah_precursor", "mcpl.blueprint.naquadah_precursor", "mekanism_extras"),
           new Example("naquadah_fuel", "mcpl.blueprint.naquadah_fuel", "mekanism_extras"));
 
     public static List<Example> examples() { return EXAMPLES.stream().filter(Example::available).toList(); }
