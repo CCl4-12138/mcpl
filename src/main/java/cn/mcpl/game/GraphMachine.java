@@ -41,7 +41,7 @@ final class GraphMachine {
         this.host = host;
         Type device = node.machine().device();
         devices = device == null ? null : new DeviceBay(host, device);
-        towers = device == null ? new TowerBay(host) : null;
+        towers = device == null ? new TowerBay(host, node.id()) : null;
         installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
     }
 

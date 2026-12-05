@@ -456,7 +456,7 @@ public final class LineMenu extends AbstractContainerMenu {
         return data;
     }
 
-    private static ListTag towerView(TowerBay bay) {
+    private ListTag towerView(GraphDefinition.Node node, TowerBay bay) {
         ListTag towers = new ListTag();
         for (var tower : bay.towers.values()) {
             CompoundTag entry = new CompoundTag();
@@ -475,9 +475,18 @@ public final class LineMenu extends AbstractContainerMenu {
             entry.putDouble("loss", tower.loss);
             entry.putDouble("rate", tower.rate);
             entry.putLong("produced", tower.produced);
+            putFeedSlot(entry, node, node.port(GraphDefinition.IN), tower.id);
             towers.add(entry);
         }
         return towers;
+    }
+
+    private void putFeedSlot(CompoundTag view, GraphDefinition.Node node, GraphDefinition.Port port, int tower) {
+        if (line.feedSlots.isEmpty()) return;
+        var source = line.feedSlots.stack(new TankFeedSlots.Slot(node.portSelection(port), tower));
+        if (source.isEmpty()) return;
+        view.put("source_" + port.id(), source.save(line.getLevel().registryAccess()));
+        view.putBoolean("infinite_" + port.id(), TankFeedSlots.isSink(source));
     }
 
     private void putGraph(CompoundTag view) {
@@ -506,10 +515,7 @@ public final class LineMenu extends AbstractContainerMenu {
             });
             var direct = graph.directPort(id);
             if (direct != null) state.putInt("direct_machine", direct.machine());
-            for (var port : ports) {
-                var source = line.waterSources.stack(node.definition().portSelection(port));
-                if (!source.isEmpty()) state.put("source_" + port.id(), source.save(line.getLevel().registryAccess()));
-            }
+            for (var port : ports) putFeedSlot(state, node.definition(), port, 0);
             if (node.devices() != null) {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());
@@ -519,7 +525,7 @@ public final class LineMenu extends AbstractContainerMenu {
             }
             if (node.installers() != null) putFactoryInstallers(state, node.installers());
             if (node.processor() != null) state.putString("reason", node.processor().reason());
-            if (node.towers() != null) state.put("towers", towerView(node.towers()));
+            if (node.towers() != null) state.put("towers", towerView(node.definition(), node.towers()));
             if (node.definition().kind() == GraphDefinition.Kind.MACHINE) state.putLong("energy_used", enabled ? graph.energyUsed(id) : 0);
             states.put(Integer.toString(id), state);
         });

@@ -10,7 +10,6 @@ import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 
 final class LineTankWindow extends GuiWindow {
@@ -60,14 +59,7 @@ final class LineTankWindow extends GuiWindow {
     }
 
     private long amount() {
-        var view = screen.getMenu().view().getCompound("graph_nodes").getCompound(Integer.toString(node.id()));
-        if (towerId == 0) return view.getLong(stores.get(selected));
-        var towers = view.getList("towers", Tag.TAG_COMPOUND);
-        for (int i = 0; i < towers.size(); i++) {
-            var tower = towers.getCompound(i);
-            if (tower.getInt("id") == towerId) return tower.getLong(stores.get(selected));
-        }
-        return 0;
+        return screen.tankView(node, towerId).getLong(stores.get(selected));
     }
 
     private void drain() {

@@ -23,7 +23,6 @@ final class LineRecovery {
         int node() { return definition.id(); }
         @Nullable Fluid fluid() { return port.material().medium() == GraphMaterial.Medium.FLUID ? port.material().fluid() : null; }
         @Nullable Holder<Chemical> chemical() { return port.material().chemical(); }
-        boolean input() { return definition.external() ? definition.kind() == GraphDefinition.Kind.INPUT : port.input(); }
     }
 
     private LineRecovery() {}
@@ -48,37 +47,74 @@ final class LineRecovery {
 
     static String graphFeed(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive) {
         var access = graphAccess(host, selection, towerId);
-        if (access == null || !access.input()) return "mcpl.error.selection";
-        if (towerId == 0 && carried.isEmpty()) {
-            var source = host.waterSources.remove(selection);
-            if (source.isEmpty()) return "mcpl.error.container";
+        if (access == null || !TankFeedSlots.accepts(access.definition(), access.port())) return "mcpl.error.selection";
+        var slot = new TankFeedSlots.Slot(selection, towerId);
+        if (carried.isEmpty()) {
+            var source = host.feedSlots.remove(slot);
+            if (source.isEmpty()) return "";
             receive.accept(source);
             host.setChanged();
             return "";
         }
-        if (TankWaterSources.supports(carried)) {
-            if (towerId != 0 || !TankWaterSources.accepts(host.graph.definition, access.definition(), access.port())) {
+        if (!host.feedSlots.stack(slot).isEmpty()) return "mcpl.error.feed_slot_occupied";
+        var container = carried.copyWithCount(1);
+        if (TankFeedSlots.isSink(container)) {
+            if (towerId != 0 || !TankFeedSlots.acceptsSink(host.graph.definition, access.definition(), access.port())) {
                 return "mcpl.error.water_source_port";
             }
-            if (!host.waterSources.stack(selection).isEmpty()) return "mcpl.error.water_source_occupied";
-            host.waterSources.install(selection, carried);
-            receive.accept(carried.copyWithCount(carried.getCount() - 1));
-            host.setChanged();
-            return "";
+        } else if (!hasFeedMaterial(host, access, container)) {
+            return "mcpl.error.feed_container";
         }
-        if (carried.getCount() != 1) return "mcpl.error.container";
-        ItemStack container = carried.copy();
-        ItemStack remainder = access.fluid() != null ? feedFluid(host, access, container) : feedChemical(host, access, container);
-        if (remainder.isEmpty()) return "mcpl.error.feed_container";
-        receive.accept(remainder);
-        return "mcpl.ok.fed";
+        host.feedSlots.install(slot, container);
+        receive.accept(carried.copyWithCount(carried.getCount() - 1));
+        host.setChanged();
+        return "";
     }
 
-    static void supplyWater(LineBlockEntity host, int selection) {
-        var access = graphAccess(host, selection, 0);
-        if (access != null && TankWaterSources.accepts(host.graph.definition, access.definition(), access.port())) {
-            insert(host, access, WATER, access.tank().space(), false);
+    static ItemStack supply(LineBlockEntity host, TankFeedSlots.Slot slot, ItemStack stored) {
+        var access = graphAccess(host, slot.selection(), slot.tower());
+        if (access == null || !TankFeedSlots.accepts(access.definition(), access.port()) || access.tank().space() == 0) return stored;
+        if (TankFeedSlots.isSink(stored)) {
+            if (TankFeedSlots.acceptsSink(host.graph.definition, access.definition(), access.port())) {
+                insert(host, access, WATER, access.tank().space(), false);
+            }
+            return stored;
         }
+        if (!hasFeedMaterial(host, access, stored)) return stored;
+        var copy = stored.copy();
+        ItemStack remainder = access.fluid() != null ? feedFluid(host, access, copy) : feedChemical(host, access, copy);
+        return remainder.isEmpty() ? stored : remainder;
+    }
+
+    private static boolean hasFeedMaterial(LineBlockEntity host, Access access, ItemStack container) {
+        if (access.fluid() != null) {
+            var handler = container.getCapability(Capabilities.FluidHandler.ITEM);
+            if (handler == null) return false;
+            for (int tank = 0; tank < handler.getTanks(); tank++) {
+                if (matchesFeed(host, access, material(handler.getFluidInTank(tank)))) return true;
+            }
+        } else {
+            var handler = container.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.item());
+            if (handler == null) return false;
+            for (int tank = 0; tank < handler.getChemicalTanks(); tank++) {
+                if (matchesFeed(host, access, material(handler.getChemicalInTank(tank)))) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesFeed(LineBlockEntity host, Access access, @Nullable GraphMaterial material) {
+        return material != null && (material.equals(access.port().material()) || !access.port().material().known() || host.isAutomaticInput(access.node()));
+    }
+
+    private static @Nullable GraphMaterial material(FluidStack stock) {
+        return stock.isEmpty() || !stock.getComponentsPatch().isEmpty() ? null
+              : new GraphMaterial(GraphMaterial.Medium.FLUID, BuiltInRegistries.FLUID.getKey(stock.getFluid()));
+    }
+
+    private static @Nullable GraphMaterial material(ChemicalStack stock) {
+        return stock.isEmpty() || !ChemicalDisposal.canDiscard(stock) ? null
+              : new GraphMaterial(GraphMaterial.Medium.CHEMICAL, MekanismAPI.CHEMICAL_REGISTRY.getKey(stock.getChemical()));
     }
 
     private static ItemStack feedFluid(LineBlockEntity host, Access access, ItemStack container) {
@@ -86,8 +122,8 @@ final class LineRecovery {
         if (handler == null) return ItemStack.EMPTY;
         for (int tank = 0; tank < handler.getTanks(); tank++) {
             FluidStack stock = handler.getFluidInTank(tank);
-            if (stock.isEmpty() || !stock.getComponentsPatch().isEmpty()) continue;
-            var material = new GraphMaterial(GraphMaterial.Medium.FLUID, BuiltInRegistries.FLUID.getKey(stock.getFluid()));
+            var material = material(stock);
+            if (material == null) continue;
             int accepted = (int) insert(host, access, material, stock.getAmount(), true);
             if (accepted == 0) continue;
             FluidStack moved = handler.drain(stock.copyWithAmount(accepted), FluidAction.EXECUTE);
@@ -104,8 +140,8 @@ final class LineRecovery {
         if (handler == null) return ItemStack.EMPTY;
         for (int tank = 0; tank < handler.getChemicalTanks(); tank++) {
             var stock = handler.getChemicalInTank(tank);
-            if (stock.isEmpty() || !ChemicalDisposal.canDiscard(stock)) continue;
-            var material = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, MekanismAPI.CHEMICAL_REGISTRY.getKey(stock.getChemical()));
+            var material = material(stock);
+            if (material == null) continue;
             long accepted = insert(host, access, material, stock.getAmount(), true);
             if (accepted == 0) continue;
             var moved = handler.extractChemical(tank, accepted, Action.EXECUTE);

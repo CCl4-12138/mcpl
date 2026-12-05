@@ -19,10 +19,14 @@ import net.minecraft.world.item.ItemStack;
 
 final class TowerBay {
     private final LineBlockEntity host;
+    private final int node;
     final TreeMap<Integer, Tower> towers = new TreeMap<>();
     private int nextId = 1;
 
-    TowerBay(LineBlockEntity host) { this.host = host; }
+    TowerBay(LineBlockEntity host, int node) {
+        this.host = host;
+        this.node = node;
+    }
 
     static final class Tower {
         final int id;
@@ -99,6 +103,7 @@ final class TowerBay {
     String dismantle(int id, ItemPlan plan, boolean force) {
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
+        if (host.feedSlots.hasTower(node, id)) return "mcpl.error.feed_slot_occupied";
         if (force) {
             if (!ChemicalDisposal.canDiscard(tower.batch) || !ChemicalDisposal.canDiscard(tower.input)
                   || !ChemicalDisposal.canDiscard(tower.output)) return "mcpl.error.protected_material";

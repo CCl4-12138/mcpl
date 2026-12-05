@@ -1,0 +1,104 @@
+package cn.mcpl.game;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluids;
+
+final class TankFeedSlots {
+    record Slot(int selection, int tower) {
+        int node() { return selection >>> 4; }
+        String key() { return tower == 0 ? Integer.toString(selection) : selection + "_" + tower; }
+    }
+
+    private static final ResourceLocation JUST_SINK = ResourceLocation.fromNamespaceAndPath("just_sink", "sink");
+    private static final ResourceLocation KITCHEN_SINK = ResourceLocation.fromNamespaceAndPath("cookingforblockheads", "sink");
+    private final Map<Slot, ItemStack> installed = new LinkedHashMap<>();
+
+    static boolean accepts(GraphDefinition.Node node, GraphDefinition.Port port) {
+        boolean input = node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port.input();
+        return input && node.portEnabled(port.id()) && port.material().medium() != GraphMaterial.Medium.ITEM;
+    }
+
+    static boolean acceptsSink(GraphDefinition definition, GraphDefinition.Node node, GraphDefinition.Port port) {
+        return accepts(node, port) && (!node.external() || !definition.inferredPorts().contains(node.id())) && port.material().fluid() == Fluids.WATER;
+    }
+
+    static boolean isSink(ItemStack stack) {
+        if (!(stack.getItem() instanceof BlockItem item)) return false;
+        var id = BuiltInRegistries.ITEM.getKey(item);
+        if (id.equals(JUST_SINK) || id.equals(KITCHEN_SINK)) return true;
+        if (!id.getNamespace().equals(KITCHEN_SINK.getNamespace())) return false;
+        for (DyeColor color : DyeColor.values()) if (id.getPath().equals(color.getName() + "_sink")) return true;
+        return false;
+    }
+
+    boolean isEmpty() { return installed.isEmpty(); }
+
+    int conflictingNode(GraphDefinition oldGraph, GraphDefinition next) {
+        for (var entry : installed.entrySet()) {
+            var slot = entry.getKey();
+            int id = slot.node();
+            int index = slot.selection() & 15;
+            var oldNode = oldGraph.nodes().stream().filter(node -> node.id() == id).findFirst().orElseThrow();
+            var node = next.nodes().stream().filter(candidate -> candidate.id() == id).findFirst().orElse(null);
+            if (node == null || node.kind() != oldNode.kind() || node.machine() != oldNode.machine() || index >= node.ports().size()) return id;
+            var port = node.ports().get(index);
+            var previous = oldNode.ports().get(index);
+            if (!previous.id().equals(port.id()) || previous.material().medium() != port.material().medium() || !accepts(node, port)
+                  || isSink(entry.getValue()) && !acceptsSink(next, node, port)) return id;
+        }
+        return 0;
+    }
+
+    ItemStack stack(Slot slot) { return installed.getOrDefault(slot, ItemStack.EMPTY); }
+
+    ItemStack remove(Slot slot) {
+        var source = installed.remove(slot);
+        return source == null ? ItemStack.EMPTY : source;
+    }
+
+    void install(Slot slot, ItemStack stack) { installed.put(slot, stack.copyWithCount(1)); }
+
+    boolean hasTower(int node, int tower) {
+        return installed.keySet().stream().anyMatch(slot -> slot.node() == node && slot.tower() == tower);
+    }
+
+    void tick(LineBlockEntity host) {
+        installed.replaceAll((slot, container) -> LineRecovery.supply(host, slot, container));
+    }
+
+    CompoundTag save(HolderLookup.Provider registries) {
+        var tag = new CompoundTag();
+        installed.forEach((slot, source) -> tag.put(slot.key(), source.save(registries)));
+        return tag;
+    }
+
+    void load(CompoundTag tag, GraphRuntime graph, HolderLookup.Provider registries) {
+        installed.clear();
+        if (tag.isEmpty()) return;
+        for (var runtime : graph.nodes.values()) {
+            var node = runtime.definition();
+            for (var port : node.ports()) {
+                if (!accepts(node, port)) continue;
+                int selection = node.portSelection(port);
+                loadSlot(tag, new Slot(selection, 0), registries);
+                if (runtime.towers() != null) {
+                    for (int tower : runtime.towers().towers.keySet()) loadSlot(tag, new Slot(selection, tower), registries);
+                }
+            }
+        }
+    }
+
+    private void loadSlot(CompoundTag tag, Slot slot, HolderLookup.Provider registries) {
+        if (!tag.contains(slot.key())) return;
+        var stack = ItemStack.parseOptional(registries, tag.getCompound(slot.key()));
+        if (!stack.isEmpty()) install(slot, stack);
+    }
+}

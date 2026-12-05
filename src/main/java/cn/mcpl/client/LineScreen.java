@@ -22,6 +22,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Inventory;
@@ -169,6 +170,17 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         return menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getLong(key);
     }
 
+    CompoundTag tankView(GraphDefinition.Node node, int tower) {
+        var view = menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id()));
+        if (tower == 0) return view;
+        var towers = view.getList("towers", Tag.TAG_COMPOUND);
+        for (int i = 0; i < towers.size(); i++) {
+            var entry = towers.getCompound(i);
+            if (entry.getInt("id") == tower) return entry;
+        }
+        return new CompoundTag();
+    }
+
     GuiSlot tankFeedSlot(GraphDefinition.Node node, Supplier<GraphDefinition.Port> selectedPort, int tower, int x, int y) {
         var slot = new GuiSlot(SlotType.NORMAL, this, x, y) {
             private CompoundTag sourceTag;
@@ -176,8 +188,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
 
             private ItemStack source() {
                 var port = selectedPort.get();
-                if (tower != 0 || port == null) return ItemStack.EMPTY;
-                var data = menu.view().getCompound("graph_nodes").getCompound(Integer.toString(node.id())).getCompound("source_" + port.id());
+                if (port == null) return ItemStack.EMPTY;
+                var data = tankView(node, tower).getCompound("source_" + port.id());
                 if (!data.equals(sourceTag) && LineScreen.this.minecraft != null && LineScreen.this.minecraft.level != null) {
                     sourceTag = data;
                     source = data.isEmpty() ? ItemStack.EMPTY : ItemStack.parseOptional(LineScreen.this.minecraft.level.registryAccess(), data);
@@ -187,7 +199,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         };
         return slot.stored(slot::source).hover(ignored -> {
             var stack = slot.source();
-            if (!stack.isEmpty()) return List.of(stack.getHoverName(), Component.translatable("mcpl.buffer.infinite_water"));
+            if (!stack.isEmpty()) {
+                boolean infinite = tankView(node, tower).getBoolean("infinite_" + selectedPort.get().id());
+                return List.of(stack.getHoverName(), Component.translatable(infinite ? "mcpl.buffer.infinite_water" : "mcpl.buffer.remove_feed"));
+            }
             return List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"));
         }).setRenderHover(true).click((element, mx, my) -> {
             var port = selectedPort.get();
