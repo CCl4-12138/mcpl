@@ -23,6 +23,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.MenuProvider;
+import net.minecraft.world.Nameable;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -38,7 +39,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
-public final class LineBlockEntity extends BlockEntity implements MenuProvider {
+public final class LineBlockEntity extends BlockEntity implements MenuProvider, Nameable {
     public static final long BASE_CAPACITY = LinePort.ENERGY.initialCapacity();
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
     private static final int STATE_VERSION = 11;
@@ -155,10 +156,17 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider {
     void toggleRedstone() { redstoneControl = !redstoneControl; setChanged(); }
     boolean contains(Player player) { return !isRemoved() && level == player.level()
           && player.distanceToSqr(worldPosition.getCenter()) <= 64 && level.getBlockEntity(worldPosition) == this; }
-    @Override public Component getDisplayName() {
-        if (!graph.definition.name().isBlank()) return Component.literal(graph.definition.name());
-        return Component.translatable(McplMod.CONTROLLER.get().getDescriptionId());
+    @Override public @Nullable Component getCustomName() {
+        String name = graph.definition.name();
+        return name.isBlank() ? null : Component.literal(name);
     }
+
+    @Override public Component getName() {
+        Component name = getCustomName();
+        return name == null ? getBlockState().getBlock().getName() : name;
+    }
+
+    @Override public Component getDisplayName() { return getName(); }
     @Override
     public @Nullable LineMenu createMenu(int id, Inventory inventory, Player player) {
         if (!contains(player)) return null;
