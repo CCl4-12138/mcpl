@@ -152,11 +152,12 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     void applyGraph(Player player, LinePackets.Edit request) {
-        if (line == null || !stillValid(player) || request.session() != session || line.frozen()) return;
+        if (line == null || !stillValid(player) || request.session() != session) return;
         resultNode = "";
         resultDetail = null;
         editError = "";
-        if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
+        if (line.frozen()) result = "mcpl.graph.frozen";
+        else if (request.revision() != line.graphRevision()) result = "mcpl.graph.stale";
         else {
             try {
                 switch (request.kind()) {

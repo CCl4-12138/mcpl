@@ -75,6 +75,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineMachinePanel machine;
     private final LineTowerPanel towers;
     private GraphEditor editor;
+    private MekanismButton flowEditButton;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.ITEM;
     private boolean debugVisible;
@@ -151,12 +152,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
-            addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
-                if (getWindows().isEmpty()) {
+            flowEditButton = addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
+                if (canEditGraph() && getWindows().isEmpty()) {
                     editor = new GraphEditor(this);
                     openPage(Page.EDIT);
                 }
             });
+            flowEditButton.active = canEditGraph();
             addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
@@ -258,11 +260,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
     }
 
-    private void addNativeControl(String name, String tooltip, int x, int y, int width, Runnable action) {
+    private MekanismButton addNativeControl(String name, String tooltip, int x, int y, int width, Runnable action) {
         var button = new MekanismButton(this, x, y, width, 16, Component.translatable(name),
               (element, mouseX, mouseY) -> { action.run(); return true; }, null);
         button.setTooltip(Tooltip.create(Component.translatable(tooltip)));
-        addRenderableWidget(button);
+        return addRenderableWidget(button);
+    }
+
+    private boolean canEditGraph() {
+        return menu.view().getLong("session") != 0 && !menu.view().getBoolean("frozen");
     }
 
     private void openSides(TransmissionType medium) {
@@ -338,6 +344,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (debugVisible != showDebug()) openPage(Page.CONTROLLER);
         if (page == Page.CONTROLLER) dashboard.sync();
+        if (page == Page.FLOW) flowEditButton.active = canEditGraph();
         if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
         super.render(graphics, x, y, delta);

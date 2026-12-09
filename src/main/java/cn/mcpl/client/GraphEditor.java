@@ -28,6 +28,7 @@ import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.text.GuiTextField;
 import mekanism.client.gui.element.window.GuiConfirmationDialog;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
@@ -63,6 +64,7 @@ final class GraphEditor {
     private boolean dragging;
     private Component status = Component.empty();
     private boolean submitted;
+    private long submitDeadline;
     private final Set<Integer> inferredPorts = new HashSet<>();
     private final Set<Integer> forcedRemovals = new HashSet<>();
     private final Set<Integer> reconsider = new HashSet<>();
@@ -627,7 +629,7 @@ final class GraphEditor {
     }
 
     private void apply() {
-        if (!commitPriority()) return;
+        if (!canSubmit() || !commitPriority()) return;
         try {
             menu.requestGraph(draft(), revision, forcedRemovals);
             submit();
@@ -716,13 +718,16 @@ final class GraphEditor {
     }
 
     private void confirmClear() {
+        if (!canSubmit()) return;
         GuiConfirmationDialog.show(screen, Component.translatable("mcpl.blueprint.clear_confirm"), () -> {
+            if (!canSubmit()) return;
             menu.requestGraph(GraphDefinition.EMPTY, revision, Set.of());
             submit();
         }, GuiConfirmationDialog.DialogType.DANGER);
     }
 
     private void paste() {
+        if (!canSubmit()) return;
         String text = Minecraft.getInstance().keyboardHandler.getClipboard().trim();
         try {
             LineBlueprint.decode(text);
@@ -734,12 +739,22 @@ final class GraphEditor {
     }
 
     private void builtin(String id) {
+        if (!canSubmit()) return;
         menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision);
         submit();
     }
 
+    private boolean canSubmit() {
+        if (submitted) return false;
+        if (menu.view().getBoolean("frozen")) message("mcpl.graph.frozen");
+        else if (menu.view().getLong("session") == 0) message("mcpl.graph.syncing");
+        else return true;
+        return false;
+    }
+
     private void submit() {
         submitted = true;
+        submitDeadline = Util.getMillis() + 10_000;
         status = Component.translatable("mcpl.graph.sending");
     }
 
@@ -752,7 +767,9 @@ final class GraphEditor {
         if (submitted) {
             var view = menu.view();
             String result = view.getString("result");
-            if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
+            if (view.getBoolean("frozen") || "mcpl.graph.frozen".equals(result)) {
+                message("mcpl.graph.frozen");
+            } else if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
                 load();
                 status = Component.translatable(result);
             } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result) || result.startsWith("mcpl.graph.draft_")) {
@@ -762,6 +779,8 @@ final class GraphEditor {
                 submitted = false;
                 status = Component.translatable(result);
                 if (view.contains("graph_error")) status = status.copy().append(" ").append(view.getString("graph_error"));
+            } else if (Util.getMillis() >= submitDeadline) {
+                message("mcpl.graph.apply_timeout");
             }
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();

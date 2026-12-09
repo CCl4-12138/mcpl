@@ -1540,6 +1540,19 @@ public final class ProductionLineGameTests {
         helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive()
               && outdated.equals(restored.saveCustomOnly(registries)),
               "An outdated controller snapshot should be inactive");
+        var player = helper.makeMockPlayer(GameType.CREATIVE);
+        var center = restored.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = restored.createMenu(1, player.getInventory(), player);
+        helper.assertTrue(menu != null, "Could not open the unreadable controller");
+        player.containerMenu = menu;
+        long session = menu.buildView().getLong("session");
+        String blueprint = LineBlueprint.builtin("fusion_fuel").encode();
+        menu.applyGraph(player, new LinePackets.Edit(1, session, restored.graphRevision(), 1, blueprint, Set.of()));
+        helper.assertTrue(menu.buildView().getString("result").equals("mcpl.graph.frozen")
+              && outdated.equals(restored.saveCustomOnly(registries)),
+              "A blueprint request on an unreadable controller must return an error and preserve the snapshot");
+        menu.removed(player);
         restored.loadWithComponents(current, registries);
         helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(GraphDefinition.EMPTY)
               && restored.energyPort(Direction.NORTH).canReceive() && current.equals(restored.saveCustomOnly(registries)),

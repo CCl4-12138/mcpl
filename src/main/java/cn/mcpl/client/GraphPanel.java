@@ -252,7 +252,13 @@ final class GraphPanel {
             drawRate(graphics, font, hovered, new ScreenRectangle(Math.clamp(mouseX + 6, LEFT, RIGHT - width),
                   Math.clamp(mouseY - 15, TOP, BOTTOM - 12), width, 12));
         }
-        if (graph.nodes().isEmpty()) graphics.drawString(font, Component.translatable("mcpl.line.empty"), 126, 120, 0xff333333, false);
+        if (graph.nodes().isEmpty()) {
+            var view = menu.view();
+            String key = view.getBoolean("frozen") ? "mcpl.graph.frozen"
+                  : view.getLong("session") == 0 ? "mcpl.graph.syncing" : "mcpl.line.empty";
+            var message = Component.translatable(key);
+            graphics.drawString(font, message, (LEFT + RIGHT - font.width(message)) / 2, 120, 0xff333333, false);
+        }
     }
 
     private static String rateText(long rate, Medium medium) {
