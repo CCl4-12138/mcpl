@@ -87,6 +87,12 @@ tasks.named('wrapper', Wrapper).configure {
     distributionType = Wrapper.DistributionType.BIN
 }
 
+tasks.withType(Jar).configureEach {
+    from(files('LICENSE', 'TEMPLATE_LICENSE.txt')) {
+        into 'META-INF'
+    }
+}
+
 tasks.named('jar') {
     exclude '**/ProductionLineGameTests.class', '**/ProductionLineGameTests$*.class', 'data/mcpl/structure/internal_test.nbt'
     manifest.attributes(

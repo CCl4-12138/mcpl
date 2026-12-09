@@ -196,4 +196,4 @@ Windows 使用 `gradlew.bat`。JAR 输出到 `build/libs/`，带 `-sources` 的�
 
 工程基于官方 NeoForge 1.21.1 ModDevGradle 开发模板。[NeoForge MDK](https://github.com/NeoForgeMDKs/MDK-1.21.1-ModDevGradle)
 
-MCPL 当前的模组元数据声明为 `All Rights Reserved`。模板许可见 [TEMPLATE_LICENSE.txt](TEMPLATE_LICENSE.txt)。
+MCPL 采用 MIT 许可证。[MCPL 许可证](LICENSE) · [NeoForge 模板许可](TEMPLATE_LICENSE.txt)
