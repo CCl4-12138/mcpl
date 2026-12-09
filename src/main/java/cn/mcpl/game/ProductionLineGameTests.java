@@ -1532,10 +1532,13 @@ public final class ProductionLineGameTests {
 
         var registries = helper.getLevel().registryAccess();
         var current = empty.saveCustomOnly(registries);
+        helper.assertTrue(current.getCompound("mcpl_state").getInt("version") == 12,
+              "A fresh controller should write the new state format");
         var outdated = current.copy();
-        outdated.getCompound("mcpl_state").putInt("version", 10);
+        outdated.getCompound("mcpl_state").putInt("version", 11);
         restored.loadWithComponents(outdated, registries);
-        helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive(),
+        helper.assertTrue(restored.frozen() && !restored.energyPort(Direction.NORTH).canReceive()
+              && outdated.equals(restored.saveCustomOnly(registries)),
               "An outdated controller snapshot should be inactive");
         restored.loadWithComponents(current, registries);
         helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(GraphDefinition.EMPTY)

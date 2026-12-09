@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
@@ -374,14 +375,17 @@ final class GraphRuntime {
         portStorage.refresh();
         if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
         transport.loadRotation(tag.getIntArray("transport_rotation"));
+        if (!tag.contains("power_node_cursor", Tag.TAG_LONG) || !tag.contains("power_waiting", Tag.TAG_LONG)
+              || !tag.contains("power_workers", Tag.TAG_COMPOUND)) {
+            throw new IllegalArgumentException("Invalid saved power scheduling state");
+        }
         var savedWorkers = tag.getCompound("power_workers");
         var workers = new HashMap<Integer, Integer>();
         nodes.keySet().forEach(node -> {
             var key = Integer.toString(node);
             if (savedWorkers.contains(key)) workers.put(node, savedWorkers.getInt(key));
         });
-        long cursor = tag.contains("power_node_cursor") ? tag.getLong("power_node_cursor") : tag.getLong("power_cursor") >>> 32;
-        energy.restore(cursor, tag.contains("power_waiting") ? tag.getLong("power_waiting") : -1, workers);
+        energy.restore(tag.getLong("power_node_cursor"), tag.getLong("power_waiting"), workers);
     }
 
     private static long smooth(long previous, long amount) {

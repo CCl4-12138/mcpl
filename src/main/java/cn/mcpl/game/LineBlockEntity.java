@@ -44,7 +44,7 @@ import org.jetbrains.annotations.Nullable;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider, Nameable {
     public static final long BASE_CAPACITY = 1_000_000;
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
-    private static final int STATE_VERSION = 11;
+    private static final int STATE_VERSION = 12;
     final Battery battery = new Battery(BASE_CAPACITY);
     final TankContainerSlots containerSlots = new TankContainerSlots();
     final LineEjector ejector = new LineEjector();
@@ -463,7 +463,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         paused = state.getBoolean("paused");
         redstoneControl = state.getBoolean("redstone");
         ejector.load(state.getCompound("auto_eject"));
-        containerSlots.load(state.getCompound(state.contains("feed_containers") ? "feed_containers" : "water_sources"), restored, registries);
+        containerSlots.load(state.getCompound("feed_containers"), restored, registries);
     }
 
     @Override

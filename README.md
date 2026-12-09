@@ -1,6 +1,6 @@
 # 通用机械：紧凑产线
 
-**Mekanism: Compact Production Lines（MCPL）** · **1.2.0** · Minecraft **1.21.1** · NeoForge
+**Mekanism: Compact Production Lines（MCPL）** · **1.0.0** · Minecraft **1.21.1** · NeoForge
 
 把一条 Mekanism 加工链装进一个**通用产线控制器**。在流程图上接好工序，再把实际的机器、工厂和升级装入节点。水、物品、化学品和电从控制器外部接入，工序之间由控制器负责运料。主界面能看库存和耗电，流程图能看哪一段在运转、哪一段卡住。
 
@@ -12,7 +12,7 @@
 
 ## 安装
 
-| 组件 | 1.2.0 验证版本 |
+| 组件 | 1.0.0 验证版本 |
 | --- | --- |
 | Minecraft Java 版 | 1.21.1 |
 | Java | 21 |
@@ -20,7 +20,7 @@
 | Mekanism | [10.7.19.85](https://modrinth.com/mod/mekanism/version/10.7.19.85) |
 | Mekanism Generators | [10.7.19.85](https://modrinth.com/mod/mekanism-generators/version/10.7.19.85) |
 
-把 `mcpl-neoforge-1.21.1-1.2.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。专用服务器和玩家客户端都要安装。Mek 两个 JAR 的文件版本是 **10.7.19.85**，在游戏模组列表中会显示 **10.7.19**。
+把 `mcpl-neoforge-1.21.1-1.0.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。专用服务器和玩家客户端都要安装。Mek 两个 JAR 的文件版本是 **10.7.19.85**，在游戏模组列表中会显示 **10.7.19**。
 
 ## 快速上手：以乙烯为例
 

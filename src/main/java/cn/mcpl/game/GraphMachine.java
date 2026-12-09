@@ -334,8 +334,6 @@ final class GraphMachine {
             devices.load(state.getCompound("devices"));
             for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
                 var entry = (CompoundTag) raw;
-                // A removed sawmill recipe must not turn its old chance output into a guaranteed one.
-                if (node.machine() == Machine.SAWING && !entry.getCompound("chances").isEmpty()) continue;
                 var group = devices.groups.get(entry.getInt("group"));
                 if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
                 int lanes = group.operationsFor(group.count());
