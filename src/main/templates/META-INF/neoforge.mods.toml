@@ -8,7 +8,7 @@ version="${mod_version}"
 displayName="${mod_name}"
 description='''
 通用机械：紧凑产线
-Compact fusion fuel production lines for Mekanism.
+Build configurable production lines with Mekanism machines in a single controller.
 '''
 
 [[dependencies.${mod_id}]]
