@@ -34,7 +34,7 @@ side="BOTH"
 
 [[dependencies.${mod_id}]]
 modId="mekanismgenerators"
-type="required"
+type="optional"
 versionRange="${mekanism_version_range}"
 ordering="AFTER"
 side="BOTH"

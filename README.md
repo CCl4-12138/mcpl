@@ -18,9 +18,9 @@
 | Java | 21 |
 | NeoForge | [21.1.238](https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.238/) |
 | Mekanism | [10.7.19.85](https://modrinth.com/mod/mekanism/version/10.7.19.85) |
-| Mekanism Generators | [10.7.19.85](https://modrinth.com/mod/mekanism-generators/version/10.7.19.85) |
+| Mekanism Generators（可选，用于聚变燃料蓝图） | [10.7.19.85](https://modrinth.com/mod/mekanism-generators/version/10.7.19.85) |
 
-把 `mcpl-neoforge-1.21.1-1.0.0.jar` 和两件 Mek 依赖放入实例的 `mods/`。专用服务器和玩家客户端都要安装。Mek 两个 JAR 的文件版本是 **10.7.19.85**，在游戏模组列表中会显示 **10.7.19**。
+把 `mcpl-neoforge-1.21.1-1.0.0.jar` 和 Mekanism 放入实例的 `mods/`。专用服务器和玩家客户端都要安装。需要聚变燃料蓝图时，再装 Mekanism Generators。验证用的 Mek JAR 文件版本是 **10.7.19.85**，在游戏模组列表中会显示 **10.7.19**。
 
 ## 快速上手：以乙烯为例
 
@@ -38,7 +38,7 @@
 
 | 蓝图 | 默认进料 | 默认出料 |
 | --- | --- | --- |
-| 聚变燃料 | 左侧普通水 | 正面 D-T 燃料、底面氧气 |
+| 聚变燃料（需 Generators） | 左侧普通水 | 正面 D-T 燃料、底面氧气 |
 | 裂变燃料 | 左侧普通水，背面煤炭、氟石和铀锭 | 正面裂变燃料、右侧氢气 |
 | 乙烯 | 左侧普通水、背面竹子 | 正面乙烯、右侧基片、顶面氧气 |
 | 高密度聚乙烯丸（HDPE Pellet） | 左侧普通水、背面竹子 | 正面高密度聚乙烯丸 |

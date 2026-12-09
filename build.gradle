@@ -52,6 +52,7 @@ neoForge {
 
 dependencies {
     implementation "mekanism:Mekanism:${mekanism_version}"
+    // Keep the optional Generators module on the development classpath for fusion GameTests.
     implementation "mekanism:Mekanism:${mekanism_version}:generators"
     compileOnly "mezz.jei:jei-${minecraft_version}-common-api:${jei_version}"
 }
