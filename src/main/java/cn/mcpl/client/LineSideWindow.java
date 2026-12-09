@@ -189,7 +189,8 @@ final class LineSideWindow extends GuiWindow {
         if (selection != null) {
             return selection.bindings().apply(face).size() + (selection.isCurrent(face) ? 1 : 0);
         }
-        return (int) portsOn(face).stream().filter(port -> port.medium() != TransmissionType.ENERGY).count();
+        if (medium == TransmissionType.ENERGY) return 0;
+        return (int) portsOn(face).stream().filter(port -> port.medium() == medium).count();
     }
 
     private void appendFaceDetails(List<Component> tooltip, LineScreen screen, RelativeSide face) {
