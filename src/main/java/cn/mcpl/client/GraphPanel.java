@@ -11,8 +11,10 @@ import cn.mcpl.game.LineMenu;
 import cn.mcpl.game.GraphMaterial.Medium;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
@@ -48,6 +50,9 @@ final class GraphPanel {
     }
 
     private record Flow(String label, int color, List<Segment> segments) {}
+
+    private record RouteLayout(List<Node> nodes, List<Link> links, Map<Link, List<Segment>> routes) {}
+    private static RouteLayout layout = new RouteLayout(List.of(), List.of(), Map.of());
 
     private GraphPanel() {}
 
@@ -111,8 +116,9 @@ final class GraphPanel {
         if (!inside(x, y) || hit(nodes, x, y) != null) return null;
         Link closest = null;
         double best = 16;
+        var routes = routes(nodes, links);
         for (Link link : links.reversed()) {
-            for (var segment : segments(nodes, link)) {
+            for (var segment : routes.get(link)) {
                 double distance = segment.distance(x, y);
                 if (distance < best) {
                     closest = link;
@@ -123,22 +129,30 @@ final class GraphPanel {
         return closest;
     }
 
+    static boolean preferPin(PortPin pin, Link wire, double x, boolean connecting) {
+        return pin != null && (wire == null || connecting || Math.abs(x - pin.x()) < 3);
+    }
+
     static void drawEditor(GuiGraphics graphics, Font font, List<Node> nodes, List<Link> links,
           int left, int top, int mouseX, int mouseY, int selected, PortPin source, PortPin selectedPort, Link selectedWire,
           Set<Integer> automaticNodes, Set<Integer> inferredPorts, GraphEditor editor) {
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         graphics.enableScissor(left + LEFT, top + TOP, left + RIGHT, top + BOTTOM);
         try {
+            var routes = routes(nodes, links);
             Link underMouse = linkAt(nodes, links, mouseX, mouseY);
+            PortPin under = portAt(nodes, mouseX, mouseY);
+            if (preferPin(under, underMouse, mouseX, source != null)) underMouse = null;
+            else under = null;
             for (Link link : links) {
-                var route = segments(nodes, link);
+                var route = routes.get(link);
                 var issue = editor.wireProblem(link);
                 if (!linkEnabled(nodes, link)) paintDashed(graphics, route, 0xff858585);
                 else if (link.equals(underMouse)) paint(graphics, route, 0xff74421c);
                 else paint(graphics, route, issue != null && issue.waitingOnUpstream() ? 0xff858585 : IDLE);
             }
             if (selectedWire != null) {
-                var route = segments(nodes, selectedWire);
+                var route = routes.getOrDefault(selectedWire, List.of());
                 if (!linkEnabled(nodes, selectedWire)) paintDashed(graphics, route, 0xff28578b);
                 else paint(graphics, route, 0xff28578b);
             }
@@ -161,7 +175,6 @@ final class GraphPanel {
                 drawNode(graphics, font, node, node.id() == selected ? 0xffd7e7e2 : 0xffc4c4c4,
                       border, detail);
             }
-            PortPin under = portAt(nodes, mouseX, mouseY);
             for (Node node : nodes) {
                 var pins = GraphDraft.pins(node);
                 for (var port : pins) {
@@ -191,12 +204,13 @@ final class GraphPanel {
         long[] rates = menu.view().getLongArray("graph_flows");
         var flows = new ArrayList<Flow>();
         var occupied = new ArrayList<ScreenRectangle>();
+        var routes = routes(graph.nodes(), graph.links());
         for (int i = 0; i < graph.links().size(); i++) {
             var link = graph.links().get(i);
             var from = graph.nodes().stream().filter(node -> node.id() == link.from()).findFirst().orElseThrow();
             long rate = i < rates.length ? rates[i] : 0;
             int color = rate > 0 ? FLOWING : IDLE;
-            var segments = segments(graph.nodes(), link);
+            var segments = routes.get(link);
             if (!graph.linkEnabled(link)) {
                 paintDashed(graphics, segments, 0xff858585);
                 continue;
@@ -454,7 +468,22 @@ final class GraphPanel {
         return new PortPin(node, port, node.x() + (port.input() ? 0 : CARD_WIDTH), node.y() + y);
     }
 
-    private static List<Segment> segments(List<Node> nodes, Link link) {
+    private static Map<Link, List<Segment>> routes(List<Node> nodes, List<Link> links) {
+        if (!nodes.equals(layout.nodes()) || !links.equals(layout.links())) {
+            var routes = new HashMap<Link, List<Segment>>();
+            for (var link : links) routes.put(link, segments(nodes, link, List.of()));
+            for (var link : links) {
+                var route = routes.get(link);
+                if (route.size() <= 3) continue;
+                var others = links.stream().filter(other -> !other.equals(link)).map(routes::get).toList();
+                if (sharesVerticalTrack(route, others)) routes.put(link, segments(nodes, link, others));
+            }
+            layout = new RouteLayout(List.copyOf(nodes), List.copyOf(links), routes);
+        }
+        return layout.routes();
+    }
+
+    private static List<Segment> segments(List<Node> nodes, Link link, List<List<Segment>> others) {
         var from = nodes.stream().filter(node -> node.id() == link.from()).findFirst().orElseThrow();
         var to = nodes.stream().filter(node -> node.id() == link.to()).findFirst().orElseThrow();
         var source = pin(from, link.fromPort());
@@ -462,17 +491,94 @@ final class GraphPanel {
         int x1 = from.x() + CARD_WIDTH, x2 = to.x();
         int y1 = source == null ? from.y() + 13 : source.y();
         int y2 = target == null ? to.y() + 13 : target.y();
-        if (x2 >= x1 + 8) {
-            int bend = (x1 + x2) / 2;
-            return List.of(new Segment(x1, y1, bend, y1), new Segment(bend, y1, bend, y2), new Segment(bend, y2, x2, y2));
+        if (x2 > x1) {
+            int middle = (x1 + x2) / 2;
+            var direct = elbow(x1, y1, x2, y2, middle);
+            if (clear(direct, nodes, to)) return direct;
+            if (y1 != y2) {
+                int nearest = Integer.MAX_VALUE;
+                List<Segment> alternative = List.of();
+                for (var node : nodes) {
+                    for (int bend : new int[]{node.x() - 1, node.x() + CARD_WIDTH}) {
+                        int distance = Math.abs(bend - middle);
+                        if (bend <= x1 || bend >= x2 || distance >= nearest) continue;
+                        var route = elbow(x1, y1, x2, y2, bend);
+                        if (clear(route, nodes, to)) {
+                            alternative = route;
+                            nearest = distance;
+                        }
+                    }
+                }
+                if (!alternative.isEmpty()) return alternative;
+            }
         }
-        int first = Math.min(RIGHT - 2, x1 + 5), last = Math.max(LEFT + 1, x2 - 5);
+
+        int first = Math.min(RIGHT - 2, x1 + 4), last = Math.max(LEFT + 1, x2 - 4);
         int low = Math.min(from.y(), to.y()) + CARD_HEIGHT;
         int high = Math.max(from.y(), to.y());
-        int lane = high - low >= 10 ? (high + low) / 2 : Math.min(from.y(), to.y()) - 6;
-        if (lane < TOP + 1) lane = Math.min(BOTTOM - 2, Math.max(from.y(), to.y()) + CARD_HEIGHT + 6);
+        var lanes = new ArrayList<Integer>();
+        if (low < high) lanes.add((high + low) / 2);
+        for (var node : nodes) {
+            lanes.add(node.y() - 4);
+            lanes.add(node.y() + CARD_HEIGHT + 3);
+        }
+        lanes.add(TOP + 1);
+        lanes.add(BOTTOM - 2);
+        var best = List.<Segment>of();
+        int bestCost = Integer.MAX_VALUE;
+        for (int lane : lanes) {
+            if (lane <= TOP || lane >= BOTTOM - 1) continue;
+            int length = Math.abs(y1 - lane) + Math.abs(y2 - lane);
+            if (length >= bestCost) continue;
+            var route = detour(x1, y1, x2, y2, first, last, lane);
+            // Prefer a longer free lane to covering another wire's vertical segment.
+            int cost = length + (sharesVerticalTrack(route, others) ? 2 * (BOTTOM - TOP) : 0);
+            if (cost < bestCost && clear(route, nodes, to)) {
+                best = route;
+                bestCost = cost;
+            }
+        }
+        if (!best.isEmpty()) return best;
+        // Overlapping cards can leave no open route out of a pin. Keep the link visible wherever possible.
+        int lane = low < high ? (high + low) / 2 : high - 4 >= TOP ? high - 4 : low + 3;
+        return detour(x1, y1, x2, y2, first, last, Math.clamp(lane, TOP + 1, BOTTOM - 2));
+    }
+
+    private static List<Segment> elbow(int x1, int y1, int x2, int y2, int bend) {
+        if (y1 == y2) return List.of(new Segment(x1, y1, x2, y2));
+        return List.of(new Segment(x1, y1, bend, y1), new Segment(bend, y1, bend, y2), new Segment(bend, y2, x2, y2));
+    }
+
+    private static List<Segment> detour(int x1, int y1, int x2, int y2, int first, int last, int lane) {
         return List.of(new Segment(x1, y1, first, y1), new Segment(first, y1, first, lane), new Segment(first, lane, last, lane),
               new Segment(last, lane, last, y2), new Segment(last, y2, x2, y2));
+    }
+
+    private static boolean clear(List<Segment> route, List<Node> nodes, Node target) {
+        for (var node : nodes) {
+            for (var line : route) {
+                int right = Math.max(line.x1(), line.x2());
+                // The final pixel can touch the target's input pin.
+                if (node == target && line == route.getLast() && line.x1() < line.x2()) right--;
+                if (right >= node.x() && Math.min(line.x1(), line.x2()) < node.x() + CARD_WIDTH
+                      && Math.max(line.y1(), line.y2()) >= node.y() && Math.min(line.y1(), line.y2()) < node.y() + CARD_HEIGHT) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean sharesVerticalTrack(List<Segment> route, List<List<Segment>> others) {
+        for (var line : route) {
+            if (line.x1() != line.x2() || line.y1() == line.y2()) continue;
+            for (var other : others) {
+                for (var segment : other) {
+                    if (segment.x1() == line.x1() && segment.x2() == line.x1()
+                          && Math.max(Math.min(line.y1(), line.y2()), Math.min(segment.y1(), segment.y2()))
+                          < Math.min(Math.max(line.y1(), line.y2()), Math.max(segment.y1(), segment.y2()))) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void paint(GuiGraphics graphics, List<Segment> segments, int color) {

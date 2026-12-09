@@ -273,7 +273,8 @@ final class GraphEditor {
         if (button != 0) return false;
         if (!commitPriority()) return true;
         var pin = GraphPanel.portAt(nodes, x, y);
-        if (pin != null) {
+        var wire = GraphPanel.linkAt(nodes, links, x, y);
+        if (GraphPanel.preferPin(pin, wire, x, source != null)) {
             select(pin.node(), pin.port().id());
             if (!pin.port().input()) {
                 source = pin;
@@ -283,12 +284,9 @@ final class GraphEditor {
         }
         if (source != null) source = null;
         var node = GraphPanel.hit(nodes, x, y);
-        if (node == null) {
-            var wire = GraphPanel.linkAt(nodes, links, x, y);
-            if (wire != null) {
-                selectWire(wire);
-                return true;
-            }
+        if (wire != null) {
+            selectWire(wire);
+            return true;
         }
         select(node, null);
         if (node != null) {
@@ -799,23 +797,21 @@ final class GraphEditor {
     }
 
     void tooltip(GuiGraphics graphics, int x, int y) {
-        var pin = GraphPanel.portAt(nodes, x - screen.getGuiLeft(), y - screen.getGuiTop());
-        if (pin == null) {
-            int localX = x - screen.getGuiLeft();
-            int localY = y - screen.getGuiTop();
-            var wire = GraphPanel.linkAt(nodes, links, localX, localY);
-            if (wire != null) {
-                var issue = wireProblem(wire);
-                var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
-                graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
-            } else {
-                var node = GraphPanel.hit(nodes, localX, localY);
-                var issue = node == null ? null : nodeProblem(node.id());
-                if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
-            }
-            return;
+        int localX = x - screen.getGuiLeft();
+        int localY = y - screen.getGuiTop();
+        var pin = GraphPanel.portAt(nodes, localX, localY);
+        var wire = GraphPanel.linkAt(nodes, links, localX, localY);
+        if (GraphPanel.preferPin(pin, wire, localX, source != null)) {
+            graphics.renderComponentTooltip(screen.font(), pinTooltip(pin), x, y);
+        } else if (wire != null) {
+            var issue = wireProblem(wire);
+            var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
+            graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
+        } else {
+            var node = GraphPanel.hit(nodes, localX, localY);
+            var issue = node == null ? null : nodeProblem(node.id());
+            if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
         }
-        graphics.renderComponentTooltip(screen.font(), pinTooltip(pin), x, y);
     }
 
     List<Component> pinTooltip(GraphPanel.PortPin pin) {
