@@ -237,8 +237,7 @@ public final class GraphDraft {
                     Node current = resolveNode(node, resolved, problems, issues);
                     if (issues.isEmpty()) {
                         if (current.external() && adjustable(node)) {
-                            GraphMaterial material = current.externalPort().material();
-                            String face = runtime ? current.face() : chooseFace(current, material, assigned);
+                            String face = runtime ? current.face() : chooseFace(current, assigned, inferred);
                             current = current.withPorts(current.ports(), face);
                             assigned.add(current);
                         }
@@ -441,17 +440,21 @@ public final class GraphDraft {
         return ports.stream().filter(port -> id.equals(port.id())).findFirst().orElse(null);
     }
 
-    private static String chooseFace(Node node, GraphMaterial material, List<Node> assigned) {
-        if (!node.face().isEmpty() && faceAvailable(node, material, assigned, node.face())) return node.face();
+    private static String chooseFace(Node node, List<Node> assigned, Set<Integer> inferred) {
+        if (!node.face().isEmpty() && faceAvailable(node, assigned, inferred, node.face())) return node.face();
+        String sharedFace = "";
         for (var side : RelativeSide.values()) {
             String face = side.getSerializedName();
-            if (faceAvailable(node, material, assigned, face)) return face;
+            if (!faceAvailable(node, assigned, inferred, face)) continue;
+            if (assigned.stream().noneMatch(other -> face.equals(other.face()) && other.externalMedium() == node.externalMedium())) return face;
+            if (sharedFace.isEmpty()) sharedFace = face;
         }
+        if (!sharedFace.isEmpty()) return sharedFace;
         throw new Problem("mcpl.graph.draft_no_face", node.id());
     }
 
-    private static boolean faceAvailable(Node node, GraphMaterial material, List<Node> assigned, String face) {
+    private static boolean faceAvailable(Node node, List<Node> assigned, Set<Integer> inferred, String face) {
         return assigned.stream().filter(other -> face.equals(other.face()))
-              .allMatch(other -> GraphDefinition.canShareFace(node.kind(), node.externalMedium(), material, other));
+              .allMatch(other -> GraphDefinition.canShareFace(node, inferred.contains(node.id()), other, inferred.contains(other.id())));
     }
 }

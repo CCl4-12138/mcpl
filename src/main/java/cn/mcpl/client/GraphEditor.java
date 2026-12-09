@@ -424,12 +424,13 @@ final class GraphEditor {
     void bindMaterial(int id, GraphMaterial material) {
         var node = find(id);
         if (node == null || !node.external() || material.medium() != node.externalMedium()) return;
-        String face = !node.face().isEmpty() && freeFace(node.face(), node, material) ? node.face() : nextFace(node, material);
-        if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
-        inferredPorts.remove(id);
         boolean output = node.kind() == Kind.OUTPUT;
         var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
-        bind(node.withPorts(List.of(port), face));
+        var binding = node.withPorts(List.of(port), node.face());
+        String face = !node.face().isEmpty() && freeFace(node.face(), binding) ? node.face() : nextFace(binding);
+        if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
+        inferredPorts.remove(id);
+        bind(binding.withPorts(binding.ports(), face));
         if (status.getString().isEmpty()) message("mcpl.graph.material_bound");
     }
 
@@ -527,6 +528,7 @@ final class GraphEditor {
         var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
         screen.addWindow(new LineSideWindow(screen, node, energyFaces,
               id -> automaticPort(id, automaticNodes),
+              inferredPorts::contains,
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
@@ -535,19 +537,23 @@ final class GraphEditor {
               }));
     }
 
-    private String nextFace(Node node, GraphMaterial material) {
+    private String nextFace(Node node) {
         var faces = RelativeSide.values();
         int start = -1;
         for (int i = 0; i < faces.length; i++) if (faces[i].getSerializedName().equals(node.face())) start = i;
+        String sharedFace = "";
         for (int i = 1; i <= faces.length; i++) {
             String face = faces[(start + i) % faces.length].getSerializedName();
-            if (freeFace(face, node, material)) return face;
+            if (!freeFace(face, node)) continue;
+            if (nodesOnFace(face, node.id()).stream().noneMatch(other -> other.externalMedium() == node.externalMedium())) return face;
+            if (sharedFace.isEmpty()) sharedFace = face;
         }
-        return "";
+        return sharedFace;
     }
 
-    private boolean freeFace(String face, Node node, GraphMaterial material) {
-        return nodesOnFace(face, node.id()).stream().allMatch(binding -> GraphDefinition.canShareFace(node.kind(), node.externalMedium(), material, binding));
+    private boolean freeFace(String face, Node node) {
+        return nodesOnFace(face, node.id()).stream()
+              .allMatch(binding -> GraphDefinition.canShareFace(node, false, binding, inferredPorts.contains(binding.id())));
     }
 
     private List<Node> nodesOnFace(String face, int id) {

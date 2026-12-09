@@ -49,11 +49,13 @@ final class LineSideWindow extends GuiWindow {
     private final @Nullable Set<RelativeSide> powerFaces;
     private @Nullable MekanismButton ejectButton;
 
-    private record Selection(Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort,
+    private record Selection(Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort, IntPredicate inferredPort,
                              Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> apply) {
         boolean isCurrent(RelativeSide face) { return node.face().equals(face.getSerializedName()); }
         boolean hasEnergy(RelativeSide face) { return energyFaces.contains(face); }
-        boolean compatible(Node binding) { return GraphDefinition.canShareFace(node.kind(), node.externalMedium(), node.ports().isEmpty() ? null : node.externalPort().material(), binding); }
+        boolean compatible(Node binding) {
+            return GraphDefinition.canShareFace(node, inferredPort.test(node.id()), binding, inferredPort.test(binding.id()));
+        }
     }
 
     LineSideWindow(LineScreen screen, TransmissionType medium, Consumer<TransmissionType> onSelect) {
@@ -90,9 +92,9 @@ final class LineSideWindow extends GuiWindow {
               })).setTooltip(MekanismLang.AUTO_EJECT);
     }
 
-    LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort,
+    LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort, IntPredicate inferredPort,
           Function<RelativeSide, List<Node>> bindings, Consumer<RelativeSide> onSelect) {
-        this(screen, screen.getMenu()::view, new Selection(node, energyFaces, automaticPort, bindings, onSelect), null);
+        this(screen, screen.getMenu()::view, new Selection(node, energyFaces, automaticPort, inferredPort, bindings, onSelect), null);
     }
 
     LineSideWindow(LineScreen screen, Set<RelativeSide> powerFaces) {
@@ -276,10 +278,6 @@ final class LineSideWindow extends GuiWindow {
         }
     }
 
-    private @Nullable LinePort portOn(RelativeSide face) {
-        return ports.stream().filter(port -> port.medium() == medium && port.face() == face).findFirst().orElse(null);
-    }
-
     private List<LinePort> portsOn(RelativeSide face) {
         return ports.stream().filter(port -> port.face() == face).toList();
     }
@@ -300,17 +298,21 @@ final class LineSideWindow extends GuiWindow {
 
     private EnumColor faceColor(RelativeSide face) {
         if (powerFaces != null) return (powerFaces.contains(face) ? DataType.ENERGY : DataType.NONE).getColor();
-        if (selection == null) return color(portOn(face));
+        if (selection == null) return bindingColor(face);
         if (!canSelect(face)) return EnumColor.DARK_GRAY;
         if (!selection.isCurrent(face)) return EnumColor.GRAY;
         return (selection.node().kind() == Kind.INPUT ? DataType.INPUT : DataType.OUTPUT_1).getColor();
     }
 
-    private EnumColor color(@Nullable LinePort port) {
-        if (port == null) return DataType.NONE.getColor();
-        if (port.medium() == TransmissionType.ENERGY) return DataType.ENERGY.getColor();
-        if (port.input()) return DataType.INPUT.getColor();
-        var first = ports.stream().filter(candidate -> candidate.medium() == port.medium() && !candidate.input()).findFirst();
-        return first.orElseThrow().face() == port.face() ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
+    private EnumColor bindingColor(RelativeSide face) {
+        var bindings = portsOn(face).stream().filter(port -> port.medium() == medium).toList();
+        if (bindings.isEmpty()) return DataType.NONE.getColor();
+        if (medium == TransmissionType.ENERGY) return DataType.ENERGY.getColor();
+        boolean input = bindings.stream().anyMatch(LinePort::input);
+        boolean output = bindings.stream().anyMatch(port -> !port.input());
+        if (input && output) return DataType.INPUT_OUTPUT.getColor();
+        if (input) return DataType.INPUT.getColor();
+        var first = ports.stream().filter(port -> port.medium() == medium && !port.input()).findFirst().orElseThrow();
+        return first.face() == face ? DataType.OUTPUT_1.getColor() : DataType.OUTPUT_2.getColor();
     }
 }

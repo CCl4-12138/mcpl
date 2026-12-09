@@ -270,9 +270,8 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             if (node.external()) {
                 external++;
                 var bindings = faces.computeIfAbsent(node.side(), side -> new ArrayList<>());
-                var material = node.externalPort().material();
-                if (bindings.stream().anyMatch(other -> !canShareFace(node.kind(), node.externalMedium(), material, other))) {
-                    throw new IllegalArgumentException("Conflicting " + material.medium() + " ports on " + node.face());
+                if (bindings.stream().anyMatch(other -> !canShareFace(node, inferredPorts.contains(node.id()), other, inferredPorts.contains(other.id())))) {
+                    throw new IllegalArgumentException("Conflicting " + node.externalMedium() + " ports on " + node.face());
                 }
                 bindings.add(node);
             }
@@ -326,10 +325,13 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         return order;
     }
 
-    public static boolean canShareFace(Kind kind, Medium medium, @Nullable GraphMaterial material, Node binding) {
-        return medium != binding.externalMedium()
-              || (medium == Medium.ITEM && kind == binding.kind() && material != null && material.known() && !binding.ports().isEmpty()
-                    && binding.externalPort().material().known() && !material.equals(binding.externalPort().material()));
+    public static boolean canShareFace(Node node, boolean automatic, Node binding, boolean bindingAutomatic) {
+        if (node.externalMedium() != binding.externalMedium() || node.kind() != binding.kind()) return true;
+        if (node.kind() == Kind.INPUT && automatic && bindingAutomatic) return false;
+        if (automatic || bindingAutomatic || node.ports().isEmpty() || binding.ports().isEmpty()) return true;
+        var material = node.externalPort().material();
+        var other = binding.externalPort().material();
+        return !material.known() || !other.known() || !material.equals(other);
     }
 
     private static void validatePorts(Node node) {

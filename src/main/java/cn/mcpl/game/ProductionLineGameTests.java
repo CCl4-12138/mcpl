@@ -1940,6 +1940,108 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void sharedChemicalAndItemFaceKeepsInputsAndOutputsSeparate(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var preset = LineBlueprint.builtin("ethene").graph();
+        var hydrogen = material(Medium.CHEMICAL, "mekanism:hydrogen");
+        var oxygen = material(Medium.CHEMICAL, "mekanism:oxygen");
+        var ethylene = material(Medium.CHEMICAL, "mekanism:ethene");
+        var nodes = new java.util.ArrayList<>(preset.nodes().stream().map(node -> switch (node.id()) {
+            case 2, 6, 7, 8 -> node.withPorts(node.ports(), "left");
+            default -> node;
+        }).toList());
+        nodes.add(external(9, true, hydrogen, "left", 10, 115));
+        var links = new java.util.ArrayList<>(preset.links());
+        links.add(new GraphDefinition.Link(9, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN));
+        var definition = new GraphDefinition("Shared chemical and item face", nodes, links);
+        line.importBlueprint(LineBlueprint.decode(new LineBlueprint(definition).encode()));
+        for (int id : List.of(3, 4, 5)) installMachine(helper, line, id);
+        var side = RelativeSide.LEFT.getDirection(line.facing());
+        var chemicals = line.chemicalPort(side);
+        var items = line.itemPort(side);
+        helper.assertTrue(chemicals.getChemicalTanks() == 3 && items.getSlots() == 2,
+              "The face must enumerate all chemical tanks and both item slots");
+        var fuel = new ChemicalStack(hydrogen.chemical(), 120);
+        helper.assertTrue(chemicals.isValid(2, fuel) && !chemicals.isValid(0, fuel)
+              && chemicals.insertChemical(0, fuel, Action.EXECUTE).getAmount() == 120
+              && chemicals.insertChemical(fuel, Action.SIMULATE).isEmpty() && line.graph.portTank(9).amount() == 0
+              && chemicals.insertChemical(fuel, Action.EXECUTE).isEmpty() && line.graph.portTank(9).amount() == 120,
+              "Hydrogen must enter only its input tank and simulation must leave it unchanged");
+        helper.assertTrue(chemicals.extractChemical(2, 120, Action.SIMULATE).isEmpty()
+              && chemicals.extractChemical(fuel, Action.EXECUTE).isEmpty(), "Chemical inputs must be inaccessible to extraction");
+        line.graph.portTank(6).insert(200, false);
+        line.graph.portTank(8).insert(300, false);
+        var selected = chemicals.extractChemical(new ChemicalStack(oxygen.chemical(), 100), Action.EXECUTE);
+        var untyped = chemicals.extractChemical(500, Action.SIMULATE);
+        helper.assertTrue(selected.is(oxygen.chemical()) && selected.getAmount() == 100
+              && untyped.is(ethylene.chemical()) && untyped.getAmount() == 200 && line.graph.portTank(6).amount() == 200
+              && chemicals.extractChemical(500, Action.EXECUTE).getAmount() == 200
+              && chemicals.extractChemical(500, Action.EXECUTE).is(oxygen.chemical()) && line.graph.portTank(9).amount() == 120,
+              "Typed extraction and untyped simulation must keep gases separate and skip input tanks");
+        var bamboo = new ItemStack(Items.BAMBOO, 12);
+        var substrate = material(Medium.ITEM, "mekanism:substrate").item();
+        line.graph.portTank(7).insert(13, false);
+        helper.assertTrue(items.insertItem(1, bamboo, false).getCount() == 12 && items.insertItem(0, bamboo, false).isEmpty()
+              && items.extractItem(0, 64, false).isEmpty() && items.extractItem(1, 64, false).getCount() == 13
+              && items.insertItem(1, substrate, false).is(substrate.getItem()) && line.graph.portTank(2).amount() == 12,
+              "Item inputs and outputs must be usable on the same face with independent permissions");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void sharedFluidFaceSupportsSameMaterialInBothDirections(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var brine = material(Medium.FLUID, "mekanism:brine");
+        var lithium = material(Medium.FLUID, "mekanism:lithium");
+        var nodes = List.of(external(1, true, water, "left", 8, 40),
+              graphMachine(2, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40),
+              external(3, false, brine, "left", 160, 40), external(4, true, brine, "left", 8, 85),
+              graphMachine(5, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/lithium", brine, lithium, 85, 85),
+              external(6, false, lithium, "left", 160, 85));
+        var links = List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
+              new GraphDefinition.Link(4, 5), new GraphDefinition.Link(5, 6));
+        helper.assertTrue(!GraphDefinition.canShareFace(nodes.get(0), true, nodes.get(3), true)
+              && !GraphDefinition.canShareFace(nodes.get(0), false, external(7, true, water, "left", 8, 125), false),
+              "One face must reject duplicate fixed inlets and multiple automatic inlets of the same medium");
+        line.replaceGraph(new GraphDefinition("Shared fluid face", nodes, links, GraphDefinition.EMPTY.energyFaces(), Set.of(4)));
+        for (int id : List.of(2, 5)) {
+            helper.assertTrue(line.graph.nodes.get(id).towers().assemble(3, 1, null).equals("mcpl.ok.assembled"), "Could not assemble tower");
+        }
+        var left = RelativeSide.LEFT.getDirection(line.facing());
+        var fluids = line.fluidPort(left);
+        var simulate = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.SIMULATE;
+        var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
+        var feed = new FluidStack(brine.fluid(), 800);
+        var waterFeed = new FluidStack(Fluids.WATER, 600);
+        helper.assertTrue(fluids.getTanks() == 4 && fluids.isFluidValid(2, feed) && !fluids.isFluidValid(1, feed)
+              && fluids.isFluidValid(0, waterFeed) && !fluids.isFluidValid(2, waterFeed)
+              && fluids.fill(feed, simulate) == 800 && line.graph.portTank(4).amount() == 0
+              && fluids.fill(feed, execute) == 800 && fluids.fill(waterFeed, execute) == 600,
+              "Both fluid inputs must accept only their respective materials");
+        helper.assertTrue(fluids.drain(feed, execute).isEmpty() && line.graph.portTank(4).amount() == 800,
+              "An empty brine outlet must never drain the same fluid from its input");
+        line.graph.nodes.get(2).towers().towers.firstEntry().getValue().output.insert(350, false);
+        line.graph.nodes.get(5).towers().towers.firstEntry().getValue().output.insert(220, false);
+        var selected = fluids.drain(new FluidStack(lithium.fluid(), 100), execute);
+        var untyped = fluids.drain(500, simulate);
+        helper.assertTrue(selected.getFluid() == lithium.fluid() && selected.getAmount() == 100
+              && untyped.getFluid() == brine.fluid() && untyped.getAmount() == 350 && line.graph.portTank(3).amount() == 350,
+              "Typed drain and amount-only drain must return the right output without mixing tanks");
+        var rebound = nodes.stream().map(node -> node.id() == 6 ? node.withPorts(node.ports(), "top") : node).toList();
+        line.replaceGraph(new GraphDefinition("Rebound lithium", rebound, links, GraphDefinition.EMPTY.energyFaces(), Set.of(4)));
+        helper.assertTrue(fluids.drain(feed, execute).isEmpty() && fluids.fill(feed, execute) == 0
+              && line.fluidPort(left).getTanks() == 3 && line.fluidPort(Direction.UP).drain(500, execute).getAmount() == 120
+              && line.graph.portTank(3).amount() == 350 && line.graph.portTank(4).amount() == 800,
+              "Rebinding must preserve each tank and invalidate a cached handler");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void graphPowerFacesShareIntakeAndPreserveBindings(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         var destination = new BlockPos(3, 1, 1);
@@ -2146,13 +2248,11 @@ public final class ProductionLineGameTests {
               && reboundOutput != null && reboundOutput.getStackInSlot(0).getCount() == 4
               && reboundOutput.getStackInSlot(1).getCount() == 3 && topInput != null && topInput.isItemValid(0, stone),
               "Rebinding must preserve storage and invalidate old item handlers");
-        for (var conflict : List.of(external(5, true, iron, "left", 200, 20), external(5, false, cobble, "left", 200, 20))) {
-            try {
-                new GraphDefinition("Conflicting face", List.of(nodes.getFirst(), conflict), List.of());
-                helper.fail("Duplicate items or mixed directions cannot share an item face");
-            } catch (IllegalArgumentException expected) {
-                helper.assertTrue(expected.getMessage().contains("Conflicting ITEM ports"), "Conflict failed for the wrong reason");
-            }
+        try {
+            new GraphDefinition("Conflicting face", List.of(nodes.getFirst(), external(5, true, iron, "left", 200, 20)), List.of());
+            helper.fail("Duplicate same-direction items cannot share an item face");
+        } catch (IllegalArgumentException expected) {
+            helper.assertTrue(expected.getMessage().contains("Conflicting ITEM ports"), "Conflict failed for the wrong reason");
         }
         var pipePos = origin.relative(right);
         var chestPos = pipePos.relative(right);

@@ -247,7 +247,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     private boolean available() { return level != null && !level.isClientSide && !isRemoved() && !frozen(); }
 
     public IEnergyStorage energyPort(Direction side) {
-        var port = externalPort(TransmissionType.ENERGY, side);
+        var port = energyBinding(side);
         if (port == null) return null;
         return new IEnergyStorage() {
             @Override public int receiveEnergy(int limit, boolean simulate) {
@@ -257,7 +257,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             @Override public int getEnergyStored() { return inFe(battery.stored()); }
             @Override public int getMaxEnergyStored() { return inFe(battery.capacity()); }
             @Override public boolean canExtract() { return false; }
-            @Override public boolean canReceive() { return available() && port == externalPort(port.medium(), side); }
+            @Override public boolean canReceive() { return available() && port == energyBinding(side); }
         };
     }
 
@@ -288,120 +288,135 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     public IFluidHandler fluidPort(Direction side) {
-        var port = externalPort(TransmissionType.FLUID, side);
-        if (port == null) return null;
-        var layout = graph.portLayout;
+        var ports = new MaterialSide(TransmissionType.FLUID, side);
+        if (ports.size() == 0) return null;
         return new IFluidHandler() {
-            private LinePort activePort(int tank) { return tank == 0 ? activeMaterialPort(port, side, layout) : null; }
-
             private GraphMaterial material(FluidStack stack) {
                 return new GraphMaterial(Medium.FLUID, BuiltInRegistries.FLUID.getKey(stack.getFluid()));
             }
 
-            @Override public int getTanks() { return 1; }
+            @Override public int getTanks() { return ports.size(); }
 
             @Override public FluidStack getFluidInTank(int tank) {
-                var current = activePort(tank);
+                var current = ports.at(tank);
                 return current == null ? FluidStack.EMPTY : new FluidStack(current.fluid(), (int) Math.min(Integer.MAX_VALUE, tank(current).amount()));
             }
 
             @Override public int getTankCapacity(int tank) {
-                var current = activePort(tank);
+                var current = ports.at(tank);
                 return current == null ? 0 : (int) Math.min(Integer.MAX_VALUE, tank(current).capacity());
             }
 
             @Override public boolean isFluidValid(int tank, FluidStack stack) {
-                var current = activePort(tank);
-                return current != null && current.input() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
-                      && (stack.getFluid() == current.fluid() || matchAutomaticMaterial(nodeId(current), material(stack)) != null);
+                return !stack.isEmpty() && stack.getComponentsPatch().isEmpty() && ports.isValid(tank, material(stack));
             }
 
             @Override public int fill(FluidStack stack, FluidAction action) {
-                var current = activePort(0);
-                if (current == null || !current.input() || stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) return 0;
-                if (stack.getFluid() != current.fluid()) {
-                    return (int) insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
-                }
-                return (int) insertPort(current, stack.getAmount(), action.simulate());
+                if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) return 0;
+                var material = material(stack);
+                return (int) ports.insert(ports.inputFor(material), material, stack.getAmount(), action.simulate());
             }
 
             @Override public FluidStack drain(FluidStack stack, FluidAction action) {
-                var current = activePort(0);
-                return current != null && !stack.isEmpty() && stack.getFluid() == current.fluid() && stack.getComponentsPatch().isEmpty()
-                      ? drain(current, stack.getAmount(), action) : FluidStack.EMPTY;
+                if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) return FluidStack.EMPTY;
+                return drain(material(stack), stack.getAmount(), action);
             }
 
             @Override public FluidStack drain(int amount, FluidAction action) {
-                return drain(activePort(0), amount, action);
+                return drain(null, amount, action);
             }
 
-            private FluidStack drain(LinePort current, int amount, FluidAction action) {
-                if (current == null || current.input()) return FluidStack.EMPTY;
-                int taken = (int) extractPort(current, amount, action.simulate());
-                if (taken == 0) return FluidStack.EMPTY;
-                return new FluidStack(current.fluid(), taken);
+            private FluidStack drain(@Nullable GraphMaterial material, int amount, FluidAction action) {
+                for (int index = 0; index < ports.size(); index++) {
+                    var current = ports.at(index);
+                    if (current == null || current.input() || material != null && !ports.matches(current, material)) continue;
+                    int taken = (int) extractPort(current, amount, action.simulate());
+                    if (taken > 0) return new FluidStack(current.fluid(), taken);
+                }
+                return FluidStack.EMPTY;
             }
         };
     }
 
     public IChemicalHandler chemicalPort(Direction side) {
-        var port = externalPort(TransmissionType.CHEMICAL, side);
-        return port == null ? null : new ChemicalPort(side, port);
+        var ports = new MaterialSide(TransmissionType.CHEMICAL, side);
+        return ports.size() == 0 ? null : new ChemicalPort(ports);
     }
 
     private final class ChemicalPort implements IChemicalHandler {
-        private final Direction side;
-        private final LinePort port;
-        private final Object layout = graph.portLayout;
+        private final MaterialSide ports;
 
-        private ChemicalPort(Direction side, LinePort port) {
-            this.side = side;
-            this.port = port;
+        private ChemicalPort(MaterialSide ports) {
+            this.ports = ports;
         }
-
-        private LinePort activePort(int tank) { return tank == 0 ? activeMaterialPort(port, side, layout) : null; }
 
         private GraphMaterial material(ChemicalStack stack) {
             return new GraphMaterial(Medium.CHEMICAL, MekanismAPI.CHEMICAL_REGISTRY.getKey(stack.getChemical()));
         }
 
-        @Override public int getChemicalTanks() { return 1; }
+        @Override public int getChemicalTanks() { return ports.size(); }
+
         @Override public ChemicalStack getChemicalInTank(int tank) {
-            var current = activePort(tank);
+            var current = ports.at(tank);
             return current == null ? ChemicalStack.EMPTY : new ChemicalStack(current.chemical(), tank(current).amount());
         }
 
         @Override public void setChemicalInTank(int tank, ChemicalStack stack) { throw new UnsupportedOperationException("Use insert or extract"); }
 
         @Override public long getChemicalTankCapacity(int tank) {
-            var current = activePort(tank);
+            var current = ports.at(tank);
             return current == null ? 0 : tank(current).capacity();
         }
 
         @Override public boolean isValid(int tank, ChemicalStack stack) {
-            var current = activePort(tank);
-            return current != null && current.input() && !stack.isEmpty()
-                  && (stack.is(current.chemical()) || matchAutomaticMaterial(nodeId(current), material(stack)) != null);
+            return !stack.isEmpty() && ports.isValid(tank, material(stack));
         }
 
         @Override public ChemicalStack insertChemical(int tank, ChemicalStack stack, Action action) {
-            var current = activePort(tank);
-            if (current == null || !current.input() || stack.isEmpty()) return stack;
-            long inserted;
-            if (stack.is(current.chemical())) {
-                inserted = insertPort(current, stack.getAmount(), action.simulate());
-            } else {
-                inserted = insertAutomaticMaterial(nodeId(current), material(stack), stack.getAmount(), action.simulate());
-            }
+            if (stack.isEmpty()) return stack;
+            var material = material(stack);
+            var current = ports.at(tank);
+            if (current == null || current != ports.inputFor(material)) return stack;
+            return insert(current, material, stack, action);
+        }
+
+        @Override public ChemicalStack insertChemical(ChemicalStack stack, Action action) {
+            if (stack.isEmpty()) return stack;
+            var material = material(stack);
+            return insert(ports.inputFor(material), material, stack, action);
+        }
+
+        private ChemicalStack insert(@Nullable LinePort port, GraphMaterial material, ChemicalStack stack, Action action) {
+            long inserted = ports.insert(port, material, stack.getAmount(), action.simulate());
             return stack.copyWithAmount(stack.getAmount() - inserted);
         }
 
         @Override public ChemicalStack extractChemical(int tank, long amount, Action action) {
-            var current = activePort(tank);
+            return extract(ports.at(tank), amount, action);
+        }
+
+        @Override public ChemicalStack extractChemical(long amount, Action action) {
+            return extractMatching(null, amount, action);
+        }
+
+        @Override public ChemicalStack extractChemical(ChemicalStack stack, Action action) {
+            return stack.isEmpty() ? ChemicalStack.EMPTY : extractMatching(material(stack), stack.getAmount(), action);
+        }
+
+        private ChemicalStack extractMatching(@Nullable GraphMaterial material, long amount, Action action) {
+            for (int index = 0; index < ports.size(); index++) {
+                var current = ports.at(index);
+                if (current == null || current.input() || material != null && !ports.matches(current, material)) continue;
+                var extracted = extract(current, amount, action);
+                if (!extracted.isEmpty()) return extracted;
+            }
+            return ChemicalStack.EMPTY;
+        }
+
+        private ChemicalStack extract(@Nullable LinePort current, long amount, Action action) {
             if (current == null || current.input()) return ChemicalStack.EMPTY;
             long taken = extractPort(current, amount, action.simulate());
-            if (taken == 0) return ChemicalStack.EMPTY;
-            return new ChemicalStack(current.chemical(), taken);
+            return taken == 0 ? ChemicalStack.EMPTY : new ChemicalStack(current.chemical(), taken);
         }
     }
 
@@ -504,50 +519,37 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     public IItemHandler itemPort(Direction side) {
-        var items = ports().stream().filter(port -> port.medium() == TransmissionType.ITEM && port.isOn(facing(), side)).toList();
-        if (items.isEmpty()) return null;
-        var layout = graph.portLayout;
+        var ports = new MaterialSide(TransmissionType.ITEM, side);
+        if (ports.size() == 0) return null;
         return new IItemHandler() {
-            @Override public int getSlots() { return items.size(); }
-
-            private LinePort activePort(int slot) {
-                if (slot < 0 || slot >= getSlots()) return null;
-                return activeMaterialPort(items.get(slot), side, layout);
-            }
-
-            private boolean accepts(LinePort port, ItemStack stack) {
-                return port != null && port.input() && ItemStack.isSameItemSameComponents(port.item(), stack);
-            }
+            @Override public int getSlots() { return ports.size(); }
 
             @Override public ItemStack getStackInSlot(int slot) {
-                var port = activePort(slot);
+                var port = ports.at(slot);
                 if (port == null) return ItemStack.EMPTY;
                 return port.item().copyWithCount((int) tank(port).amount());
             }
             @Override public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-                var port = activePort(slot);
-                if (!accepts(port, stack)) {
-                    return port == null || !port.input() ? stack
-                          : stack.copyWithCount(stack.getCount() - insertAutomaticItem(nodeId(port), stack, simulate));
-                }
-                int inserted = (int) insertPort(port, stack.getCount(), simulate);
+                if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) return stack;
+                var port = ports.at(slot);
+                var material = itemMaterial(stack);
+                if (port == null || port != ports.inputFor(material)) return stack;
+                int inserted = (int) ports.insert(port, material, stack.getCount(), simulate);
                 return stack.copyWithCount(stack.getCount() - inserted);
             }
             @Override public ItemStack extractItem(int slot, int amount, boolean simulate) {
-                var port = activePort(slot);
+                var port = ports.at(slot);
                 if (port == null || port.input()) return ItemStack.EMPTY;
                 ItemStack result = port.item();
                 int taken = (int) extractPort(port, Math.min(amount, result.getMaxStackSize()), simulate);
                 return result.copyWithCount(taken);
             }
             @Override public int getSlotLimit(int slot) {
-                var port = activePort(slot);
+                var port = ports.at(slot);
                 return port == null ? 0 : (int) tank(port).capacity();
             }
             @Override public boolean isItemValid(int slot, ItemStack stack) {
-                var port = activePort(slot);
-                return accepts(port, stack) || port != null && port.input() && !stack.isEmpty() && stack.getComponentsPatch().isEmpty()
-                      && matchAutomaticMaterial(nodeId(port), itemMaterial(stack)) != null;
+                return !stack.isEmpty() && stack.getComponentsPatch().isEmpty() && ports.isValid(slot, itemMaterial(stack));
             }
         };
     }
@@ -645,17 +647,58 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return inserted;
     }
 
-    private LinePort activeMaterialPort(LinePort port, Direction side, Object layout) {
-        if (layout != graph.portLayout || !available() || !port.isOn(facing(), side)) return null;
-        // An automatic material change keeps the node IDs, media and face bindings.
-        return graph.ports.stream().filter(current -> port.key().equals(current.key())).findFirst().orElse(null);
+    private final class MaterialSide {
+        private final Direction side;
+        private final Object layout = graph.portLayout;
+        private final List<LinePort> bindings;
+
+        private MaterialSide(TransmissionType medium, Direction side) {
+            this.side = side;
+            bindings = ports().stream().filter(port -> port.medium() == medium && port.isOn(facing(), side)).toList();
+        }
+
+        int size() { return bindings.size(); }
+
+        @Nullable LinePort at(int index) {
+            if (index < 0 || index >= size() || layout != graph.portLayout || !available()) return null;
+            var binding = bindings.get(index);
+            if (!binding.isOn(facing(), side)) return null;
+            // Automatic material changes preserve port identity and the order exposed to neighboring blocks.
+            return graph.ports.stream().filter(port -> binding.key().equals(port.key())).findFirst().orElse(null);
+        }
+
+        boolean matches(LinePort port, GraphMaterial material) {
+            return graph.nodes.get(nodeId(port)).definition().externalPort().material().equals(material);
+        }
+
+        @Nullable LinePort inputFor(GraphMaterial material) {
+            LinePort automatic = null;
+            for (int index = 0; index < size(); index++) {
+                var port = at(index);
+                if (port == null || !port.input()) continue;
+                if (isAutomaticInput(nodeId(port))) {
+                    automatic = port;
+                } else if (matches(port, material)) {
+                    return port;
+                }
+            }
+            return automatic;
+        }
+
+        boolean isValid(int index, GraphMaterial material) {
+            var port = at(index);
+            return port != null && port == inputFor(material)
+                  && (matches(port, material) || matchAutomaticMaterial(nodeId(port), material) != null);
+        }
+
+        long insert(@Nullable LinePort port, GraphMaterial material, long amount, boolean simulate) {
+            if (port == null) return 0;
+            return matches(port, material) ? insertPort(port, amount, simulate) : insertAutomaticMaterial(nodeId(port), material, amount, simulate);
+        }
     }
 
-    private LinePort externalPort(TransmissionType medium, Direction side) {
-        if (medium == TransmissionType.ENERGY) {
-            return graph.energyPorts.stream().filter(port -> port.isOn(facing(), side)).findFirst().orElse(null);
-        }
-        return ports().stream().filter(candidate -> candidate.medium() == medium && candidate.isOn(facing(), side)).findFirst().orElse(null);
+    private LinePort energyBinding(Direction side) {
+        return graph.energyPorts.stream().filter(port -> port.isOn(facing(), side)).findFirst().orElse(null);
     }
 
     String pack(Player player) {
