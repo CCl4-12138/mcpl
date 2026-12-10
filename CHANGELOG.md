@@ -1,0 +1,33 @@
+# Changelog
+
+## Unreleased
+
+### English
+
+- Fixed an invisible wire priority field intercepting clicks on **Delete Node**. The editor now confirms draft deletion and explains when a pending apply operation delays it.
+
+### 简体中文
+
+- 修复隐藏的连线优先级输入框拦截「删除节点」点击的问题。编辑器现在会确认节点已从草稿移除，并在草稿正在应用时提示等待。
+
+## 1.0.0
+
+### English
+
+Initial public release on CurseForge for Minecraft 1.21.1 and NeoForge.
+
+- Added a Production Line Controller and an in-game flow editor for building, copying, and importing Mekanism production blueprints.
+- Added automatic recipe matching, item, fluid, and chemical ports, shared side bindings, and configurable transfer priorities.
+- Added stacked machines and factories, batch tier upgrades, shared upgrades, and storage that scales with installed equipment.
+- Added automatic container feeding and filling, output auto-ejection, live power usage, and transfer diagnostics.
+- Included fissile fuel, ethylene, HDPE pellets, and 3×–5× ore-processing blueprints. Mekanism Generators unlocks the fusion fuel blueprint, and Mekanism: Extras unlocks the Naquadah Uranium Fuel blueprint.
+
+### 简体中文
+
+首次在 CurseForge 公开发布，适用于 Minecraft 1.21.1 和 NeoForge。
+
+- 新增通用产线控制器和游戏内流程图编辑器，可以搭建 Mekanism 加工链，并复制、导入产线蓝图。
+- 支持自动匹配配方、物品／流体／化学品端口、同面绑定多个出入口和连线优先级。
+- 支持按等级堆叠机器和工厂、批量使用等级安装器及分配共享升级。缓存容量随装机量变化。
+- 支持容器自动供料和装料、出口主动弹出，以及查看实时耗电、转运速率和堵点。
+- 内置裂变燃料、乙烯、高密度聚乙烯丸和三倍至五倍矿蓝图。安装 Mekanism Generators 后可使用聚变燃料蓝图，安装 Mekanism: Extras 后可使用硅岩铀燃料蓝图。
