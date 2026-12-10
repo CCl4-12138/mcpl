@@ -17,15 +17,6 @@ import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import java.util.HashMap;
 import java.util.Map;
-import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
-import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
-import mekanism.common.tile.machine.TileEntityCombiner;
-import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
-import mekanism.common.tile.machine.TileEntityPrecisionSawmill;
-import mekanism.common.tile.machine.TileEntityPaintingMachine;
-import mekanism.common.tile.machine.TileEntityPigmentExtractor;
-import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
-import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import mekanism.common.util.ChemicalUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -107,7 +98,8 @@ final class GraphMachine {
         if (yield == null) return;
         Process process = process(node, yield, tanks);
         if (reason.equals("ready")) reason = processReason(process);
-        queueProgress(node, group, process, MekDevices.pumpPeriod(group.spec()), MekDevices.pumpOperations(group.spec()), 0, power);
+        var work = MachineWork.of(node.machine(), group.spec(), yield);
+        queueProgress(node, group, process, work.period(), work.operationsPerChannel(), 0, power);
     }
 
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
@@ -118,13 +110,12 @@ final class GraphMachine {
             return;
         }
         if (process == null) return;
-        int base = basePeriod(node.machine(), operation);
-        int period = MekDevices.progressPeriod(spec, base);
+        var work = MachineWork.of(node.machine(), spec, operation);
         if (operation.perTickChemical()) {
             var inputs = new HashMap<>(process.inputs());
             var reagent = tanks.get(GraphRecipes.SECOND_IN);
             try {
-                inputs.computeIfPresent(reagent, (tank, amount) -> MekDevices.chemicalCharge(node.machine().device(), spec, amount, period, base));
+                inputs.computeIfPresent(reagent, (tank, amount) -> work.inputUnits(node.machine(), spec, operation, GraphRecipes.SECOND_IN, amount));
             } catch (ArithmeticException error) {
                 reason = "recipe";
                 return;
@@ -132,22 +123,7 @@ final class GraphMachine {
             process = new Process(inputs, process.outputs());
             if (reason.equals("ready")) reason = processReason(process);
         }
-        queueProgress(node, group, process, period, MekDevices.progressOperations(spec, base), operation.extraEnergy(), power);
-    }
-
-    static int basePeriod(Machine machine, GraphRecipes.Operation operation) {
-        return switch (machine) {
-            case OXIDIZING -> TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED;
-            case DISSOLVING -> TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED;
-            case PURIFYING, INJECTING, COMPRESSING -> TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED;
-            case METALLURGIC_INFUSING -> TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED;
-            case COMBINING -> TileEntityCombiner.BASE_TICKS_REQUIRED;
-            case SAWING -> TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED;
-            case PIGMENT_EXTRACTING -> TileEntityPigmentExtractor.BASE_TICKS_REQUIRED;
-            case PAINTING -> TileEntityPaintingMachine.BASE_TICKS_REQUIRED;
-            case CRYSTALLIZING -> TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED;
-            default -> operation.duration();
-        };
+        queueProgress(node, group, process, work.period(), work.operationsPerChannel(), operation.extraEnergy(), power);
     }
 
     private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, long operations, long recipeEnergy, LinePower power) {
@@ -190,13 +166,10 @@ final class GraphMachine {
             reason = "power";
             return;
         }
-        int maximum = (int) process.limit(Math.min(Integer.MAX_VALUE, immediateOperations(group)));
+        var work = MachineWork.of(node.machine(), group.spec(), null);
+        int maximum = (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(work.operationsPerChannel())));
         if (maximum > 0 && expense > host.battery.stored()) reason = "power";
         power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense));
-    }
-
-    static long immediateOperations(DeviceBay.Group group) {
-        return group.theoreticalOperations(MekDevices.immediateOperations(group.spec()));
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate) {
@@ -204,7 +177,8 @@ final class GraphMachine {
         if (group.batch != null) {
             advance(group, group.batch.remaining(), Work.ticks(rate));
         } else if (process != null) {
-            long lanes = group.theoreticalOperations(MekDevices.solarParallelism(group.spec()));
+            var work = MachineWork.of(Machine.ACTIVATING, group.spec(), null);
+            long lanes = group.theoreticalOperations(work.operationsPerChannel());
             if (rate >= 1) execute(process, Work.scaleOperations((long) rate, lanes), 0);
             else {
                 int count = (int) process.limit(Math.min(Integer.MAX_VALUE, lanes));

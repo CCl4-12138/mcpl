@@ -300,7 +300,9 @@ public final class HighThroughputGameTests {
             }
             line.battery.spend(line.battery.stored());
             long grant = Math.min(123, line.battery.capacity() / cost);
-            helper.assertTrue(grant > 0 && GraphMachine.immediateOperations(devices.groups().iterator().next()) > Integer.MAX_VALUE,
+            var group = devices.groups().iterator().next();
+            var work = MachineWork.of(machine, group.spec(), null);
+            helper.assertTrue(grant > 0 && group.theoreticalOperations(work.operationsPerChannel()) > Integer.MAX_VALUE,
                   "Test requires power for at least one operation and a theoretical count above int range");
             line.battery.add(grant * cost, false);
             line.graph.tick(line, level);

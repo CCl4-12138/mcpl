@@ -8,7 +8,6 @@ import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.graph.GraphDefinition.Port;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekStorage;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import java.util.Map;
@@ -75,28 +74,21 @@ final class NodeStorage {
         }
         long units = (port.input() ? operation.inputs() : operation.outputs()).getOrDefault(port.id(), 0L);
         if (units == 0) return 0;
-        long operations;
-        switch (machine) {
-            case ENRICHING, CRUSHING, SMELTING -> operations = MekDevices.itemProcessingOperations(spec);
-            case PUMP -> operations = MekDevices.pumpOperations(spec);
-            case ACTIVATING -> operations = solarOperations(spec);
-            case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = MekDevices.immediateOperations(spec);
-            default -> {
-                int base = GraphMachine.basePeriod(machine, operation);
-                operations = MekDevices.progressOperations(spec, base);
-                if (port.input() && operation.perTickChemical() && port.id().equals(GraphRecipes.SECOND_IN)) {
-                    try {
-                        units = MekDevices.chemicalCharge(machine.device(), spec, units, MekDevices.progressPeriod(spec, base), base);
-                    } catch (ArithmeticException invalidCharge) {
-                        return 0;
-                    }
-                }
+        var work = MachineWork.of(machine, spec, operation);
+        if (port.input()) {
+            try {
+                units = work.inputUnits(machine, spec, operation, port.id(), units);
+            } catch (ArithmeticException invalidCharge) {
+                return 0;
             }
         }
+        long operations = work.operationsPerChannel();
+        // 扩容为光照峰值留空间，避免昼夜变化造成容量反复缩放。
+        if (machine == Machine.ACTIVATING) operations = Work.scaleOperations(operations, solarPeak(spec));
         return Work.scaleOperations(units, Math.min(Integer.MAX_VALUE, Work.scaleOperations(operations, channels)));
     }
 
-    private long solarOperations(Spec spec) {
+    private long solarPeak(Spec spec) {
         var level = host.getLevel();
         var pos = host.getBlockPos();
         if (spec.large()) {
@@ -104,6 +96,6 @@ final class NodeStorage {
         } else if (standardSolar == null) standardSolar = SolarConditions.measure(level, pos);
         double localPeak = (spec.large() ? largeSolar : standardSolar).peak();
         long peak = (long) Math.ceil(Math.max(localPeak, MekanismConfig.general.maxSolarNeutronActivatorRate.get()));
-        return Work.scaleOperations(Math.max(1, peak), MekDevices.solarParallelism(spec));
+        return Math.max(1, peak);
     }
 }

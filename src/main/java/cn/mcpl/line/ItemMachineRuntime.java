@@ -100,8 +100,9 @@ final class ItemMachineRuntime {
             return new Job(group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
         }
         if (recipe == null) return null;
-        int period = MekDevices.itemProcessingPeriod(group.spec());
-        long operations = group.theoreticalOperations(MekDevices.itemProcessingOperations(group.spec()));
+        var work = MachineWork.of(machine, group.spec(), null);
+        int period = work.period();
+        long operations = group.theoreticalOperations(work.operationsPerChannel());
         int maximum = (int) recipe.limit(Math.min(Integer.MAX_VALUE, operations));
         return maximum == 0 ? null : new Job(group, recipe, period, MekDevices.stepCost(type, group.spec()), maximum, period == 1);
     }

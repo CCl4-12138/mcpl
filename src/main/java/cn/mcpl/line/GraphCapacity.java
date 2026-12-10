@@ -6,7 +6,6 @@ import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Machine;
 import cn.mcpl.graph.GraphDefinition.Port;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import java.util.HashMap;
 import java.util.Map;
@@ -40,9 +39,9 @@ final class GraphCapacity {
         if (node.machine() != null) {
             var recipe = node.machine().recipe(level);
             if (recipe != null) for (var group : node.devices().groups()) {
-                var spec = group.spec();
-                long lanes = group.theoreticalOperations(MekDevices.itemProcessingOperations(spec));
-                double operations = (double) lanes / MekDevices.itemProcessingPeriod(spec);
+                var work = MachineWork.of(definition.machine(), group.spec(), null);
+                long lanes = group.theoreticalOperations(work.operationsPerChannel());
+                double operations = (double) lanes / work.period();
                 sample(estimates, GraphDefinition.IN, node.input(), true, operations, lanes, recipe.inputs().get(node.input()));
                 sample(estimates, GraphDefinition.OUT, node.output(), false, operations, lanes, recipe.outputs().get(node.output()));
             }
@@ -73,45 +72,35 @@ final class GraphCapacity {
                     groupOperation = GraphRecipes.pumpYield(node.execution(), operation, spec);
                     if (groupOperation == null) continue;
                 }
-                int period = 1;
-                double operations;
-                switch (definition.machine()) {
-                    case PUMP -> {
-                        period = MekDevices.pumpPeriod(spec);
-                        operations = rated(group, MekDevices.pumpOperations(spec), period);
-                        if (GraphRecipes.isHeavyWaterPump(node.execution())) {
-                            var water = estimates.computeIfAbsent(GraphDefinition.IN, key -> new PortStatus());
-                            water.checked = true;
-                            water.fits = node.input().amount() > 0;
-                            water.batchStock = 1;
-                        }
-                    }
-                    case ACTIVATING -> operations = variableRate(sunlight.rate(spec.large())) * group.theoreticalOperations(MekDevices.solarParallelism(spec));
-                    case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = GraphMachine.immediateOperations(group);
-                    default -> {
-                        int base = GraphMachine.basePeriod(definition.machine(), operation);
-                        period = MekDevices.progressPeriod(spec, base);
-                        operations = rated(group, MekDevices.progressOperations(spec, base), period);
-                    }
+                var work = MachineWork.of(definition.machine(), spec, groupOperation);
+                long lanes = group.theoreticalOperations(work.operationsPerChannel());
+                double operations = (double) lanes / work.period();
+                double batch = operations * work.period();
+                if (definition.machine() == Machine.ACTIVATING) {
+                    // 诊断按当下光照估算速率，低光照时仍为一个完整批次留足原料。
+                    operations = variableRate(sunlight.rate(spec.large())) * lanes;
+                    batch = Math.max(lanes, operations);
+                } else if (GraphRecipes.isHeavyWaterPump(node.execution())) {
+                    var water = estimates.computeIfAbsent(GraphDefinition.IN, key -> new PortStatus());
+                    water.checked = true;
+                    water.fits = node.input().amount() > 0;
+                    water.batchStock = 1;
                 }
-                double batch = definition.machine() == Machine.ACTIVATING
-                      ? Math.max(group.theoreticalOperations(MekDevices.solarParallelism(spec)), operations) : operations * period;
-                addRecipeRates(estimates, node, groupOperation, group, period, operations, batch);
+                addRecipeRates(estimates, node, groupOperation, group, work, operations, batch);
             }
         }
         return estimates;
     }
 
     private static void addRecipeRates(Map<String, PortStatus> estimates, GraphRuntime.NodeState node,
-          GraphRecipes.Operation operation, DeviceBay.Group group, int period, double operations, double batch) {
+          GraphRecipes.Operation operation, DeviceBay.Group group, MachineWork work, double operations, double batch) {
         for (Port port : node.definition().ports()) {
             var units = (port.input() ? operation.inputs() : operation.outputs()).get(port.id());
             if (units == null) continue;
             Tank tank = node.tanks().get(port.id());
-            if (port.input() && operation.perTickChemical() && port.id().equals(GraphRecipes.SECOND_IN)) {
+            if (port.input()) {
                 try {
-                    units = MekDevices.chemicalCharge(node.definition().machine().device(), group.spec(), units, period,
-                          GraphMachine.basePeriod(node.definition().machine(), operation));
+                    units = work.inputUnits(node.definition().machine(), group.spec(), operation, port.id(), units);
                 } catch (ArithmeticException invalidCharge) {
                     continue;
                 }
@@ -119,10 +108,6 @@ final class GraphCapacity {
             if (!port.discard()) sample(estimates, port.id(), tank, port.input(), operations, batch, units);
             else estimates.computeIfAbsent(port.id(), key -> new PortStatus()).sample(operations, units, Long.MAX_VALUE, 0);
         }
-    }
-
-    private static double rated(DeviceBay.Group group, long operations, int period) {
-        return (double) group.theoreticalOperations(operations) / period;
     }
 
     private static double variableRate(double rate) {
