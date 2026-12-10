@@ -5,10 +5,12 @@
 ### English
 
 - Fixed an invisible wire priority field intercepting clicks on **Delete Node**. The editor now confirms draft deletion and explains when a pending apply operation delays it.
+- Tank windows disable storage actions and explain how to reopen them when a line update makes the displayed tank stale.
 
 ### 简体中文
 
 - 修复隐藏的连线优先级输入框拦截「删除节点」点击的问题。编辑器现在会确认节点已从草稿移除，并在草稿正在应用时提示等待。
+- 产线更新导致储罐弹窗过期时，禁用储罐操作并提示重新打开窗口。
 
 ## 1.0.0
 

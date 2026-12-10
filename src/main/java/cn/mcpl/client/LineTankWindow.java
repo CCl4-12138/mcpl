@@ -19,6 +19,9 @@ final class LineTankWindow extends GuiWindow {
     private final List<String> stores;
     private final GraphDefinition.Node node;
     private final long graphRevision;
+    private final MekanismButton previous;
+    private final MekanismButton next;
+    private final MekanismButton take;
     private final MekanismButton dump;
     private final GuiSlot containerSlot;
     private int selected;
@@ -32,14 +35,14 @@ final class LineTankWindow extends GuiWindow {
         if (portId != null) selected = Math.max(0, stores.indexOf(portId));
         this.node = node;
         graphRevision = screen.getMenu().view().getLong("graph_revision");
-        button(9, 25, 18, Component.literal("<"), () -> selected = Math.floorMod(selected - 1, stores.size()));
-        button(131, 25, 18, Component.literal(">"), () -> selected = (selected + 1) % stores.size());
-        button(9, 61, 77, Component.translatable("mcpl.buffer.take"), this::drain);
+        previous = button(9, 25, 18, Component.literal("<"), () -> selected = Math.floorMod(selected - 1, stores.size()));
+        next = button(131, 25, 18, Component.literal(">"), () -> selected = (selected + 1) % stores.size());
+        take = button(9, 61, 77, Component.translatable("mcpl.buffer.take"), this::drain);
         dump = button(90, 61, 59, Component.translatable("mcpl.buffer.dump"),
               () -> LineTankDumpButton.confirm(screen, node, port(), towerId, amount(), graphRevision));
         containerSlot = screen.tankContainerSlot(node, this::containerPort, towerId, relativeX + 131, relativeY + 41);
-        containerSlot.visible = containerPort() != null;
         addChild(containerSlot);
+        refreshControls();
     }
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
@@ -54,7 +57,11 @@ final class LineTankWindow extends GuiWindow {
     }
 
     private GraphDefinition.Port containerPort() {
-        return graphRevision == screen.getMenu().view().getLong("graph_revision") ? port() : null;
+        return isCurrent() ? port() : null;
+    }
+
+    private boolean isCurrent() {
+        return graphRevision == screen.getMenu().view().getLong("graph_revision");
     }
 
     private long amount() {
@@ -62,24 +69,37 @@ final class LineTankWindow extends GuiWindow {
     }
 
     private void drain() {
-        if (graphRevision == screen.getMenu().view().getLong("graph_revision")) {
+        if (isCurrent()) {
             screen.send(LineMenu.GRAPH_DRAIN, node.portSelection(port()), towerId, 0);
         }
     }
 
+    private void refreshControls() {
+        boolean current = isCurrent();
+        previous.active = next.active = take.active = containerSlot.visible = current;
+        String reason = current ? LineTankDumpButton.unavailableReason(screen, port(), amount(), graphRevision)
+              : "mcpl.buffer.window_stale";
+        dump.active = reason == null;
+        dump.setTooltip(reason == null ? null : Tooltip.create(Component.translatable(reason)));
+    }
+
+    @Override public void renderBackgroundOverlay(GuiGraphics graphics, int mouseX, int mouseY) {
+        refreshControls();
+        super.renderBackgroundOverlay(graphics, mouseX, mouseY);
+    }
+
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
-        containerSlot.visible = containerPort() != null;
         super.renderForeground(graphics, mouseX, mouseY);
         String title = node.machine() == GraphDefinition.Machine.EVAPORATING
               ? towerId == 0 ? "mcpl.tower.node_tanks" : "mcpl.tower.single_tanks" : "mcpl.buffer.title";
         line(graphics, Component.translatable(title), 9);
+        if (!isCurrent()) {
+            line(graphics, Component.translatable("mcpl.buffer.window_stale"), 46);
+            return;
+        }
         var view = screen.getMenu().view();
-        long stock = amount();
-        String reason = LineTankDumpButton.unavailableReason(screen, port(), stock, graphRevision);
-        dump.active = reason == null;
-        dump.setTooltip(reason == null ? null : Tooltip.create(Component.translatable(reason)));
         line(graphics, GraphPanel.materialLabel(screen.getMenu(), node, port()), 29);
-        line(graphics, Component.literal(stock + " mB"), 46);
+        line(graphics, Component.literal(amount() + " mB"), 46);
         String result = Integer.toString(node.id()).equals(view.getString("result_node")) ? view.getString("result") : "";
         if (!result.isEmpty() || !view.getBoolean("paused")) {
             line(graphics, Component.translatable(result.isEmpty() ? "mcpl.recover.needs_pause" : result), 85);
