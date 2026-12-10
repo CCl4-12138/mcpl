@@ -6172,9 +6172,28 @@ public final class ProductionLineGameTests {
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         var details = menu.buildView();
         helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9
-              && details.getString("result").equals("mcpl.error.remove_buffer") && details.contains("result_detail")
+              && details.getString("result").equals("mcpl.error.remove_buffer") && details.getString("result_node").equals("2")
+              && details.contains("result_detail")
               && water.amount() == full && pump.input().amount() == 9_000,
               "A full pump tank must block removal and explain how much water needs to be drained");
+        var backpack = player.getInventory();
+        backpack.setItem(9, new ItemStack(Items.STICK));
+        var staleMove = menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0);
+        line.portStorageChanged();
+        menu.command(player, staleMove);
+        var staleReply = menu.buildView();
+        helper.assertTrue(backpack.getItem(9).isEmpty() && backpack.getItem(0).is(Items.STICK)
+              && staleReply.getString("result").equals(details.getString("result"))
+              && staleReply.getString("result_node").equals(details.getString("result_node"))
+              && details.get("result_detail").equals(staleReply.get("result_detail")),
+              "A stale dashboard quick move must stay in the backpack and preserve the previous feedback");
+        menu.acceptView(staleReply);
+        backpack.setItem(9, new ItemStack(Items.STICK));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        var nextReply = menu.buildView();
+        helper.assertTrue(backpack.getItem(0).getCount() == 2 && nextReply.getString("result").isEmpty()
+              && nextReply.getString("result_node").isEmpty() && !nextReply.contains("result_detail"),
+              "A current quick move must clear the previous slot feedback, even when it only moves items within the backpack");
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_TO_BACKPACK));
         helper.assertTrue(pump.devices().count() == 9 && pump.input().amount() == 9_000 && player.getInventory().countItem(Type.PUMP.item()) == 0
               && menu.buildView().getString("result").equals("mcpl.error.remove_buffer"),

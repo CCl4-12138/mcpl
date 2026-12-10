@@ -1,0 +1,383 @@
+package cn.mcpl.line;
+
+import static cn.mcpl.line.LineMenu.DASHBOARD_MOVE;
+import static cn.mcpl.line.LineMenu.GRAPH_TARGET;
+import static cn.mcpl.line.LineMenu.NODE_MOVE;
+import static cn.mcpl.line.LineMenu.REMOVE_HALF;
+import static cn.mcpl.line.LineMenu.REMOVE_TO_BACKPACK;
+import static cn.mcpl.line.LineMenu.TANK_MOVE;
+import static cn.mcpl.line.LineMenu.TO_BACKPACK;
+import static cn.mcpl.line.LineMenu.isPlayerSlot;
+
+import cn.mcpl.graph.GraphDefinition;
+import cn.mcpl.graph.GraphDefinition.Kind;
+import cn.mcpl.graph.GraphMaterial.Medium;
+import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.line.LineMenu.Feedback;
+import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.storage.ItemPlan;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import mekanism.api.Upgrade;
+import mekanism.common.util.text.EnergyDisplay;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+
+final class LineMenuSlots {
+    private static final Feedback INVALID_SLOT = Feedback.message("mcpl.error.selection");
+
+    private final LineBlockEntity line;
+    private final AbstractContainerMenu menu;
+
+    LineMenuSlots(LineBlockEntity line, AbstractContainerMenu menu) {
+        this.line = line;
+        this.menu = menu;
+    }
+
+    // A null reply leaves the previous feedback in place for a backpack-only move.
+    @Nullable Feedback quickMove(Player player, LinePackets.Command packet, int options) {
+        int index = packet.action() == DASHBOARD_MOVE ? packet.target() : options;
+        if (!isPlayerSlot(index)) return null;
+        Slot source = menu.slots.get(index);
+        if (!source.hasItem()) return null;
+        if (line.frozen() || packet.revision() != line.graphRevision()) {
+            menu.quickMoveStack(player, index);
+            return null;
+        }
+        int before = source.getItem().getCount();
+        Feedback feedback = switch (packet.action()) {
+            case DASHBOARD_MOVE -> {
+                quickMoveDashboard(source);
+                yield Feedback.EMPTY;
+            }
+            case NODE_MOVE -> quickMoveNode(player, source, packet.target(), packet.amount());
+            case TANK_MOVE -> {
+                LineRecovery.graphContainer(line, packet.target(), packet.amount(), source.getItem(), source::setByPlayer);
+                yield Feedback.EMPTY;
+            }
+            default -> throw new IllegalArgumentException("Not a line inventory move");
+        };
+        if (before == source.getItem().getCount() && feedback.key().isEmpty()) menu.quickMoveStack(player, index);
+        return feedback;
+    }
+
+    private void quickMoveDashboard(Slot source) {
+        var ordered = line.graph.nodes.values().stream().map(GraphRuntime.NodeState::definition).filter(GraphDefinition.Node::external)
+              .sorted(Comparator.comparing((GraphDefinition.Node node) -> node.kind() == Kind.OUTPUT)
+                    .thenComparing(node -> line.isAutomaticInput(node.id()))
+                    .thenComparingInt(GraphDefinition.Node::id)).toList();
+        for (var entry : ordered) {
+            if (!source.hasItem()) break;
+            // An automatic inlet can update the runtime and the material bound to other ports.
+            var node = line.graph.nodes.get(entry.id());
+            quickMovePort(source, node, node.definition().externalPort());
+        }
+    }
+
+    private Feedback quickMoveNode(Player player, Slot source, int target, int tower) {
+        var node = nodeAt(target);
+        if (node == null || node.definition().kind() != Kind.MACHINE) return Feedback.EMPTY;
+        if (node.towers() != null) {
+            if (tower > 0 && source.getItem().is(Type.HEATER.item())) {
+                return Feedback.atNode(attachHeater(node.towers(), tower, source.index), node.definition().id());
+            }
+        } else {
+            var equipment = quickMoveEquipment(player, source, target, node.definition().machine().device());
+            if (equipment != null) return equipment;
+        }
+        for (var port : node.definition().ports().stream().sorted(Comparator.comparing(GraphDefinition.Port::input).reversed()).toList()) {
+            if (!source.hasItem()) break;
+            quickMovePort(source, node, port);
+        }
+        return Feedback.EMPTY;
+    }
+
+    private @Nullable Feedback quickMoveEquipment(Player player, Slot source, int target, @Nullable Type type) {
+        if (type == null) return null;
+        var stack = source.getItem();
+        var upgrades = MekDevices.upgradeItems();
+        for (var upgrade : Upgrade.values()) {
+            var item = upgrades.get(upgrade);
+            if (item != null && stack.is(item) && type.supports(upgrade)) {
+                return movePoolItem(player, true, target, upgrade.ordinal(), source.index);
+            }
+        }
+        if (type.installerSource(stack) >= 0) return moveInstaller(player, true, target, source.index);
+        return type.tierOf(stack) < 0 ? null : installMachine(target, 0, source.index);
+    }
+
+    private void quickMovePort(Slot source, GraphRuntime.NodeState state, GraphDefinition.Port port) {
+        var node = state.definition();
+        if (!node.portEnabled(port.id())) return;
+        if (port.material().medium() != Medium.ITEM) {
+            LineRecovery.graphContainer(line, node.portSelection(port), 0, source.getItem(), source::setByPlayer);
+        } else if (TankContainerSlots.input(node, port)) {
+            var stack = source.getItem();
+            int inserted = insertGraphItem(state, port, stack, false);
+            if (inserted > 0) consume(source, stack, inserted);
+        }
+    }
+
+    Feedback installMachine(int target, int count, int source) {
+        var node = nodeAt(target);
+        Type type = machineType(node);
+        if (type == null || (source != -1 && !isPlayerSlot(source)) || count < 0) return INVALID_SLOT;
+        Slot slot = inventorySlot(source);
+        ItemStack stack = sourceStack(slot);
+        var bay = node.devices();
+        int tier = type.tierOf(stack);
+        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining(tier)) : count;
+        if (count == 0 && !stack.isEmpty() && installed == 0) {
+            return Feedback.atNode(bay.installLimit(tier, 1), node.definition().id());
+        }
+        String status = bay.installShared(stack, installed, type);
+        if (status.equals("mcpl.ok.installed")) consume(slot, stack, installed);
+        return Feedback.atNode(status, node.definition().id());
+    }
+
+    Feedback removeMachine(Player player, int target, int count, int settings) {
+        var node = nodeAt(target);
+        Type type = machineType(node);
+        int tier = settings & ~(REMOVE_HALF | REMOVE_TO_BACKPACK);
+        boolean half = (settings & REMOVE_HALF) != 0;
+        boolean toBackpack = (settings & REMOVE_TO_BACKPACK) != 0;
+        if (type == null || !type.available(tier) || !menu.getCarried().isEmpty() || half && toBackpack) return INVALID_SLOT;
+        var detail = new AtomicReference<Component>();
+        String status = node.devices().forceStack(type, tier, count, half, menu::setCarried, detail::set,
+              toBackpack ? ItemPlan.backpack(player.getInventory()) : null);
+        return Feedback.atNode(status, node.definition().id(), detail.get());
+    }
+
+    Feedback planUpgrades(int target, List<UpgradeTarget> upgrades) {
+        var node = nodeAt(target);
+        Type type = machineType(node);
+        if (type == null) return Feedback.atNode("mcpl.error.selection", target - GRAPH_TARGET);
+        var bay = node.devices();
+        return upgradeFeedback(node, bay.planNodeAllocations(type, upgrades));
+    }
+
+    Feedback returnUpgrades(int target, int settings) {
+        var node = nodeAt(target);
+        if (machineType(node) == null || settings < 0 || settings > 1) return INVALID_SLOT;
+        return upgradeFeedback(node, node.devices().returnUpgrades(settings == 1));
+    }
+
+    private static Feedback upgradeFeedback(GraphRuntime.NodeState node, String status) {
+        Component detail = status.equals("mcpl.error.energy") ? Component.translatable("mcpl.error.upgrade_energy_excess",
+              EnergyDisplay.of(node.devices().upgradeEnergyShortfall()).getTextComponent()) : null;
+        return Feedback.atNode(status, node.definition().id(), detail);
+    }
+
+    Feedback assembleTower(Player player, int target, int count, int height) {
+        var tower = towerBay(target);
+        if (tower == null) return INVALID_SLOT;
+        return Feedback.atNode(tower.assemble(height, count, ItemPlan.backpack(player.getInventory())), target - GRAPH_TARGET);
+    }
+
+    Feedback dismantleTower(Player player, int target, int id, boolean force) {
+        var tower = towerBay(target);
+        if (tower == null) return INVALID_SLOT;
+        return Feedback.atNode(tower.dismantle(id, ItemPlan.backpack(player.getInventory()), force), target - GRAPH_TARGET);
+    }
+
+    Feedback attachHeater(int target, int id, int source) {
+        var tower = towerBay(target);
+        if (tower == null) return INVALID_SLOT;
+        return Feedback.atNode(attachHeater(tower, id, source), target - GRAPH_TARGET);
+    }
+
+    private String attachHeater(TowerBay bay, int id, int source) {
+        if (source != -1 && !isPlayerSlot(source)) return "mcpl.error.selection";
+        Slot slot = inventorySlot(source);
+        ItemStack stack = sourceStack(slot);
+        String status = bay.attach(id, stack);
+        if (status.equals("mcpl.ok.heater")) consume(slot, stack, 1);
+        return status;
+    }
+
+    Feedback detachHeater(Player player, int target, int id, int settings) {
+        var tower = towerBay(target);
+        if (tower == null) return INVALID_SLOT;
+        String status = !validWithdrawal(settings) ? "mcpl.error.selection"
+              : tower.detach(id, menu::setCarried, settings == TO_BACKPACK ? ItemPlan.backpack(player.getInventory()) : null);
+        return Feedback.atNode(status, target - GRAPH_TARGET);
+    }
+
+    Feedback moveGraphItem(Player player, int selection, int options) {
+        if (options != 0 && options != TO_BACKPACK) return INVALID_SLOT;
+        int id = selection >>> 4;
+        int index = selection & 15;
+        var node = line.graph.nodes.get(id);
+        if (node == null || index >= node.definition().ports().size()) return INVALID_SLOT;
+        var port = node.definition().ports().get(index);
+        if (!node.definition().portEnabled(port.id()) || port.material().medium() != Medium.ITEM) return INVALID_SLOT;
+        return Feedback.atNode(transferGraphItem(player, node, port, options), id);
+    }
+
+    private String transferGraphItem(Player player, GraphRuntime.NodeState node, GraphDefinition.Port port, int options) {
+        int id = node.definition().id();
+        var tank = line.graph.visibleTank(node, port.id());
+        var prototype = port.material().item();
+        var carried = menu.getCarried();
+        if (options == TO_BACKPACK && !carried.isEmpty()) return "mcpl.error.selection";
+        if (carried.isEmpty()) {
+            long count = tank.amount();
+            if (count == 0 || prototype.isEmpty()) return "mcpl.error.empty";
+            if (options == TO_BACKPACK) {
+                var plan = ItemPlan.backpack(player.getInventory());
+                count -= plan.giveAvailable(prototype, count);
+                if (count == 0) return "mcpl.error.backpack";
+                tank.extract(count, false);
+                plan.commit();
+            } else {
+                count = tank.extract(prototype.getMaxStackSize(), false);
+                menu.setCarried(prototype.copyWithCount((int) count));
+            }
+            if (node.definition().kind() == Kind.OUTPUT) line.graph.recordPortMovement(line, id, tank, count);
+            if (node.definition().kind() == Kind.INPUT) line.graph.checkPortStorage(line);
+            line.graph.recordExtraction(id, count);
+        } else {
+            if (!TankContainerSlots.input(node.definition(), port)) return "mcpl.error.container";
+            boolean matches = ItemStack.isSameItemSameComponents(prototype, carried);
+            boolean automatic = line.isAutomaticInput(id);
+            if (!matches && !automatic) return "mcpl.error.container";
+            int count = insertGraphItem(node, port, carried, true);
+            if (count == 0 && !matches) return "mcpl.error.automatic_item_change";
+            if (count == 0) return "mcpl.error.limit";
+            consume(null, carried, count);
+        }
+        line.setChanged();
+        return "";
+    }
+
+    private int insertGraphItem(GraphRuntime.NodeState state, GraphDefinition.Port port, ItemStack source, boolean reportMismatch) {
+        var node = state.definition();
+        if (!ItemStack.isSameItemSameComponents(port.material().item(), source)) {
+            return node.kind() == Kind.INPUT ? line.insertAutomaticItem(node.id(), source, reportMismatch) : 0;
+        }
+        return (int) line.insertTankFeed(node, port, line.graph.visibleTank(state, port.id()), port.material(), source.getCount(), false);
+    }
+
+    Feedback moveContainer(Player player, int selection, int tower, int settings) {
+        String status;
+        if (settings == 0) {
+            status = LineRecovery.graphContainer(line, selection, tower, menu.getCarried(), menu::setCarried);
+        } else if (validWithdrawal(settings)) {
+            status = LineRecovery.graphContainer(line, selection, tower, ItemStack.EMPTY, menu::setCarried, ItemPlan.backpack(player.getInventory()));
+        } else {
+            status = "mcpl.error.selection";
+        }
+        return Feedback.atNode(status, selection >>> 4);
+    }
+
+    Feedback drain(int selection, int tower) {
+        return Feedback.atNode(LineRecovery.graphDrain(line, selection, tower, menu.getCarried(), menu::setCarried), selection >>> 4);
+    }
+
+    Feedback moveInstaller(Player player, boolean deposit, int target, int options) {
+        var node = nodeAt(target);
+        if (node == null || node.installers() == null) return INVALID_SLOT;
+        return Feedback.atNode(transferInstaller(player, deposit, node.installers(), options), node.definition().id());
+    }
+
+    private String transferInstaller(Player player, boolean deposit, FactoryInstallers bay, int options) {
+        if (deposit) {
+            if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
+            Slot slot = inventorySlot(options);
+            ItemStack stack = sourceStack(slot);
+            int inserted = bay.deposit(stack);
+            if (inserted == 0) return "mcpl.error.factory_installer";
+            consume(slot, stack, inserted);
+        } else {
+            if (!validWithdrawal(options)) return "mcpl.error.selection";
+            var stack = bay.withdrawalStack();
+            if (stack.isEmpty()) return "mcpl.error.pool_empty";
+            int count = stack.getCount();
+            if (options == TO_BACKPACK) {
+                ItemPlan plan = ItemPlan.backpack(player.getInventory());
+                count = plan.giveUpTo(stack, count);
+                if (count == 0) return "mcpl.error.backpack";
+                bay.withdraw(count);
+                plan.commit();
+            } else {
+                bay.withdraw(count);
+                menu.setCarried(stack);
+            }
+        }
+        return "";
+    }
+
+    Feedback movePoolItem(Player player, boolean deposit, int target, int kind, int options) {
+        var node = nodeAt(target);
+        Type type = machineType(node);
+        if (type == null || kind < 0 || kind >= Upgrade.values().length) return INVALID_SLOT;
+        return Feedback.atNode(transferPoolItem(player, deposit, node.devices(), type, Upgrade.values()[kind], options), node.definition().id());
+    }
+
+    private String transferPoolItem(Player player, boolean deposit, DeviceBay bay, Type type, Upgrade upgrade, int options) {
+        if (!type.supports(upgrade)) return "mcpl.error.upgrades";
+        var item = new ItemStack(MekDevices.upgradeItems().get(upgrade));
+        if (deposit) {
+            if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
+            Slot slot = inventorySlot(options);
+            ItemStack stack = sourceStack(slot);
+            if (!ItemStack.isSameItemSameComponents(item, stack)) return "mcpl.error.upgrades";
+            int inserted = bay.deposit(type, upgrade, stack);
+            if (inserted == 0) return "mcpl.error.pool_full";
+            consume(slot, stack, inserted);
+        } else {
+            if (!validWithdrawal(options)) return "mcpl.error.selection";
+            int count = bay.withdrawable(type, upgrade);
+            if (count == 0) return "mcpl.error.pool_empty";
+            if (options == TO_BACKPACK) {
+                ItemPlan plan = ItemPlan.backpack(player.getInventory());
+                count = plan.giveUpTo(item, count);
+                if (count == 0) return "mcpl.error.backpack";
+                bay.withdraw(type, upgrade, count);
+                plan.commit();
+            } else {
+                count = Math.min(item.getMaxStackSize(), count);
+                bay.withdraw(type, upgrade, count);
+                menu.setCarried(item.copyWithCount(count));
+            }
+        }
+        return "";
+    }
+
+    private @Nullable GraphRuntime.NodeState nodeAt(int target) {
+        return target < GRAPH_TARGET ? null : line.graph.nodes.get(target - GRAPH_TARGET);
+    }
+
+    @Nullable TowerBay towerBay(int target) {
+        var node = nodeAt(target);
+        return node == null ? null : node.towers();
+    }
+
+    private static @Nullable Type machineType(@Nullable GraphRuntime.NodeState node) {
+        return node == null || node.devices() == null ? null : node.definition().machine().device();
+    }
+
+    private boolean validWithdrawal(int options) {
+        return menu.getCarried().isEmpty() && (options == 0 || options == TO_BACKPACK);
+    }
+
+    private @Nullable Slot inventorySlot(int source) {
+        return source == -1 ? null : menu.slots.get(source);
+    }
+
+    private ItemStack sourceStack(@Nullable Slot slot) {
+        return slot == null ? menu.getCarried() : slot.getItem();
+    }
+
+    private void consume(@Nullable Slot slot, ItemStack stack, int count) {
+        var remainder = stack.copyWithCount(stack.getCount() - count);
+        if (slot == null) menu.setCarried(remainder);
+        else slot.setByPlayer(remainder);
+    }
+}
