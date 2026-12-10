@@ -42,6 +42,13 @@ repositories {
     }
 }
 
+// 每个附属测试组合使用独立的 mods 和 config，基础测试保留原有目录。
+def gameTestProfile = providers.gradleProperty('mcplGameTestProfile').getOrElse('base')
+if (!(gameTestProfile in ['base', 'unleashed-both', 'empowered-both'])) {
+    throw new GradleException("Unknown mcplGameTestProfile '${gameTestProfile}'. Use base, unleashed-both, or empowered-both.")
+}
+def gameTestDirectory = gameTestProfile == 'base' ? 'game-test-run' : "game-test-profiles/${gameTestProfile}"
+
 neoForge {
     version = project.neo_version
     addModdingDependenciesTo sourceSets.gameTest
@@ -53,8 +60,9 @@ neoForge {
         }
         gameTestServer {
             type = 'gameTestServer'
-            gameDirectory = layout.buildDirectory.dir('game-test-run')
+            gameDirectory = layout.buildDirectory.dir(gameTestDirectory)
             systemProperty 'neoforge.enabledGameTestNamespaces', 'mcpl'
+            systemProperty 'mcpl.gameTest.profile', gameTestProfile
         }
     }
     mods {

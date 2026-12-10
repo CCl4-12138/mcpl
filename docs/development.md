@@ -1,0 +1,110 @@
+# MCPL 开发者导览
+
+这份文档对应仓库当前实现，按目录说明职责，并给出修改配方、菜单、存档和附属适配时的代码入口。玩家操作、蓝图列表和配置说明见 [项目 README](../README.md)。
+
+## 工程入口
+
+MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个模组 JAR。Minecraft、NeoForge、Mekanism 和 JEI 的开发依赖版本由 [gradle.properties](../gradle.properties) 和 [build.gradle](../build.gradle) 固定。模组入口负责注册控制器方块、方块实体、物品、菜单、数据组件和对外能力。 [McplMod.java](../src/main/java/cn/mcpl/McplMod.java)
+
+| 目录 | 职责 |
+| --- | --- |
+| `src/main/java/cn/mcpl/` | 正式 Java 源码，包含客户端、服务端和公共逻辑。 |
+| `src/main/resources/assets/mcpl/` | 方块状态、模型、贴图和中英文语言文件。 |
+| `src/main/resources/data/mcpl/` | 内置蓝图、控制器合成配方及其配方解锁数据。 |
+| `src/main/templates/` | 模组元数据模板。Gradle 展开版本和依赖字段后，将生成的 `neoforge.mods.toml` 放入资源。 |
+| `src/test/` | 直接在 JVM 上运行的核心检查，例如批次、库存预留与供电调度。 |
+| `src/gameTest/` | 需要 Minecraft 世界、注册表和模组的集成测试，包含测试结构。 |
+| `examples/` | 整合包示例脚本，例如通过 KubeJS 替换控制器的合成配方。 |
+| `docs/` | 开发文档与 README 使用的截图。 |
+| `reference/`、`run/`、`build/` | 分别供本地上游源码参考、开发实例和构建或测试输出使用，由 Git 忽略。 |
+
+## Java 包地图
+
+以下路径以 `src/main/java/cn/mcpl/` 为起点。
+
+| 包 | 职责与入口 |
+| --- | --- |
+| `core` | 独立于 Minecraft 的库存、批次和结算规则。读 [Process](../src/main/java/cn/mcpl/core/Process.java)、[Batch](../src/main/java/cn/mcpl/core/Batch.java)、[Tank](../src/main/java/cn/mcpl/core/Tank.java) 和 [EnergyScheduler](../src/main/java/cn/mcpl/core/EnergyScheduler.java)。 |
+| `graph` | 产线的节点、端口、连线、配方、自动推断和蓝图格式。读 [GraphDefinition](../src/main/java/cn/mcpl/graph/GraphDefinition.java)、[GraphDraft](../src/main/java/cn/mcpl/graph/GraphDraft.java)、[GraphRecipes](../src/main/java/cn/mcpl/graph/GraphRecipes.java) 和 [AutomaticMaterialLine](../src/main/java/cn/mcpl/graph/AutomaticMaterialLine.java)。 |
+| `line` | 控制器方块实体与运行图，负责 tick、加工和转运，也承接管道能力、容器操作、菜单库存事务与快照采集。读 [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java)、[GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 和 [GraphTransport](../src/main/java/cn/mcpl/line/GraphTransport.java)。 |
+| `line.menu` | 服务端菜单会话、玩家槽位、请求校验和快照组装。菜单通过 `ServerAccess` 请求控制器操作，实际存取走 `line.ControllerInventory`。读 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java)。 |
+| `line.device` | 在节点中管理设备组、升级池、取回预检和工厂转级。控制器向设备仓提供装机额度、能源及缩容校验。读 [DeviceBay](../src/main/java/cn/mcpl/line/device/DeviceBay.java) 和 [FactoryInstallers](../src/main/java/cn/mcpl/line/device/FactoryInstallers.java)。 |
+| `line.tower` | 蒸馏塔的装拆、单塔状态、分料、汇总端口、热交换和存档。图层通过 `TowerRuntime` 使用这些功能。读 [TowerRuntime](../src/main/java/cn/mcpl/line/tower/TowerRuntime.java)。 |
+| `machine` | 通用机器维护数据，包括升级池、升级目标和蒸馏塔部件清单。读 [UpgradePool](../src/main/java/cn/mcpl/machine/UpgradePool.java) 和 [TowerAssembly](../src/main/java/cn/mcpl/machine/TowerAssembly.java)。 |
+| `storage` | 对外端口与实际库存的映射、化学品库存和销毁检查，以及背包存取的预演。读 [GraphPortStorage](../src/main/java/cn/mcpl/storage/GraphPortStorage.java)、[ChemicalDisposal](../src/main/java/cn/mcpl/storage/ChemicalDisposal.java) 和 [ItemPlan](../src/main/java/cn/mcpl/storage/ItemPlan.java)。 |
+| `network` | 定义菜单操作、图编辑、升级、调试装机和菜单快照的数据包及编解码。读 [LinePackets](../src/main/java/cn/mcpl/network/LinePackets.java)。 |
+| `persistence` | 编解码控制器 NBT、打包物品、设备配置和加工批次。读 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java)、[PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 和 [BatchSaves](../src/main/java/cn/mcpl/persistence/BatchSaves.java)。 |
+| `integration.mekanism` | Mekanism 及附属的设备识别、工厂等级、升级倍率、容量、原机耗电和物品标准化。读 [MekDevices](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java)、[MekMachineItems](../src/main/java/cn/mcpl/integration/mekanism/MekMachineItems.java) 和 [MekUpgradeMath](../src/main/java/cn/mcpl/integration/mekanism/MekUpgradeMath.java)。 |
+| `client.screen` | 主界面、机器节点、储罐、蒸馏塔、侧面配置和升级页。读 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java)。 |
+| `client.graph` | 流程图绘制、连线命中、产线编辑草稿和选择窗口。读 [GraphEditor](../src/main/java/cn/mcpl/client/graph/GraphEditor.java) 和 [GraphPanel](../src/main/java/cn/mcpl/client/graph/GraphPanel.java)。 |
+| `client.integration` | JEI 配方和物料联动，以及 Just Enough Characters 拼音搜索适配。读 [McplJeiPlugin](../src/main/java/cn/mcpl/client/integration/McplJeiPlugin.java) 和 [JechSearch](../src/main/java/cn/mcpl/client/integration/JechSearch.java)。 |
+| `config` | 服务端配置定义、默认值和数值范围。读 [McplConfig](../src/main/java/cn/mcpl/config/McplConfig.java)。 |
+
+## 从三个入口追代码
+
+### 点击「应用产线」
+
+客户端的 `GraphEditorDraft` 保存草稿。点击应用时，`LineMenu` 提交 `LinePackets.Edit`，服务端校验菜单会话和图版本，再调用 `LineBlockEntity.replaceGraph` 准备并安装新运行图。符合复用条件的节点保留库存和批次。编辑时的配方校验与推断从 `GraphDraft` 查起，运行中自动入口收到新物料时，经 `AutomaticMaterialLine` 调用同一套下游推断规则。 [GraphEditorDraft](../src/main/java/cn/mcpl/client/graph/GraphEditorDraft.java) · [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java) · [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java)
+
+### 一条产线运行一个 tick
+
+1. `LineBlockEntity` 先处理供料和装填容器，再运行 `GraphRuntime.tick`，最后执行对外主动弹出。暂停或红石条件会影响加工、物流和对外弹出。 [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java)
+2. 运行图处理节点间转运和配置为溢出处理的产物，再汇总机器和蒸馏塔的供电请求。供电由 `LinePower` 与 `EnergyScheduler` 统一分配，随后蒸馏塔完成热交换。 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) · [LinePower](../src/main/java/cn/mcpl/core/LinePower.java)
+3. `MachineWork` 给出周期、单通道次数和试剂耗量，供实际加工、产能诊断和可选扩容共用。确定性配方按设备能力、物料、产物空间和可用电量限制加工份数，再批量结算。跨 tick 的工作由 `Batch` 保存进度和库存预留。 [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java) · [ItemMachineRuntime](../src/main/java/cn/mcpl/line/ItemMachineRuntime.java) · [GraphMachine](../src/main/java/cn/mcpl/line/GraphMachine.java)
+
+### 菜单或管道访问库存
+
+菜单的存取请求经 `LineMenu` 校验后交给 `ControllerInventory` 或 `LineRecovery`。服务端通过 `ControllerMenuSnapshot` 采集库存，再由 `LineMenuView` 附上会话信息和操作结果。管道从 `LineCapabilities` 进入，按侧面和介质访问已绑定端口。主界面显示的对外库存可能映射到机器节点，排查数量差异时可沿 `GraphPortStorage` 找到实际读写的罐或物品库存。 [ControllerInventory](../src/main/java/cn/mcpl/line/ControllerInventory.java) · [ControllerMenuSnapshot](../src/main/java/cn/mcpl/line/ControllerMenuSnapshot.java) · [LineCapabilities](../src/main/java/cn/mcpl/line/LineCapabilities.java)
+
+## 修改常见功能时从哪里开始
+
+| 任务 | 优先查看 |
+| --- | --- |
+| 改内置蓝图或增加示例 | [蓝图 JSON](../src/main/resources/data/mcpl/blueprints/) 和 [LineBlueprint](../src/main/java/cn/mcpl/graph/LineBlueprint.java) 的示例注册与附属加载条件。 |
+| 增加机器或支持新的配方类型 | 从 [GraphRecipeCatalog](../src/main/java/cn/mcpl/graph/GraphRecipeCatalog.java) 的配方候选与端口定义、[GraphRecipeRules](../src/main/java/cn/mcpl/graph/GraphRecipeRules.java) 的配方过滤查起，再核对 [GraphRecipes](../src/main/java/cn/mcpl/graph/GraphRecipes.java) 的实际配方解析和对应运行类。整合包修改后的配方走同一条运行时解析路径。 |
+| 改装机数量、升级件或工厂等级 | 原机和附属参数看 [Mekanism 适配](../src/main/java/cn/mcpl/integration/mekanism/)，装拆与升级事务看 [设备维护子包](../src/main/java/cn/mcpl/line/device/)。 |
+| 查容量、连线限速或对外出入料 | [NodeStorage](../src/main/java/cn/mcpl/line/NodeStorage.java) 算节点容量，[GraphCapacity](../src/main/java/cn/mcpl/line/GraphCapacity.java) 估算产能和需求，[GraphTransport](../src/main/java/cn/mcpl/line/GraphTransport.java) 执行连线转运，[LineEjector](../src/main/java/cn/mcpl/line/LineEjector.java) 处理主动弹出。 |
+| 改主界面或槽位手势 | 从 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java) 找控件，再检查 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java) 的请求及服务端存取。新增提示时同步中英文语言文件。 [语言资源](../src/main/resources/assets/mcpl/lang/) |
+| 改打包或存档结构 | 从 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 和 [PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 追到 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 的节点状态恢复。 |
+
+## 验证与发布兼容
+
+Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用 `./gradlew`。
+
+```powershell
+.\gradlew.bat verifyCore
+.\gradlew.bat runGameTestServer
+.\gradlew.bat runClient
+.\gradlew.bat build
+```
+
+- `verifyCore` 直接运行 [CoreChecks](../src/test/java/cn/mcpl/core/CoreChecks.java)。`build` 也会运行它并编译 GameTest 源码。执行世界内的测试要运行 `runGameTestServer`。 [Gradle 任务定义](../build.gradle)
+- 按改动挑集成测试入口。编辑和换料看 `GraphEditingGameTests`、`RecipeInferenceGameTests`。槽位和传输看 `LineMenuGameTests`、`TankContainerGameTests`、`LineTransportGameTests`。设备和存档看 `EquipmentMaintenanceGameTests`、`FactoryGameTests`、`ControllerLifecycleGameTests`。 [GameTest 源码](../src/gameTest/java/cn/mcpl/line/)
+- 开发环境带上 Mekanism Generators 以运行聚变产线测试，发布时 Generators 仍是可选依赖。JEI 在开发构建中提供编译 API；要在客户端测联动，测试实例需加载 JEI。 [依赖声明](../build.gradle) · [发布元数据](../src/main/templates/META-INF/neoforge.mods.toml)
+
+### 附属混装
+
+默认 GameTest 实例在 `build/game-test-run/`。使用 `-PmcplGameTestProfile` 可为附属组合单独指定实例。先创建对应的 `mods/` 目录并放入表中的 JAR，再运行命令。MCPL、Mekanism 和 Generators 由 Gradle 提供。附属下载入口见 README。 [附属兼容与版本](../README.md#附属兼容)
+
+| 测试组合 | 实例下的 `mods/` 目录 | 测试所用附属 |
+| --- | --- | --- |
+| `unleashed-both` | `build/game-test-profiles/unleashed-both/mods/` | Mekanism Extras 1.4.2、Mekanism More Machine 1.4.2、Mekanism Unleashed 0.3.4 |
+| `empowered-both` | `build/game-test-profiles/empowered-both/mods/` | Mekanism Extras 1.4.2、Mekanism More Machine 1.4.2、Mekanism Empowered Unleashed 1.0.10、Kotlin for Forge 5.12.0 |
+
+```powershell
+.\gradlew.bat runGameTestServer "-PmcplGameTestProfile=unleashed-both"
+.\gradlew.bat runGameTestServer "-PmcplGameTestProfile=empowered-both"
+```
+
+两个实例各用一种加速附属，配置与日志分别保存在实例的 `config/` 和 `logs/`。Unleashed 的 32 件用例使用默认的 `maxUpgrades = 32`，在实例中的 `config/mekanism_unleashed-startup.toml` 可以核对。GameTest 会检查所选组合的附属已加载，并检查高倍率或强化升级条件是否生效。 [环境校验用例](../src/gameTest/java/cn/mcpl/line/CompatibilityGameTests.java)
+
+### 公开版存档兼容
+
+普通 `runGameTestServer` 就会读取仓库自带的两个存档样本。它们由 CurseForge 首发版对应的 Git 标签 `v1.0.0`（`50dc2ce`）生成，覆盖控制器格式 12 和蓝图格式 5。每个样本都含方块 NBT、打包物品和导出蓝图。 [旧版样本](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)
+
+- `devices.nbt` 检查普通设备和工厂混装、已装与待应用升级、加工库存与批次、工厂转级和电量。
+- `towers.nbt` 检查双塔的待分配原料、各塔存量、在制批次和产物预留，以及加热器状态。
+
+测试分别读取方块、放置打包物品、将恢复的控制器重存再读，并验证蓝图导入。后续修改持久化时，从受影响的公开版追加样本，用同样的方式检查状态。 [兼容用例](../src/gameTest/java/cn/mcpl/line/CompatibilityGameTests.java) · [仓库维护约定](../AGENTS.md)
+
+新增和调整的逻辑沿用中文代码注释，说明类的职责，以及模拟与实际执行、失败时的状态变化和结算归属。有玩家可见的变化时，在 `Unreleased` 记录中英文条目。 [注释与发布约定](../AGENTS.md) · [CHANGELOG](../CHANGELOG.md)

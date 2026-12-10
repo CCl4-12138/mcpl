@@ -194,7 +194,7 @@ Windows 使用 `gradlew.bat`。JAR 输出到 `build/libs/`，带 `-sources` 的�
 
 [内置蓝图定义](src/main/resources/data/mcpl/blueprints/) · [GameTest 源码](src/gameTest/java/cn/mcpl/line/)
 
-`cn.mcpl` 下的源码按职责划分。`line` 管理控制器与产线运行状态，`graph` 定义蓝图、端口、配方和自动换料，`core` 实现批次和能源结算。`machine` 保存设备配置规则，`storage` 处理物料库存与端口储存映射，`network` 定义菜单的数据包和编解码，`persistence` 编解码加工批次，`config` 定义服务器配置。Mekanism 及其附属的适配放在 `integration.mekanism`，客户端则分为 `client.screen`、`client.graph` 和 `client.integration`。GameTest 源码和测试结构放在 `src/gameTest`。
+代码目录、关键调用路径、测试入口和公开版存档兼容约定见 [开发者导览](docs/development.md)。
 
 ## 来源与许可
 
