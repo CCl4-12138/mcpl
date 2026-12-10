@@ -20,7 +20,6 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import mekanism.api.Upgrade;
@@ -32,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+/** Owns a node's installed machines and commits changes to its upgrade inventory and the controller battery. */
 final class DeviceBay {
     static final int MAX_GROUPS = 32;
     static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
@@ -45,8 +45,7 @@ final class DeviceBay {
     private boolean returningUpgrades;
     private long upgradeEnergyShortfall;
 
-    private record Move(Group source, Spec destination, int count) {}
-
+    /** Groups identical machines and tracks the batch occupying their processing channels. */
     static final class Group {
         final DeviceGroup device;
         Batch batch;
@@ -184,13 +183,7 @@ final class DeviceBay {
     long upgradeEnergyShortfall() { return upgradeEnergyShortfall; }
 
     private String finishUpgradeReturn() {
-        var moves = new ArrayList<Move>();
-        var departing = new LinkedHashMap<Group, Integer>();
-        Spec clean = nodeDevice.spec(0, 0, false, false);
-        for (Group group : groups()) {
-            addMove(moves, departing, group, clean.withTier(group.spec().tier()), group.count());
-        }
-        String status = applyMoves(nodeDevice, moves, departing, true);
+        String status = applyUpgradePlan(DeviceUpgradePlan.returnAll(nodeDevice, groups()), true);
         if (status.equals("mcpl.ok.queued") || status.equals("mcpl.error.energy")) return status;
         returningUpgrades = false;
         host.setChanged();
@@ -217,94 +210,43 @@ final class DeviceBay {
     private String tryAllocations(boolean apply) {
         if (allocations.isEmpty()) return "";
         if (allocations.values().stream().anyMatch(target -> missing(target) > 0)) return "mcpl.error.pool_shortage";
-        String status = applyPlan(apply);
+        var plan = DeviceUpgradePlan.allocate(nodeDevice, groups(), allocations.values());
+        if (plan == null) return "mcpl.error.empowered_prerequisite";
+        String status = applyUpgradePlan(plan, apply);
         if (!apply || !status.isEmpty()) return status;
         cancelAllocations();
         return "mcpl.ok.maintained";
     }
 
-    private String applyPlan(boolean apply) {
-        var assignments = new ArrayList<Move>();
-        for (Group group : groups()) assignments.add(new Move(group, group.spec(), group.count()));
-        var orderedTargets = allocations.values().stream()
-              .sorted(java.util.Comparator.comparing(target -> MekDevices.empoweredPrerequisite(target.upgrade()) != null)).toList();
-        for (UpgradeTarget target : orderedTargets) {
-            // Assign against the proposed specs so all upgrade kinds commit in a single change.
-            Upgrade upgrade = target.upgrade();
-            int level = target.level();
-            assignments.sort(java.util.Comparator.comparingInt(move -> {
-                int current = UpgradePool.count(move.destination(), upgrade);
-                return current == level ? 0 : current > 0 ? 1 : 2;
-            }));
-            var updated = new ArrayList<Move>();
-            int remaining = level == 0 ? 0 : target.count();
-            for (Move move : assignments) {
-                if (!nodeDevice.supports(move.destination().tier(), upgrade)
-                      || !MekDevices.eligibleForEmpowered(move.destination(), upgrade)) {
-                    updated.add(move);
-                    continue;
-                }
-                int selected = Math.min(remaining, move.count());
-                remaining -= selected;
-                if (selected > 0) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, level), selected));
-                if (selected < move.count()) updated.add(new Move(move.source(), MekDevices.withUpgrade(move.destination(), upgrade, 0),
-                      move.count() - selected));
-            }
-            if (remaining > 0) return "mcpl.error.empowered_prerequisite";
-            assignments = updated;
-        }
-        var moves = new ArrayList<Move>();
-        var departing = new LinkedHashMap<Group, Integer>();
-        for (Move move : assignments) addMove(moves, departing, move.source(), MekDevices.clearIneligibleEmpowered(move.destination()), move.count());
-        return applyMoves(nodeDevice, moves, departing, apply);
-    }
-
-    private String applyMoves(Type type, List<Move> moves, LinkedHashMap<Group, Integer> departing, boolean apply) {
+    private String applyUpgradePlan(DeviceUpgradePlan plan, boolean apply) {
         if (apply) upgradeEnergyShortfall = 0;
-        if (moves.isEmpty()) return "";
+        if (plan.isEmpty()) return "";
         try {
-            long capacity = capacity();
-            var surviving = new HashSet<Spec>();
-            int survivingGroups = 0;
-            for (Group group : groups()) {
-                if (departing.getOrDefault(group, 0) < group.count()) {
-                    surviving.add(group.spec());
-                    survivingGroups++;
-                }
+            var projection = plan.project(nodeDevice, groups(), capacity());
+            if (projection.groupCount() > MAX_GROUPS || nextId > Integer.MAX_VALUE - projection.newGroups()) {
+                return "mcpl.error.limit";
             }
-            var newSpecs = new HashSet<Spec>();
-            for (Move move : moves) {
-                if (!surviving.contains(move.destination())) newSpecs.add(move.destination());
-                capacity = Math.addExact(capacity, Math.multiplyExact(
-                      type.capacity(move.destination()) - type.capacity(move.source().spec()), move.count()));
-            }
-            if (survivingGroups + newSpecs.size() > MAX_GROUPS || nextId > Integer.MAX_VALUE - newSpecs.size()) return "mcpl.error.limit";
+            long capacity = projection.capacity();
             if (capacity < host.battery.capacity() && !host.energyFits(capacity, 0)) {
                 if (apply) upgradeEnergyShortfall = host.energyAbove(capacity);
                 return "mcpl.error.energy";
             }
-            for (var entry : departing.entrySet()) if (entry.getKey().idle() < entry.getValue()) return "mcpl.ok.queued";
+            if (!plan.ready()) return "mcpl.ok.queued";
+            // Apply the pool changes and group moves together once the machines being reassigned are idle.
             if (apply) {
                 for (Upgrade upgrade : Upgrade.values()) {
-                    if (!type.supports(upgrade)) continue;
-                    int refund = 0;
-                    for (Move move : moves) refund -= UpgradePool.delta(move.source().spec(), move.destination(), upgrade, move.count());
-                    if (refund != 0) upgrades.change(type, upgrade, refund);
+                    if (!nodeDevice.supports(upgrade)) continue;
+                    int delta = plan.poolDelta(upgrade);
+                    if (delta != 0) upgrades.change(nodeDevice, upgrade, delta);
                 }
-                departing.forEach(this::decrease);
-                for (Move move : moves) add(move.destination(), move.count(), find(move.destination()));
+                plan.departing().forEach(this::decrease);
+                for (var move : plan.moves()) add(move.destination(), move.count(), find(move.destination()));
                 host.battery.setCapacity(capacity);
             }
             return "";
         } catch (ArithmeticException e) {
             return "mcpl.error.limit";
         }
-    }
-
-    private static void addMove(List<Move> moves, java.util.Map<Group, Integer> departing, Group source, Spec destination, int count) {
-        if (count == 0 || source.spec().equals(destination)) return;
-        moves.add(new Move(source, destination, count));
-        departing.merge(source, count, Integer::sum);
     }
 
     boolean waitingForMaintenance(Group group) {
