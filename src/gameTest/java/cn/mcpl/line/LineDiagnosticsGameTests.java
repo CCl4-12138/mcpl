@@ -1,0 +1,279 @@
+package cn.mcpl.line;
+
+import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
+import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
+
+import cn.mcpl.McplMod;
+import cn.mcpl.config.McplConfig;
+import cn.mcpl.graph.GraphDefinition;
+import cn.mcpl.graph.GraphRecipes;
+import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.network.LinePackets;
+import mekanism.api.RelativeSide;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+
+@GameTestHolder(McplMod.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class LineDiagnosticsGameTests {
+    private LineDiagnosticsGameTests() {}
+
+    @GameTest(template = "internal_test")
+    public static void profileFullGraphAndMenu(GameTestHelper helper) {
+        withDeviceLimits(64, McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, () -> profileMaximumGraph(helper));
+    }
+
+    private static void profileMaximumGraph(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var template = enrichmentFixture().graph();
+        var inlet = template.nodes().get(0);
+        var machine = template.nodes().get(1);
+        var outlet = template.nodes().get(2);
+        var nodes = new java.util.ArrayList<GraphDefinition.Node>();
+        var links = new java.util.ArrayList<GraphDefinition.Link>();
+        for (int port = 0; port < 3; port++) {
+            nodes.add(new GraphDefinition.Node(port + 1, inlet.kind(), inlet.ports(), "", RelativeSide.values()[port].getSerializedName(), 8, 40 + port * 32));
+            nodes.add(new GraphDefinition.Node(port + 4, outlet.kind(), outlet.ports(), "", RelativeSide.values()[port + 3].getSerializedName(), 248, 40 + port * 32));
+        }
+        for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
+            nodes.add(new GraphDefinition.Node(id, machine.kind(), machine.ports(), machine.recipe(), "",
+                  60 + (id - 7) % 3 * 62, 36 + (id - 7) / 3 * 29, machine.machine()));
+            int priority = (id - 7) % 5 - 2;
+            links.add(new GraphDefinition.Link(1 + id % 3, id).withPriority(priority));
+            links.add(new GraphDefinition.Link(id, 4 + id % 3));
+            if (id < 19) links.add(new GraphDefinition.Link(1 + (id + 1) % 3, id).withPriority(-priority));
+        }
+        helper.assertTrue(nodes.size() == GraphDefinition.MAX_NODES && links.size() == GraphDefinition.MAX_LINKS, "Fixture does not reach graph limits");
+        line.replaceGraph(new GraphDefinition("Full graph profile", nodes, links));
+        var type = Type.ENRICHER;
+        for (int id = 7; id <= GraphDefinition.MAX_NODES; id++) {
+            int nodesLeft = GraphDefinition.MAX_NODES - id + 1;
+            int count = Math.ceilDiv(line.deviceSlotsRemaining(), nodesLeft);
+            helper.assertTrue(line.graph.nodes.get(id).devices().installShared(new ItemStack(type.item(4), count), count, type)
+                  .equals("mcpl.ok.installed"), "Could not install full factory fleet");
+        }
+        helper.assertTrue(line.deviceCount() == McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, "Fixture does not reach the hard device limit");
+        var world = helper.getLevel();
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        var menu = new LineMenu(1, player.getInventory(), line);
+        var workTimes = new long[200];
+        var menuTimes = new long[40];
+        int viewBytes = 0;
+        int maxDelta = 0;
+        long sumDelta = 0;
+        var previous = new CompoundTag();
+        long products = 0;
+        var bytes = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(), world.registryAccess());
+        try {
+            for (int tick = -40; tick < workTimes.length; tick++) {
+                for (int port = 1; port <= 3; port++) line.graph.nodes.get(port).output().insert(512, false);
+                for (int port = 4; port <= 6; port++) products += line.graph.nodes.get(port).input().extract(512, false);
+                line.battery.add(line.battery.capacity(), false);
+                long start = System.nanoTime();
+                line.graph.tick(line, world);
+                if (tick < 0) continue;
+                workTimes[tick] = System.nanoTime() - start;
+                if (tick % 5 == 0) {
+                    start = System.nanoTime();
+                    var view = menu.buildView();
+                    bytes.clear();
+                    var update = LinePackets.View.update(1, previous, view);
+                    LinePackets.View.CODEC.encode(bytes, update);
+                    menuTimes[tick / 5] = System.nanoTime() - start;
+                    if (update.delta()) {
+                        maxDelta = Math.max(maxDelta, bytes.readableBytes());
+                        sumDelta += bytes.readableBytes();
+                    }
+                    helper.assertTrue(LinePackets.View.CODEC.decode(bytes).resolve(previous).equals(view), "Menu payload did not round-trip");
+                    previous = view;
+                    bytes.clear();
+                    LinePackets.View.CODEC.encode(bytes, new LinePackets.View(1, false, view));
+                    viewBytes = Math.max(viewBytes, bytes.readableBytes());
+                }
+            }
+            helper.assertTrue(maxDelta > 0 && maxDelta < viewBytes, "Active menu still sends the complete graph for small updates");
+            var packed = line.packed(world.registryAccess());
+            bytes.clear();
+            ItemStack.STREAM_CODEC.encode(bytes, packed);
+            int packedBytes = bytes.readableBytes();
+            var unpacked = ItemStack.STREAM_CODEC.decode(bytes);
+            helper.assertTrue(products > 0, "The full fixture did not produce output");
+            helper.assertTrue(line.graph.nodes.values().stream().filter(node -> node.devices() != null)
+                  .anyMatch(node -> node.devices().groups().stream().anyMatch(group -> group.batch != null)),
+                  "The full fixture has no in-progress batch at pack time");
+            var packedData = packed.get(DataComponents.CUSTOM_DATA);
+            var unpackedData = unpacked.get(DataComponents.CUSTOM_DATA);
+            helper.assertTrue(unpacked.is(McplMod.CONTROLLER_ITEM.get()) && unpacked.getCount() == 1
+                  && unpackedData != null && unpackedData.copyTag().equals(packedData.copyTag()),
+                  "Packed controller state did not round-trip through the inventory stream codec");
+            var restoredPos = new BlockPos(3, 1, 1);
+            helper.setBlock(restoredPos, McplMod.CONTROLLER.get());
+            LineBlockEntity restored = helper.getBlockEntity(restoredPos);
+            restored.loadWithComponents(unpackedData.copyTag(), world.registryAccess());
+            helper.assertTrue(!restored.frozen() && restored.deviceCount() == McplConfig.HARD_CONTROLLER_DEVICE_LIMIT
+                  && restored.graph.save().equals(line.graph.save()), "The maximum-size controller could not be restored");
+            java.util.Arrays.sort(workTimes);
+            java.util.Arrays.sort(menuTimes);
+            com.mojang.logging.LogUtils.getLogger().info(
+                  "MCPL full graph profile: outputs={}, tick_p95_us={}, view_p95_us={}, max_view_bytes={}, max_delta_bytes={}, mean_delta_bytes={}, packed_bytes={}",
+                  products, workTimes[189] / 1_000, menuTimes[37] / 1_000, viewBytes, maxDelta, sumDelta / (menuTimes.length - 1), packedBytes);
+        } finally {
+            bytes.release();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void flowDiagnosticsSeparateProductionDemandTransferAndExtraction(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var node = graph.nodes.get(2);
+        var spec = Type.ENRICHER.spec(0, 0, false, false).withTier(1);
+        helper.assertTrue(node.devices().installShared(new ItemStack(Type.ENRICHER.item(1)), 1, Type.ENRICHER)
+              .equals("mcpl.ok.installed"), "Could not install diagnostic fixture");
+        graph.tick(line, helper.getLevel());
+        var view = GraphDiagnostics.snapshot(line);
+        var machine = view.getCompound("2");
+        long inputRate = Math.round(300.0 * 3 / MekDevices.itemProcessingPeriod(spec));
+        long outputRate = Math.round(300.0 * 4 / MekDevices.itemProcessingPeriod(spec));
+        helper.assertTrue(machine.getString("reason").equals("input")
+              && machine.getCompound("ports").getCompound("input").getLong("nominal") == inputRate
+              && machine.getCompound("ports").getCompound("output").getLong("nominal") == outputRate
+              && view.getCompound("1").getCompound("ports").getCompound("output").getLong("demand") == inputRate,
+              "Nominal production and consumption must remain visible when upstream stock is missing");
+
+        var input = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
+        helper.assertTrue(input.insertItem(0, new ItemStack(Items.RAW_IRON, 6), false).isEmpty(), "Could not feed the direct inlet");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.moved(0) == 6 && graph.average(0) > 0
+              && GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
+              "Actual input transport and insufficient power were not recorded");
+
+        var outlet = graph.portTank(3);
+        outlet.insert(outlet.capacity(), false);
+        view = GraphDiagnostics.snapshot(line);
+        helper.assertTrue(view.getCompound("3").getString("reason").equals("extraction")
+              && view.getCompound("3").getLong("extracted") == 0, "A full outlet should ask for external extraction");
+        var handler = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
+        handler.extractItem(0, 8, true);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.extractionRate(3) == 0, "Simulated extraction affected diagnostics");
+        helper.assertTrue(handler.extractItem(0, 8, false).getCount() == 8, "Could not execute outlet extraction");
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.extractionRate(3) == 40 && graph.moved(1) == 8,
+              "Eight extracted items should contribute 0.40 items/t to the moving average and to the outlet link");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void instantaneousPowerReportsActualDebitsPerNode(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var recipe = enrichmentFixture().graph();
+        var evaporation = LineBlueprint.builtin("fusion_fuel").graph().nodes().stream()
+              .filter(node -> node.id() == 5).findFirst().orElseThrow();
+        var nodes = new java.util.ArrayList<>(recipe.nodes());
+        nodes.add(evaporation);
+        line.replaceGraph(new GraphDefinition("Power metering", nodes, recipe.links()));
+        var graph = line.graph;
+        var enrichment = graph.nodes.get(2);
+        var model = Type.ENRICHER;
+        helper.assertTrue(enrichment.devices().installShared(new ItemStack(model.item()), 1, model).equals("mcpl.ok.installed")
+              && enrichment.devices().installShared(new ItemStack(model.item(1)), 1, model).equals("mcpl.ok.installed"),
+              "Could not install both enrichment groups");
+        enrichment.input().insert(12, false);
+        long machineUsage = enrichment.devices().groups().stream()
+              .mapToLong(group -> group.channels() * MekDevices.stepCost(model, group.spec())).sum();
+        var towers = graph.nodes.get(5).towers();
+        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
+        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, 10_000);
+        towers.towers.put(first.id, first);
+        towers.towers.put(second.id, second);
+        helper.assertTrue(towers.attach(first.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.attach(second.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.power(first.id, 1_000).equals("mcpl.ok.power") && towers.power(second.id, 2_000).equals("mcpl.ok.power"),
+              "Could not set up both tower heaters");
+
+        var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), line);
+        var previous = menu.buildView();
+        line.battery.add(1_000_000, false);
+        long before = line.battery.stored();
+        graph.tick(line, helper.getLevel());
+        var view = menu.buildView();
+        var meters = view.getCompound("graph_nodes");
+        long heaterUsage = first.supplied + second.supplied;
+        helper.assertTrue(heaterUsage == 3_000 && meters.getCompound("5").getLong("energy_used") == heaterUsage
+              && meters.getCompound("2").getLong("energy_used") == machineUsage
+              && view.getLong("energy_used") == machineUsage + heaterUsage && view.getLong("energy_used") == before - line.battery.stored(),
+              "The displayed total must equal actual battery debits grouped by node");
+        helper.assertTrue(LinePackets.View.update(1, previous, view).resolve(previous).equals(view),
+              "The menu update must synchronize both power readings");
+
+        line.togglePause();
+        var paused = menu.buildView();
+        helper.assertTrue(paused.getLong("energy_used") == 0 && paused.getCompound("graph_nodes").getCompound("2").getLong("energy_used") == 0,
+              "Pausing must immediately clear the displayed draw");
+        graph.tick(line, helper.getLevel());
+        line.togglePause();
+        line.battery.spend(line.battery.stored());
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.totalEnergyUsed() == 0 && graph.energyUsed(2) == 0 && graph.energyUsed(5) == 0,
+              "Power requests with an empty battery must produce a zero reading");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void flowDiagnosticsIdentifyTheBlockedByproductAndMissingSunlight(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var separator = graph.nodes.get(3);
+        var activator = graph.nodes.get(8);
+        helper.assertTrue(separator.devices().installShared(new ItemStack(Type.SEPARATOR.item()), 1, Type.SEPARATOR)
+              .equals("mcpl.ok.installed") && activator.devices().installShared(new ItemStack(Type.ACTIVATOR.item()), 1, Type.ACTIVATOR)
+              .equals("mcpl.ok.installed"), "Could not install diagnostic machines");
+
+        var oxygen = separator.tanks().get(GraphRecipes.SECONDARY);
+        var outlet = graph.nodes.get(4).input();
+        oxygen.insert(oxygen.capacity(), false);
+        outlet.insert(outlet.capacity(), false);
+        separator.input().insert(100, false);
+        activator.input().insert(100, false);
+        var world = helper.getLevel();
+        long time = world.getDayTime();
+        try {
+            world.setDayTime(18000);
+            world.updateSkyBrightness();
+            graph.tick(line, world);
+            var view = GraphDiagnostics.snapshot(line);
+            var state = view.getCompound("3").getCompound("ports");
+            helper.assertTrue(state.getCompound(GraphRecipes.SECONDARY).getBoolean("blocked")
+                  && !state.getCompound(GraphDefinition.OUT).getBoolean("blocked"),
+                  "The oxygen byproduct was not distinguished from the main product");
+            helper.assertTrue(view.getCompound("8").getString("reason").equals("sun")
+                  && view.getCompound("8").getCompound("ports").getCompound("output").getLong("nominal") == 0,
+                  "Night should explain the inactive solar node and zero current output capacity");
+        } finally {
+            world.setDayTime(time);
+            world.updateSkyBrightness();
+        }
+        helper.succeed();
+    }
+}
