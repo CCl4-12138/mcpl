@@ -4,8 +4,8 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.TowerHeat;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.persistence.BatchSaves;
 import cn.mcpl.storage.ChemicalDisposal;
@@ -15,7 +15,6 @@ import java.util.TreeMap;
 import java.util.function.Consumer;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
-import mekanism.common.registries.MekanismDataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -138,7 +137,7 @@ final class TowerBay {
         Tower tower = towers.get(id);
         if (tower == null || source.isEmpty() || tower.heater != null) return "mcpl.error.selection";
         try {
-            var device = MekDevices.read(source);
+            var device = MekMachineItems.read(source);
             if (device.type() != Type.HEATER) return "mcpl.error.machine";
             if (!host.energyFits(host.battery.capacity(), device.energy())) return "mcpl.error.energy";
             host.battery.add(device.energy(), false);
@@ -173,9 +172,7 @@ final class TowerBay {
     }
 
     static ItemStack heaterStack(Tower tower) {
-        ItemStack stack = MekDevices.make(tower.heater, 1);
-        stack.set(MekanismDataComponents.ENERGY_USAGE, tower.power);
-        return stack;
+        return MekMachineItems.heater(tower.heater, tower.power);
     }
 
     String power(int id, int amount) {

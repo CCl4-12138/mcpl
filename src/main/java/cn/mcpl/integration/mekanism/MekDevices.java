@@ -5,11 +5,8 @@ import cn.mcpl.core.DeviceGroup.Spec;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.IntSupplier;
 import mekanism.api.Upgrade;
-import mekanism.api.security.SecurityMode;
-import mekanism.common.attachments.component.UpgradeAware;
 import mekanism.common.block.attribute.Attribute;
 import mekanism.common.block.attribute.AttributeEnergy;
 import mekanism.common.block.attribute.AttributeUpgradeSupport;
@@ -17,11 +14,8 @@ import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.content.blocktype.FactoryType;
 import mekanism.common.registries.MekanismBlocks;
-import mekanism.common.registries.MekanismDataComponents;
 import mekanism.common.registries.MekanismItems;
 import mekanism.common.tier.FactoryTier;
-import net.minecraft.core.component.DataComponentType;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
@@ -29,6 +23,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+/** 管理受支持的设备类型、工厂等级、升级规则和原机计算公式。 */
 public final class MekDevices {
     private MekDevices() {}
 
@@ -242,89 +237,9 @@ public final class MekDevices {
         }
     }
 
-    public record Admission(Type type, Spec spec, long energy, long power) {}
-
     public static Type type(String key) {
         for (Type type : Type.values()) if (type.path.equals(key)) return type;
         throw new IllegalArgumentException("Unsupported machine");
-    }
-
-    public static Admission read(ItemStack stack) {
-        Type type = null;
-        int tier = 0;
-        for (Type candidate : Type.values()) {
-            int candidateTier = candidate.tierOf(stack);
-            if (candidateTier >= 0) {
-                type = candidate;
-                tier = candidateTier;
-                break;
-            }
-        }
-        if (type == null) throw new IllegalArgumentException("mcpl.error.machine");
-        if (stack.has(MekanismDataComponents.OWNER)
-              || stack.getOrDefault(MekanismDataComponents.SECURITY, SecurityMode.PUBLIC) != SecurityMode.PUBLIC) {
-            throw new IllegalArgumentException("mcpl.error.security");
-        }
-        requireSupportedComponents(stack, tier);
-        var items = stack.get(MekanismDataComponents.ATTACHED_ITEMS);
-        var fluids = stack.get(MekanismDataComponents.ATTACHED_FLUIDS);
-        var chemicals = stack.get(MekanismDataComponents.ATTACHED_CHEMICALS);
-        var heat = stack.get(MekanismDataComponents.ATTACHED_HEAT);
-        if (items != null && items.containers().stream().anyMatch(item -> !item.isEmpty())
-              || fluids != null && fluids.containers().stream().anyMatch(fluid -> !fluid.isEmpty())
-              || chemicals != null && chemicals.containers().stream().anyMatch(chemical -> !chemical.isEmpty())
-              || heat != null && heat.containers().stream().anyMatch(capacitor -> capacitor.heat().isPresent())) {
-            throw new IllegalArgumentException("mcpl.error.contents");
-        }
-        UpgradeAware upgrade = stack.getOrDefault(MekanismDataComponents.UPGRADES, UpgradeAware.EMPTY);
-        if (!upgrade.inputSlot().isEmpty() || !upgrade.outputSlot().isEmpty()) throw new IllegalArgumentException("mcpl.error.contents");
-        for (var entry : upgrade.upgrades().entrySet()) {
-            if (!upgradeItems().containsKey(entry.getKey()) || entry.getValue() <= 0 || entry.getValue() > entry.getKey().getMax()) {
-                throw new IllegalArgumentException("mcpl.error.upgrades");
-            }
-        }
-        Upgrade stacking = stackingUpgrade();
-        Upgrade membrane = UpgradeItems.MEMBRANE;
-        Spec spec = new Spec(type.key(), upgrade.getUpgradeCount(Upgrade.SPEED), upgrade.getUpgradeCount(Upgrade.ENERGY),
-              upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0, tier,
-              upgrade.getUpgradeCount(Upgrade.CHEMICAL), stacking == null ? 0 : upgrade.getUpgradeCount(stacking),
-              membrane != null && upgrade.getUpgradeCount(membrane) != 0,
-              empoweredSpeed() == null ? 0 : upgrade.getUpgradeCount(empoweredSpeed()),
-              empoweredEnergy() == null ? 0 : upgrade.getUpgradeCount(empoweredEnergy()));
-        if (!type.valid(spec)) throw new IllegalArgumentException("mcpl.error.upgrades");
-        long energy = 0;
-        var attached = stack.get(MekanismDataComponents.ATTACHED_ENERGY);
-        if (attached != null) {
-            for (long amount : attached.containers()) {
-                if (amount < 0) throw new IllegalArgumentException("mcpl.error.contents");
-                energy = Math.addExact(energy, amount);
-            }
-        }
-        long power = stack.getOrDefault(MekanismDataComponents.ENERGY_USAGE, 100L);
-        return new Admission(type, spec, energy, power);
-    }
-
-    private static void requireSupportedComponents(ItemStack stack, int tier) {
-        Set<DataComponentType<?>> allowed = Set.of(DataComponents.CUSTOM_NAME, DataComponents.ITEM_NAME,
-              MekanismDataComponents.SIDE_CONFIG.get(), MekanismDataComponents.EJECTOR.get(),
-              MekanismDataComponents.SECURITY.get(), MekanismDataComponents.REDSTONE_CONTROL.get(),
-              MekanismDataComponents.DUMP_MODE.get(), MekanismDataComponents.SECONDARY_DUMP_MODE.get(),
-              MekanismDataComponents.ROTARY_MODE.get(), MekanismDataComponents.ENERGY_USAGE.get(),
-              MekanismDataComponents.UPGRADES.get(), MekanismDataComponents.ATTACHED_ENERGY.get(),
-              MekanismDataComponents.ATTACHED_ITEMS.get(), MekanismDataComponents.ATTACHED_FLUIDS.get(),
-              MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
-        for (var entry : stack.getComponentsPatch().entrySet()) {
-            if (tier > 0 && tier <= MekAddonFactories.MAX_TIER && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
-            if (MekEmpowered.isInserterConfig(entry.getKey())) continue;
-            if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
-        }
-    }
-
-    public static ItemStack make(Spec spec, int count) {
-        ItemStack stack = new ItemStack(type(spec.type()).item(spec.tier()), count);
-        Map<Upgrade, Integer> upgrades = counts(spec);
-        if (!upgrades.isEmpty()) stack.set(MekanismDataComponents.UPGRADES, new UpgradeAware(upgrades, ItemStack.EMPTY, ItemStack.EMPTY));
-        return stack;
     }
 
     public static Map<Upgrade, Integer> counts(Spec spec) {
@@ -376,6 +291,7 @@ public final class MekDevices {
 
     public static boolean isStackingUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == stackingUpgrade(); }
     public static boolean isMembraneUpgrade(Upgrade upgrade) { return upgrade != null && upgrade == UpgradeItems.MEMBRANE; }
+    static Upgrade membraneUpgrade() { return UpgradeItems.MEMBRANE; }
     public static Upgrade empoweredSpeed() { return MekEmpowered.speed(); }
     public static Upgrade empoweredEnergy() { return MekEmpowered.energy(); }
 
@@ -396,7 +312,7 @@ public final class MekDevices {
         return speed == spec.empoweredSpeed() && energy == spec.empoweredEnergy() ? spec : spec.withEmpowered(speed, energy);
     }
 
-    private static Upgrade stackingUpgrade() { return UpgradeItems.STACK; }
+    static Upgrade stackingUpgrade() { return UpgradeItems.STACK; }
 
     private static final class UpgradeItems {
         private static final Upgrade STACK = Arrays.stream(Upgrade.values())

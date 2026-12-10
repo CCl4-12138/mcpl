@@ -9,6 +9,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
@@ -260,7 +261,7 @@ final class DeviceBay {
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         if (returningUpgrades) return "mcpl.error.maintenance";
         try {
-            var admission = MekDevices.read(source);
+            var admission = MekMachineItems.read(source);
             if (admission.type() != expected) return "mcpl.error.node_machine";
             Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
             String limit = installLimit(target.tier(), count);
@@ -337,7 +338,7 @@ final class DeviceBay {
         if (!accepts(type)) return "mcpl.error.node_machine";
         List<Group> candidates = groups.values().stream().filter(group -> group.spec().tier() == tier).toList();
         if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
-        ItemStack stack = new ItemStack(type.item(tier));
+        ItemStack stack = MekMachineItems.standard(type, tier, 1);
         int take;
         if (backpack == null) {
             take = Math.min(half ? Math.ceilDiv(count, 2) : count, stack.getMaxStackSize());

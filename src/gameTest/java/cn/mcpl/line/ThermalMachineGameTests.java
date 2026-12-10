@@ -17,6 +17,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.storage.ItemPlan;
@@ -40,6 +41,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证蒸馏塔、加热器、太阳能节点和泵的运行。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ThermalMachineGameTests {
@@ -237,7 +239,7 @@ public final class ThermalMachineGameTests {
         line.replaceGraph(new GraphDefinition("Parallel pumps and towers", nodes, links));
         var graph = line.graph;
         var pump = graph.nodes.get(2).devices();
-        helper.assertTrue(pump.installShared(MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(pump.installShared(MekMachineItems.withUpgrades(Type.PUMP.spec(0, 0, true, false), 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
               "A filtered electric pump could not be installed in its graph node");
         pump.planNodeAllocation(Type.PUMP, 1, Upgrade.FILTER, 1);
         helper.assertTrue(pump.groups().iterator().next().spec().filter(), "The shared filter upgrade was not allocated to its pump");
@@ -296,7 +298,7 @@ public final class ThermalMachineGameTests {
         var spec = Type.PUMP.spec(0, 0, true, false);
         helper.assertTrue(graph.portTank(1) == node.input() && graph.portTank(3) == node.output(),
               "The pump must expose its own input and output tanks through the controller");
-        helper.assertTrue(node.devices().installShared(MekDevices.make(spec, 2), 2, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(node.devices().installShared(MekMachineItems.withUpgrades(spec, 2), 2, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not place two pumps");
         node.devices().planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1);
         var group = node.devices().groups().iterator().next();
@@ -355,7 +357,7 @@ public final class ThermalMachineGameTests {
               List.of(new GraphDefinition.Link(1, 2))));
         var pump = line.graph.nodes.get(2);
         for (var spec : List.of(standard, advanced)) {
-            helper.assertTrue(pump.devices().installShared(MekDevices.make(spec, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+            helper.assertTrue(pump.devices().installShared(MekMachineItems.withUpgrades(spec, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
                   "The standard and advanced pump must both fit inside the same node");
         }
         pump.devices().planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1);
@@ -392,8 +394,8 @@ public final class ThermalMachineGameTests {
         int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
         var bare = Type.PUMP.spec(0, 0, false, false).withTier(variant);
         var fitted = MekDevices.withUpgrade(bare, upgrade, 1);
-        helper.assertTrue(MekDevices.read(MekDevices.make(fitted, 1)).spec().equals(fitted), "A membrane-equipped item must be normalized correctly");
-        helper.assertTrue(conversion.devices().installShared(MekDevices.make(fitted, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
+        helper.assertTrue(MekMachineItems.read(MekMachineItems.withUpgrades(fitted, 1)).spec().equals(fitted), "A membrane-equipped item must be normalized correctly");
+        helper.assertTrue(conversion.devices().installShared(MekMachineItems.withUpgrades(fitted, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),
               "Could not install the advanced pump with its membrane");
         restored.battery.add(restored.battery.capacity(), false);
         helper.assertTrue(conversion.input().capacity() == 1_000 && conversion.input().insert(1_050, false) == 1_000,
@@ -449,7 +451,7 @@ public final class ThermalMachineGameTests {
               && towers.power(tower.id, 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
         var removed = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(towers.detach(tower.id, removed::set).equals("mcpl.ok.removed") && tower.heater == null
-              && MekDevices.read(removed.get()).power() == 7_120, "Detached heater lost its configured power");
+              && MekMachineItems.read(removed.get()).power() == 7_120, "Detached heater lost its configured power");
         tower.output.insert(1, false);
         helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
               "A nonempty tower was dismantled");

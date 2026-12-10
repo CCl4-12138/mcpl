@@ -20,6 +20,7 @@ import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.storage.ItemPlan;
 import java.util.List;
@@ -51,6 +52,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证内置蓝图、导入导出和蓝图中的完整加工链。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BlueprintGameTests {
@@ -577,7 +579,7 @@ public final class BlueprintGameTests {
         for (var state : line.graph.nodes.values()) {
             if (state.devices() == null) continue;
             var device = state.definition().machine().device();
-            var stack = device == Type.PUMP ? MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1) : new ItemStack(device.item());
+            var stack = device == Type.PUMP ? MekMachineItems.withUpgrades(Type.PUMP.spec(0, 0, true, false), 1) : new ItemStack(device.item());
             helper.assertTrue(state.devices().installShared(stack, 1, device).equals("mcpl.ok.installed"), "Could not install " + device);
             if (device == Type.PUMP) state.devices().planNodeAllocation(device, 1, Upgrade.FILTER, 1);
         }

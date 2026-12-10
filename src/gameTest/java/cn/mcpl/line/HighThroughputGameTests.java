@@ -13,6 +13,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.List;
@@ -38,6 +39,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证高倍率设备的并行量、耗电和批量加工边界。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class HighThroughputGameTests {
@@ -194,7 +196,7 @@ public final class HighThroughputGameTests {
             var type = Type.ENRICHER;
             var spec = type.spec(upgrades, upgrades, false, false);
             var devices = node.devices();
-            helper.assertTrue(devices.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed"),
+            helper.assertTrue(devices.installShared(MekMachineItems.withUpgrades(spec, 1), 1, type).equals("mcpl.ok.installed"),
                   "Could not install the enrichment chamber");
             if (upgrades > 0) {
                 original.getComponent().addUpgrades(Upgrade.SPEED, upgrades);
@@ -238,7 +240,7 @@ public final class HighThroughputGameTests {
         var type = Type.PUMP;
         var spec = type.spec(32, 32, true, false);
         var bay = node.devices();
-        helper.assertTrue(bay.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+        helper.assertTrue(bay.installShared(MekMachineItems.withUpgrades(spec, 1), 1, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 32), new UpgradeTarget(Upgrade.ENERGY, 1, 32),
                     new UpgradeTarget(Upgrade.FILTER, 1, 1))).equals("mcpl.ok.maintained"),
               "Could not apply all 32 Speed and Energy upgrades");
@@ -288,7 +290,7 @@ public final class HighThroughputGameTests {
             var type = machine.device();
             var spec = type.spec(32, 32, false, false).withTier(large);
             var devices = node.devices();
-            helper.assertTrue(devices.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+            helper.assertTrue(devices.installShared(MekMachineItems.withUpgrades(spec, 1), 1, type).equals("mcpl.ok.installed")
                   && devices.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 32),
                         new UpgradeTarget(Upgrade.ENERGY, 1, 32))).equals("mcpl.ok.maintained"),
                   "Could not install max-upgrade " + machine);
@@ -331,7 +333,7 @@ public final class HighThroughputGameTests {
         for (Type type : Type.values()) {
             helper.assertTrue(type.available(large) == (loaded && variants.contains(type)), "Incorrect large equipment availability: " + type);
             if (type.available(large)) {
-                var admission = MekDevices.read(new ItemStack(type.item(large)));
+                var admission = MekMachineItems.read(new ItemStack(type.item(large)));
                 helper.assertTrue(admission.type() == type && admission.spec().large() && !type.supportsFactories(),
                       "Large equipment must use the existing node without adding factory grades: " + type);
             }
@@ -413,7 +415,7 @@ public final class HighThroughputGameTests {
         int machines = 9;
         int speed = 8;
         int operations = 73_728;
-        var device = MekDevices.make(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT), machines);
+        var device = MekMachineItems.withUpgrades(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT), machines);
         helper.assertTrue(bay.installShared(device, machines, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(type, machines, Upgrade.SPEED, speed).equals("mcpl.ok.maintained")
               && bay.planNodeAllocation(type, machines, Upgrade.ENERGY, 8).equals("mcpl.ok.maintained"),

@@ -4,6 +4,7 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
@@ -46,7 +47,7 @@ final class ForcedNodeRemoval {
         if (bay != null) {
             var type = node.definition().machine().device();
             for (var group : bay.groups()) {
-                give(new ItemStack(type.item(group.spec().tier())), group.count());
+                give(MekMachineItems.standard(type, group.spec().tier(), 1), group.count());
                 collectBatch(group.batch, itemStores);
             }
             MekDevices.upgradeItems().forEach((kind, item) -> give(new ItemStack(item), bay.held(type, kind)));

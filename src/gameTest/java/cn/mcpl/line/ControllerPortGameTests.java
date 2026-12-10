@@ -18,6 +18,7 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.List;
 import java.util.Set;
@@ -49,6 +50,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+/** 验证对外端口、物料缓存容量和自动进出料。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ControllerPortGameTests {
@@ -490,7 +492,7 @@ public final class ControllerPortGameTests {
             var type = Type.SEPARATOR;
             var spec = type.spec(4, 8, false, false);
             var bay = node.devices();
-            helper.assertTrue(bay.installShared(MekDevices.make(spec, 1), 1, type).equals("mcpl.ok.installed")
+            helper.assertTrue(bay.installShared(MekMachineItems.withUpgrades(spec, 1), 1, type).equals("mcpl.ok.installed")
                   && bay.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 4),
                         new UpgradeTarget(Upgrade.ENERGY, 1, 8))).equals("mcpl.ok.maintained"),
                   "Could not prepare an upgraded separator");

@@ -22,6 +22,7 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import java.util.List;
 import java.util.Set;
 import mekanism.api.Action;
@@ -38,6 +39,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证机器配方执行和配方重载后的加工行为。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class MachineRecipeGameTests {
@@ -181,7 +183,7 @@ public final class MachineRecipeGameTests {
         var type = machine.device();
         var state = line.graph.nodes.get(3);
         var speed = type.spec(1, 0, false, false);
-        helper.assertTrue(state.devices().installShared(MekDevices.make(speed, 1), 1, type).equals("mcpl.ok.installed")
+        helper.assertTrue(state.devices().installShared(MekMachineItems.withUpgrades(speed, 1), 1, type).equals("mcpl.ok.installed")
               && state.devices().planNodeAllocation(type, 1, Upgrade.SPEED, 1).equals("mcpl.ok.maintained")
               && state.installers().deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
               "Native machine must accept a basic factory installer");

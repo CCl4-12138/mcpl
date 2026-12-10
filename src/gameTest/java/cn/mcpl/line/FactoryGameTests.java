@@ -9,6 +9,7 @@ import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import java.util.List;
 import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;
@@ -29,6 +30,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证原版和附属工厂的识别、安装器转换及取回。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class FactoryGameTests {
@@ -79,7 +81,7 @@ public final class FactoryGameTests {
         var type = Type.ENRICHER;
         var basic = type.spec(0, 0, false, false).withTier(1);
         helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
-              && bay.installShared(MekDevices.make(basic, 1), 1, type).equals("mcpl.ok.installed")
+              && bay.installShared(MekMachineItems.withUpgrades(basic, 1), 1, type).equals("mcpl.ok.installed")
               && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.error.node_machine"),
               "The enrichment preset did not classify or restrict its equipment");
         var level = helper.getLevel();
@@ -211,7 +213,7 @@ public final class FactoryGameTests {
             helper.assertTrue(type.tierCount() == tiers && type.supportsFactories() == more, "Wrong factory tiers for " + type);
             for (int tier = 1; tier < tiers; tier++) {
                 var stack = new ItemStack(type.item(tier));
-                var equipment = MekDevices.read(stack);
+                var equipment = MekMachineItems.read(stack);
                 helper.assertTrue(equipment.type() == type && equipment.spec().tier() == tier && type.capacity(equipment.spec()) > 0,
                       "The factory item could not be normalized or had no battery for " + type + " tier " + tier);
             }
@@ -238,7 +240,7 @@ public final class FactoryGameTests {
         LineBlockEntity restored = helper.getBlockEntity(destination);
         var node = line.graph.nodes.get(2);
         var bay = node.devices();
-        var stock = MekDevices.make(MekDevices.withUpgrade(type.spec(0, 0, false, false).withTier(5), upgrade, 2), 1);
+        var stock = MekMachineItems.withUpgrades(MekDevices.withUpgrade(type.spec(0, 0, false, false).withTier(5), upgrade, 2), 1);
         helper.assertTrue(bay.installShared(new ItemStack(type.item()), 1, type).equals("mcpl.ok.installed")
               && bay.installShared(stock, 1, type).equals("mcpl.ok.installed") && bay.eligible(upgrade) == 1
               && bay.withdrawable(type, upgrade) == 2 && bay.allocated(type, upgrade) == 0,
@@ -264,7 +266,7 @@ public final class FactoryGameTests {
         resumed.output().extract(116, false);
         helper.assertTrue(resumed.devices().forceStack(type, 5, 1, returned::set).equals("mcpl.ok.force_removed")
               && resumed.output().capacity() == 64 && resumed.output().amount() == 64
-              && MekDevices.read(returned.get()).spec().stack() == 0 && resumed.devices().withdrawable(type, upgrade) == 2,
+              && MekMachineItems.read(returned.get()).spec().stack() == 0 && resumed.devices().withdrawable(type, upgrade) == 2,
               "Returning the normalized factory did not preserve both upgrade items");
         helper.succeed();
     }

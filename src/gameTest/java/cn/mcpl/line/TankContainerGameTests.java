@@ -13,8 +13,8 @@ import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.network.LinePackets;
 import cn.mcpl.storage.ItemPlan;
 import io.netty.buffer.Unpooled;
@@ -40,6 +40,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证主界面和节点储罐的容器供料、装填及排空。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TankContainerGameTests {
@@ -262,7 +263,7 @@ public final class TankContainerGameTests {
               && backpack.countItem(Items.WATER_BUCKET) == 1, "Shift-click should recover the individual tower's supply container");
         menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && tower.heater == null
-              && MekDevices.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
+              && MekMachineItems.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
         menu.command(player, menu.request(LineMenu.NODE_MOVE, target, tower.id, 28));
         helper.assertTrue(tower.heater != null && tower.power == 7_120 && backpack.getItem(1).isEmpty(),
               "A quick move from the backpack should install the heater in the selected tower and preserve its power setting");

@@ -12,6 +12,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import mekanism.api.Upgrade;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证设备装卸、缩容、批次保护和设备数量限制。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class EquipmentMaintenanceGameTests {
@@ -86,7 +88,7 @@ public final class EquipmentMaintenanceGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         var pump = line.graph.nodes.get(2);
         var bay = pump.devices();
-        var filterPump = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 2);
+        var filterPump = MekMachineItems.withUpgrades(Type.PUMP.spec(0, 0, true, false), 2);
         helper.assertTrue(bay.installShared(filterPump, 2, Type.PUMP).equals("mcpl.ok.installed")
               && bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(Type.PUMP, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained"), "Could not install pumps");
@@ -116,7 +118,7 @@ public final class EquipmentMaintenanceGameTests {
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Removal after draining failed to keep the energy that fits the new capacity");
         ItemStack returned = cursor.getAndSet(ItemStack.EMPTY);
-        helper.assertTrue(returned.is(Type.PUMP.item()) && returned.getCount() == 3 && !MekDevices.read(returned).spec().filter()
+        helper.assertTrue(returned.is(Type.PUMP.item()) && returned.getCount() == 3 && !MekMachineItems.read(returned).spec().filter()
               && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 2, "Returned machines did not release their shared upgrades");
 
         bay.installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
@@ -215,7 +217,7 @@ public final class EquipmentMaintenanceGameTests {
               "Factory retrieval did not remove all configurations in the selected grade");
         var returned = cursor.get();
         helper.assertTrue(!bay.upgradeMaintenancePending() && returned.is(type.item(1)) && returned.getCount() == 15
-              && MekDevices.counts(MekDevices.read(returned).spec()).isEmpty()
+              && MekDevices.counts(MekMachineItems.read(returned).spec()).isEmpty()
               && bay.allocated(type, Upgrade.SPEED) == 8 - retiredSpeed && bay.withdrawable(type, Upgrade.ENERGY) == retiredEnergy
               && restored.battery.stored() == bay.capacity() && machine.output().reserved() == 0
               && machine.output().amount() == 0, "Grade retrieval lost equipment, upgrades, or excess-only energy handling");

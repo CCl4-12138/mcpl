@@ -5,6 +5,7 @@ import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
@@ -196,7 +197,7 @@ public final class LineDebugCommands {
             report.accept(failure(node, "mcpl.error.pool_full"));
             return 0;
         }
-        String result = bay.installShared(MekDevices.make(spec, installed), installed, type);
+        String result = bay.installShared(MekMachineItems.withUpgrades(spec, installed), installed, type);
         if (!result.equals("mcpl.ok.installed")) {
             report.accept(failure(node, result));
             return 0;

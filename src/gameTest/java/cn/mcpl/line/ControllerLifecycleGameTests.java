@@ -15,6 +15,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.network.LinePackets;
 import com.mojang.serialization.JsonOps;
@@ -45,6 +46,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证控制器的创建、打包、存档恢复及换图后的状态。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class ControllerLifecycleGameTests {
@@ -235,7 +237,7 @@ public final class ControllerLifecycleGameTests {
         var model = Type.ENRICHER;
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
         var installer = MekDevices.factoryInstaller(1);
-        helper.assertTrue(machine.devices().installShared(MekDevices.make(model.spec(2, 0, false, false).withTier(1), 2), 2, model)
+        helper.assertTrue(machine.devices().installShared(MekMachineItems.withUpgrades(model.spec(2, 0, false, false).withTier(1), 2), 2, model)
               .equals("mcpl.ok.installed") && machine.devices().planNodeAllocation(model, 2, Upgrade.SPEED, 2).equals("mcpl.ok.maintained")
               && machine.devices().deposit(model, Upgrade.SPEED, new ItemStack(speed, 3)) == 3
               && machine.installers().deposit(new ItemStack(installer, 2)) == 2, "Could not prepare equipped factory and upgrades");

@@ -8,6 +8,7 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.Work;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
 import io.netty.buffer.Unpooled;
@@ -26,6 +27,7 @@ import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证机器入槽标准化、共享升级的分配和退还。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class UpgradeGameTests {
@@ -43,7 +45,7 @@ public final class UpgradeGameTests {
         var filter = MekanismItems.FILTER_UPGRADE.asItem();
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
         var bare = new ItemStack(Type.PUMP.item(), 19);
-        var upgraded = MekDevices.make(Type.PUMP.spec(0, 0, true, false), 1);
+        var upgraded = MekMachineItems.withUpgrades(Type.PUMP.spec(0, 0, true, false), 1);
         helper.assertTrue(sourceBay.installShared(bare, 19, Type.PUMP).equals("mcpl.ok.installed")
               && sourceBay.installShared(upgraded, 1, Type.PUMP).equals("mcpl.ok.installed"), "Could not install the pump group");
         helper.assertTrue(sourceBay.allocated(Type.PUMP, Upgrade.FILTER) == 0
@@ -87,7 +89,7 @@ public final class UpgradeGameTests {
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(active.spec().speed() == 1 && active.count() == 20
               && bay.forceStack(Type.PUMP, 0, 20, returned::set).equals("mcpl.ok.force_removed")
-              && MekDevices.counts(MekDevices.read(returned.get()).spec()).isEmpty()
+              && MekDevices.counts(MekMachineItems.read(returned.get()).spec()).isEmpty()
               && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 20
               && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 20,
               "Retrieval returned embedded upgrades or lost shared items");
@@ -163,7 +165,7 @@ public final class UpgradeGameTests {
         var bay = node.devices();
         var energy = MekanismItems.ENERGY_UPGRADE.asItem();
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
-        helper.assertTrue(bay.installShared(MekDevices.make(type.spec(0, 0, true, false), 4), 4, type).equals("mcpl.ok.installed")
+        helper.assertTrue(bay.installShared(MekMachineItems.withUpgrades(type.spec(0, 0, true, false), 4), 4, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(type, 4, Upgrade.FILTER, 1).equals("mcpl.ok.maintained"), "Could not install the filtered pumps");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 6));
         bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy));
@@ -228,11 +230,11 @@ public final class UpgradeGameTests {
         var type = Type.ENRICHER;
         var bay = line.graph.nodes.get(2).devices();
         var speed = MekanismItems.SPEED_UPGRADE.asItem();
-        var first = MekDevices.make(type.spec(2, 0, false, false), 1);
+        var first = MekMachineItems.withUpgrades(type.spec(2, 0, false, false), 1);
         helper.assertTrue(bay.installShared(first, 1, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(type, 1, Upgrade.SPEED, 2).equals("mcpl.ok.maintained"),
               "Could not set up an upgrade covering the full node");
-        var basic = MekDevices.make(type.spec(1, 0, false, false).withTier(1), 2);
+        var basic = MekMachineItems.withUpgrades(type.spec(1, 0, false, false).withTier(1), 2);
         long before = line.battery.capacity();
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = line.getBlockPos().getCenter();
@@ -253,7 +255,7 @@ public final class UpgradeGameTests {
               && bay.allocated(type, Upgrade.SPEED) == 6 && bay.withdrawable(type, Upgrade.SPEED) == 0
               && bay.groups().stream().anyMatch(group -> group.spec().tier() == 1 && group.count() == 2),
               "Admission must supplement each factory with precisely its missing upgrade");
-        var surplus = MekDevices.make(type.spec(4, 0, false, false), 1);
+        var surplus = MekMachineItems.withUpgrades(type.spec(4, 0, false, false), 1);
         helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed")
               && bay.allocated(type, Upgrade.SPEED) == 8 && bay.withdrawable(type, Upgrade.SPEED) == 2,
               "Admission did not return surplus upgrades to pending stock");
@@ -280,7 +282,7 @@ public final class UpgradeGameTests {
         var type = Type.PUMP;
         var node = original.graph.nodes.get(2);
         var bay = node.devices();
-        var pump = MekDevices.make(type.spec(0, 1, true, false), 2);
+        var pump = MekMachineItems.withUpgrades(type.spec(0, 1, true, false), 2);
         helper.assertTrue(bay.installShared(pump, 2, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(type, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained")
               && bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 1).equals("mcpl.ok.maintained"), "Could not power both filtered pumps");
@@ -350,7 +352,7 @@ public final class UpgradeGameTests {
         original.getComponent().addUpgrades(speed, 4);
         original.getComponent().addUpgrades(energy, 3);
         var drop = Block.getDrops(original.getBlockState(), helper.getLevel(), original.getBlockPos(), original).getFirst();
-        var imported = MekDevices.read(drop);
+        var imported = MekMachineItems.read(drop);
         helper.assertTrue(imported.spec().empoweredSpeed() == 4 && imported.spec().empoweredEnergy() == 3,
               "The native factory drop must retain both kinds of empowered upgrades");
         var bay = line.graph.nodes.get(2).devices();
