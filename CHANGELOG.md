@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.1
+
 ### English
 
 - Fixed an invisible wire priority field intercepting clicks on **Delete Node**. The editor now confirms draft deletion and explains when a pending apply operation delays it.
@@ -9,6 +11,7 @@
 - With an empty cursor, Shift-click any removable stack to move it to your inventory. This includes item buffers, equipment, tank supply and output containers, tier installers, pending upgrades, and tower heaters. Anything that does not fit stays in its original slot.
 - Shift-click in your inventory to fill matching controller or node slots. The controller tries fixed inputs, automatic inputs, then output container slots in node ID order within each group. A tank popup targets only its selected container slot.
 - Action buttons use left-click. Right-click still removes a wire in the editor or picks up half a machine stack in the equipment tab.
+- Existing controllers, packed controllers, and exported blueprints from 1.0.0 remain compatible.
 
 ### 简体中文
 
@@ -17,6 +20,7 @@
 - 可取回的槽位统一支持空光标时 Shift + 左键转入背包，包括物品缓存、设备、供料和输出容器、等级安装器、待生效升级以及蒸馏塔加热器。放不下的物品留在原槽。
 - 从背包 Shift + 左键可放入主界面和节点的匹配槽位。主界面依次尝试固定入口、自动入口和输出容器槽，每组内按节点编号处理。储罐弹窗只接收当前储罐的容器。
 - 操作按钮统一用左键触发。流程图右键删连线、设备页右键取半组机器仍可使用。
+- 继续兼容 1.0.0 的控制器存档、打包控制器和已导出的蓝图。
 
 ## 1.0.0
 
