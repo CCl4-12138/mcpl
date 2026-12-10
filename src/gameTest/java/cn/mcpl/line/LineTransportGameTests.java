@@ -8,6 +8,7 @@ import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
@@ -233,7 +234,7 @@ public final class LineTransportGameTests {
         installMachine(helper, line, 5);
         var towers = line.graph.nodes.get(4).towers();
         helper.assertTrue(towers.assemble(3, 1, null).equals("mcpl.ok.assembled"), "Could not assemble the outlet's source tower");
-        var product = towers.towers.firstEntry().getValue().output;
+        var product = firstTower(towers).output();
         var itemSide = RelativeSide.FRONT.getDirection(line.facing());
         var fluidSide = RelativeSide.LEFT.getDirection(line.facing());
         var chemicalSide = RelativeSide.RIGHT.getDirection(line.facing());

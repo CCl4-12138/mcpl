@@ -7,6 +7,7 @@ import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.leftItemInput;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
@@ -464,8 +465,8 @@ public final class RecipeInferenceGameTests {
         inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 2));
         var towers = line.graph.nodes.get(2).towers();
         helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble automatic tower");
-        var hot = towers.towers.firstEntry().getValue();
-        hot.heat = hot.heatCapacity * 3_000;
+        var hot = firstTower(towers);
+        hot.setTemperature(3_000);
         for (int tick = 0; tick < 8; tick++) line.graph.tick(line, level);
         helper.assertTrue(outlet.drain(1000, execute).is(result.fluid()), "Cached fluid outlet must extract the inferred product");
         helper.succeed();

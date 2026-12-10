@@ -7,6 +7,7 @@ import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.applyDebugFill;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.DeviceGroup;
@@ -96,8 +97,8 @@ public final class LineDebugGameTests {
               "Fill did not populate every D-T machine and tower node");
         helper.assertTrue(pump.allocated(Type.PUMP, Upgrade.SPEED) == 2 && pump.allocated(Type.PUMP, Upgrade.ENERGY) == 2
               && pump.allocated(Type.PUMP, Upgrade.FILTER) == 2, "The pump did not receive speed, energy, and filtration upgrades");
-        var tower = line.graph.nodes.get(5).towers().towers.firstEntry().getValue();
-        helper.assertTrue(tower.height == TowerAssembly.MAX_HEIGHT && tower.heater != null && tower.power > 0,
+        var tower = firstTower(line.graph.nodes.get(5).towers());
+        helper.assertTrue(tower.height() == TowerAssembly.MAX_HEIGHT && tower.hasHeater() && tower.power() > 0,
               "The debug tower was not built and configured for heating");
         helper.assertTrue(commands.execute(fill + " 4", source) == 0 && pump.count() == 2
               && pump.allocated(Type.PUMP, Upgrade.SPEED) == 2, "A repeat fill modified an equipped node");

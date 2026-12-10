@@ -12,6 +12,7 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.SolarConditions;
+import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.persistence.BatchSaves;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
@@ -36,18 +37,18 @@ final class GraphMachine {
         this.host = host;
         Type device = node.machine().device();
         devices = device == null ? null : new DeviceBay(host, device);
-        towerRuntime = device == null ? new TowerRuntime(host, node.id()) : null;
+        towerRuntime = device == null ? new TowerRuntime(host.towerHost(), node.id()) : null;
         installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
     }
 
     boolean acceptsInput(Node node) {
-        if (towerRuntime != null) return !towerRuntime.bay().towers.isEmpty();
+        if (towerRuntime != null) return towerRuntime.count() != 0;
         return devices.groups().stream().anyMatch(group -> node.machine() != Machine.PUMP || GraphRecipes.eligiblePump(node, group.spec()));
     }
 
     String reason() { return reason; }
 
-    @Nullable TowerBay towerBay() { return towerRuntime == null ? null : towerRuntime.bay(); }
+    @Nullable TowerRuntime towers() { return towerRuntime; }
 
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
@@ -57,7 +58,7 @@ final class GraphMachine {
                   : GraphRecipes.usesMembrane(node) ? "membrane" : "filter";
         }
         if (towerRuntime != null) {
-            towerRuntime.collect(node.id(), (TowerInputs) tanks.get(GraphDefinition.IN), operation, power);
+            towerRuntime.collect(node.id(), tanks.get(GraphDefinition.IN), operation, power);
             if (reason.equals("ready") && !towerRuntime.hasWorkingTemperature()) reason = "heat";
             return;
         }

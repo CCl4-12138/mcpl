@@ -4,7 +4,9 @@ import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.tower.TowerTestAccess.putTower;
 
+import cn.mcpl.line.tower.TowerTestAccess.TowerFixture;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
@@ -203,13 +205,13 @@ public final class LineDiagnosticsGameTests {
         long machineUsage = enrichment.devices().groups().stream()
               .mapToLong(group -> group.channels() * MekDevices.stepCost(model, group.spec())).sum();
         var towers = graph.nodes.get(5).towers();
-        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
-        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, 10_000);
-        towers.towers.put(first.id, first);
-        towers.towers.put(second.id, second);
-        helper.assertTrue(towers.attach(first.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-              && towers.attach(second.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-              && towers.power(first.id, 1_000).equals("mcpl.ok.power") && towers.power(second.id, 2_000).equals("mcpl.ok.power"),
+        var first = new TowerFixture(1, 3, 1_000, 10_000, 10_000);
+        var second = new TowerFixture(2, 3, 1_000, 10_000, 10_000);
+        putTower(towers, first);
+        putTower(towers, second);
+        helper.assertTrue(towers.attach(first.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.attach(second.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.power(first.id(), 1_000).equals("mcpl.ok.power") && towers.power(second.id(), 2_000).equals("mcpl.ok.power"),
               "Could not set up both tower heaters");
 
         var menu = LineTestFixtures.openMenu(line, helper.makeMockPlayer(GameType.SURVIVAL));
@@ -219,7 +221,7 @@ public final class LineDiagnosticsGameTests {
         graph.tick(line, helper.getLevel());
         var view = buildView(menu);
         var meters = view.getCompound("graph_nodes");
-        long heaterUsage = first.supplied + second.supplied;
+        long heaterUsage = first.supplied() + second.supplied();
         helper.assertTrue(heaterUsage == 3_000 && meters.getCompound("5").getLong("energy_used") == heaterUsage
               && meters.getCompound("2").getLong("energy_used") == machineUsage
               && view.getLong("energy_used") == machineUsage + heaterUsage && view.getLong("energy_used") == before - line.battery.stored(),

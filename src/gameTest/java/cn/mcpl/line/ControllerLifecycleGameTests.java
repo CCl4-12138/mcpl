@@ -8,6 +8,7 @@ import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.applyGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.tower.TowerTestAccess.towerAt;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
@@ -251,8 +252,8 @@ public final class ControllerLifecycleGameTests {
         var towers = line.graph.nodes.get(6).towers();
         helper.assertTrue(towers.assemble(3, 1, null).equals("mcpl.ok.assembled")
               && towers.attach(1, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Could not prepare evaporation tower");
-        towers.towers.get(1).input.insert(200, false);
-        towers.towers.get(1).output.insert(50, false);
+        towerAt(towers, 1).input().insert(200, false);
+        towerAt(towers, 1).output().insert(50, false);
         line.graph.portTank(4).restore(50);
         line.graph.portTank(5).restore(250);
         int selection = waterPort.portSelection(waterPort.externalPort());

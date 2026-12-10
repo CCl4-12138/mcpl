@@ -143,7 +143,7 @@ final class TankContainerSlots {
                 int selection = node.portSelection(port);
                 loadSlot(tag, new Slot(selection, 0), registries);
                 if (runtime.towers() != null) {
-                    for (int tower : runtime.towers().towers.keySet()) loadSlot(tag, new Slot(selection, tower), registries);
+                    for (int tower : runtime.towers().ids()) loadSlot(tag, new Slot(selection, tower), registries);
                 }
             }
         }

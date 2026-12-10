@@ -6,6 +6,7 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekMachineItems;
+import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
@@ -153,7 +154,7 @@ public final class LineDebugCommands {
                 if (bay.count() == 0) machines += install(report, node, bay, loadout);
                 else skipped++;
             } else if (towerBay != null) {
-                if (towerBay.towers.isEmpty()) towers += assemble(report, node, towerBay, loadout.count());
+                if (towerBay.count() == 0) towers += assemble(report, node, towerBay, loadout.count());
                 else skipped++;
             }
         }
@@ -211,16 +212,16 @@ public final class LineDebugCommands {
         return installed;
     }
 
-    private static int assemble(Consumer<Component> report, GraphRuntime.NodeState node, TowerBay bay, int count) {
+    private static int assemble(Consumer<Component> report, GraphRuntime.NodeState node, TowerRuntime bay, int count) {
         int built = Math.min(count, bay.assemblySlotsRemaining());
         String result = bay.assemble(TowerAssembly.MAX_HEIGHT, built, null);
         if (!result.equals("mcpl.ok.assembled")) {
             report.accept(failure(node, result));
             return 0;
         }
-        for (var tower : bay.towers.values()) {
-            String attached = bay.attach(tower.id, new ItemStack(Type.HEATER.item()));
-            if (attached.equals("mcpl.ok.heater")) bay.power(tower.id, HEATER_POWER);
+        for (int id : bay.ids()) {
+            String attached = bay.attach(id, new ItemStack(Type.HEATER.item()));
+            if (attached.equals("mcpl.ok.heater")) bay.power(id, HEATER_POWER);
             else report.accept(failure(node, attached));
         }
         return built;

@@ -9,7 +9,10 @@ import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
+import static cn.mcpl.line.tower.TowerTestAccess.putTower;
+import static cn.mcpl.line.tower.TowerTestAccess.towerAt;
 
+import cn.mcpl.line.tower.TowerTestAccess.TowerFixture;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
@@ -230,7 +233,7 @@ public final class TankContainerGameTests {
         LineBlockEntity line = helper.getBlockEntity(pos);
         var world = helper.getLevel();
         var node = line.graph.nodes.get(5);
-        node.towers().towers.put(1, new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000));
+        putTower(node.towers(), new TowerFixture(1, 3, 1_000, 10_000, 10_000));
         int selection = node.definition().portSelection(node.definition().port(GraphDefinition.IN));
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(new ItemStack(Items.WATER_BUCKET));
         helper.assertTrue(LineRecovery.graphContainer(line, selection, 1, cursor.get(), cursor::set).isEmpty() && cursor.get().isEmpty(),
@@ -244,11 +247,11 @@ public final class TankContainerGameTests {
         LineBlockEntity.tick(world, restored.getBlockPos(), restored.getBlockState(), restored);
         var restoredNode = restored.graph.nodes.get(5);
         var slot = new TankContainerSlots.Slot(selection, 1);
-        helper.assertTrue(restoredNode.input().amount() == 1_000 && restoredNode.towers().towers.get(1).input.amount() == 1_000
+        helper.assertTrue(restoredNode.input().amount() == 1_000 && towerAt(restoredNode.towers(), 1).input().amount() == 1_000
               && restored.containerSlots.stack(slot).is(Items.BUCKET), "Packed tower feed did not go to its own tank or keep the drained bucket");
-        var tower = node.towers().towers.get(1);
-        helper.assertTrue(node.towers().attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-              && node.towers().power(tower.id, 7_120).equals("mcpl.ok.power"), "Could not prepare a configured heater");
+        var tower = towerAt(node.towers(), 1);
+        helper.assertTrue(node.towers().attach(tower.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && node.towers().power(tower.id(), 7_120).equals("mcpl.ok.power"), "Could not prepare a configured heater");
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var center = line.getBlockPos().getCenter();
         player.setPos(center.x, center.y, center.z);
@@ -258,18 +261,18 @@ public final class TankContainerGameTests {
         int target = LineMenu.GRAPH_TARGET + node.definition().id();
         var backpack = player.getInventory();
         for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) backpack.setItem(i, new ItemStack(Items.DIRT, 64));
-        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
-        helper.assertTrue(tower.heater != null && tower.power == 7_120 && buildView(menu).getString("result").equals("mcpl.error.backpack"),
+        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id(), LineMenu.TO_BACKPACK));
+        helper.assertTrue(tower.hasHeater() && tower.power() == 7_120 && buildView(menu).getString("result").equals("mcpl.error.backpack"),
               "A full backpack should leave the tower heater and its configuration attached");
         backpack.clearContent();
-        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, selection, tower.id, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, selection, tower.id(), LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(slot).isEmpty()
               && backpack.countItem(Items.WATER_BUCKET) == 1, "Shift-click should recover the individual tower's supply container");
-        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
-        helper.assertTrue(menu.getCarried().isEmpty() && tower.heater == null
+        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id(), LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && !tower.hasHeater()
               && MekMachineItems.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
-        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, tower.id, 28));
-        helper.assertTrue(tower.heater != null && tower.power == 7_120 && backpack.getItem(1).isEmpty(),
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, tower.id(), 28));
+        helper.assertTrue(tower.hasHeater() && tower.power() == 7_120 && backpack.getItem(1).isEmpty(),
               "A quick move from the backpack should install the heater in the selected tower and preserve its power setting");
         helper.succeed();
     }
@@ -464,13 +467,13 @@ public final class TankContainerGameTests {
         line.replaceGraph(new GraphDefinition("Tank dump", List.of(towerNode, outlet, protectedOutlet), List.of()));
         line.togglePause();
         var towers = line.graph.nodes.get(1);
-        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, Integer.MAX_VALUE);
-        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, Integer.MAX_VALUE);
-        towers.towers().towers.put(1, first);
-        towers.towers().towers.put(2, second);
-        first.input.insert(21, false);
-        first.output.insert(55, false);
-        second.output.insert(80, false);
+        var first = new TowerFixture(1, 3, 1_000, 10_000, Integer.MAX_VALUE);
+        var second = new TowerFixture(2, 3, 1_000, 10_000, Integer.MAX_VALUE);
+        putTower(towers.towers(), first);
+        putTower(towers.towers(), second);
+        first.input().insert(21, false);
+        first.output().insert(55, false);
+        second.output().insert(80, false);
         var oxygenTank = line.graph.nodes.get(2).input();
         oxygenTank.restore(450);
         var wasteTank = line.graph.nodes.get(3).input();
@@ -484,7 +487,7 @@ public final class TankContainerGameTests {
         acceptView(menu, buildView(menu));
         int target = towerNode.portSelection(towerNode.port(GraphDefinition.OUT));
         command(menu, player, menu.request(LineMenu.GRAPH_DUMP, target, 1, 55));
-        helper.assertTrue(first.output.amount() == 0 && second.output.amount() == 80 && first.input.amount() == 21,
+        helper.assertTrue(first.output().amount() == 0 && second.output().amount() == 80 && first.input().amount() == 21,
               "Single tower dump affected other tanks");
 
         var chemistry = menu.request(LineMenu.GRAPH_DUMP, outlet.portSelection(outlet.externalPort()), 0, 450);
@@ -496,8 +499,8 @@ public final class TankContainerGameTests {
         helper.assertTrue(oxygenTank.amount() == 0 && wasteTank.amount() == 99 && oxygen.canDump() && !waste.canDump(),
               "Chemical dump or waste protection did not match the UI");
 
-        first.output.insert(1_500_000_000, false);
-        second.output.insert(1_500_000_000, false);
+        first.output().insert(1_500_000_000, false);
+        second.output().insert(1_500_000_000, false);
         long all = towers.output().amount();
         helper.assertTrue(all > Integer.MAX_VALUE, "The fixture did not exceed the old message limit");
         var request = menu.request(LineMenu.GRAPH_DUMP, target, 0, all);
@@ -510,7 +513,7 @@ public final class TankContainerGameTests {
         } finally {
             buf.release();
         }
-        helper.assertTrue(first.output.amount() == 0 && second.output.amount() == 0 && first.input.amount() == 21 && wasteTank.amount() == 99,
+        helper.assertTrue(first.output().amount() == 0 && second.output().amount() == 0 && first.input().amount() == 21 && wasteTank.amount() == 99,
               "Aggregate tower dump did not empty only the product tanks");
         helper.succeed();
     }

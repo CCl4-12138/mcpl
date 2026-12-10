@@ -16,6 +16,7 @@ import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.menu.LineMenu.Feedback;
+import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.network.LinePackets;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.storage.ItemPlan;
@@ -218,7 +219,7 @@ final class ControllerInventory {
         return Feedback.atNode(attachHeater(tower, id, source), target - GRAPH_TARGET);
     }
 
-    private String attachHeater(TowerBay bay, int id, int source) {
+    private String attachHeater(TowerRuntime bay, int id, int source) {
         if (source != -1 && !isPlayerSlot(source)) return "mcpl.error.selection";
         Slot slot = inventorySlot(source);
         ItemStack stack = sourceStack(slot);
@@ -380,7 +381,7 @@ final class ControllerInventory {
         return target < GRAPH_TARGET ? null : line.graph.nodes.get(target - GRAPH_TARGET);
     }
 
-    private @Nullable TowerBay towerBay(int target) {
+    private @Nullable TowerRuntime towerBay(int target) {
         var node = nodeAt(target);
         return node == null ? null : node.towers();
     }

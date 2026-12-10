@@ -8,6 +8,7 @@ import static cn.mcpl.line.LineTestFixtures.leftItemInput;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.placePullTube;
 import static cn.mcpl.line.LineTestFixtures.runInstallerBatch;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
@@ -591,9 +592,9 @@ public final class BlueprintGameTests {
         for (int id : new int[]{5, 6}) {
             var bay = line.graph.nodes.get(id).towers();
             helper.assertTrue(bay.assemble(3, 1, ItemPlan.backpack(supplies)).equals("mcpl.ok.assembled"), "Could not build tower in " + id);
-            var tower = bay.towers.firstEntry().getValue();
-            helper.assertTrue(bay.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-                  && bay.power(tower.id, 5_000).equals("mcpl.ok.power"), "Could not configure heater");
+            var tower = firstTower(bay);
+            helper.assertTrue(bay.attach(tower.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+                  && bay.power(tower.id(), 5_000).equals("mcpl.ok.power"), "Could not configure heater");
         }
         second.importBlueprint(LineBlueprint.decode(new LineBlueprint(line.graph.definition).encode()));
         helper.assertTrue(second.graph.definition.equals(line.graph.definition)

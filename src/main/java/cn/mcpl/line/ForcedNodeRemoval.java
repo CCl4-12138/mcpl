@@ -5,7 +5,6 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
-import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import cn.mcpl.storage.ItemPlan;
@@ -55,13 +54,7 @@ final class ForcedNodeRemoval {
         var installers = node.installers();
         if (installers != null && installers.stock() > 0) give(installers.withdrawalStack(), installers.stock());
         var towers = node.towers();
-        if (towers != null) {
-            for (var tower : towers.towers.values()) {
-                for (var part : TowerAssembly.parts(tower.height, 1)) give(new ItemStack(part.item()), part.count());
-                if (tower.heater != null) give(TowerBay.heaterStack(tower), 1);
-                collectBatch(tower.batch, itemStores);
-            }
-        }
+        if (towers != null) towers.collectRemoval(this::give, batch -> collectBatch(batch, itemStores));
     }
 
     private void collectBatch(Batch batch, Map<Tank, ItemStack> itemStores) {

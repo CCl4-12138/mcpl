@@ -4,6 +4,8 @@ import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.line.tower.TowerRuntime;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -39,27 +41,12 @@ final class ControllerMenuSnapshot {
         return data;
     }
 
-    private static ListTag towerView(LineBlockEntity line, GraphDefinition.Node node, TowerBay bay) {
-        ListTag towers = new ListTag();
-        for (var tower : bay.towers.values()) {
-            CompoundTag entry = new CompoundTag();
-            entry.putInt("id", tower.id);
-            entry.putInt("height", tower.height);
-            entry.putLong("input", tower.input.amount());
-            entry.putLong("output", tower.output.amount());
-            entry.putLong("input_capacity", tower.input.capacity());
-            entry.putLong("output_capacity", tower.output.capacity());
-            entry.putBoolean("busy", tower.batch != null);
-            entry.putDouble("temperature", tower.temperature());
-            entry.putLong("power", tower.power);
-            entry.putLong("supplied", tower.supplied);
-            entry.putBoolean("heater", tower.heater != null);
-            entry.putDouble("transfer", tower.transfer);
-            entry.putDouble("loss", tower.loss);
-            entry.putDouble("rate", tower.rate);
-            entry.putLong("produced", tower.produced);
-            for (var port : node.ports()) putContainerSlot(line, entry, node, port, tower.id);
-            towers.add(entry);
+    private static ListTag towerView(LineBlockEntity line, GraphDefinition.Node node, TowerRuntime runtime) {
+        var towers = runtime.snapshot();
+        for (var tag : towers) {
+            var entry = (CompoundTag) tag;
+            int id = entry.getInt("id");
+            for (var port : node.ports()) putContainerSlot(line, entry, node, port, id);
         }
         return towers;
     }
@@ -124,7 +111,7 @@ final class ControllerMenuSnapshot {
     private static void putGroups(CompoundTag view, DeviceBay bay) {
         ListTag groups = new ListTag();
         for (var group : bay.groups()) {
-            CompoundTag entry = DeviceBay.writeSpec(group.spec());
+            CompoundTag entry = DeviceSpecSaves.write(group.spec());
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entry.putInt("idle", group.idle());

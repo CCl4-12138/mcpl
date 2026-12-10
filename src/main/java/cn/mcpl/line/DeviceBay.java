@@ -12,6 +12,7 @@ import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import cn.mcpl.storage.ItemPlan;
 import java.util.Collection;
 import java.util.ArrayList;
@@ -476,7 +477,7 @@ final class DeviceBay {
         if (returningUpgrades) data.putBoolean("return_upgrades", true);
         ListTag entries = new ListTag();
         for (Group group : groups()) {
-            CompoundTag entry = writeSpec(group.spec());
+            CompoundTag entry = DeviceSpecSaves.write(group.spec());
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entries.add(entry);
@@ -498,7 +499,7 @@ final class DeviceBay {
         int highest = 0;
         for (Tag element : entries) {
             CompoundTag tag = (CompoundTag) element;
-            Spec spec = readSpec(tag);
+            Spec spec = DeviceSpecSaves.read(tag);
             int id = tag.getInt("id");
             int count = tag.getInt("count");
             total = Math.addExact(total, count);
@@ -533,27 +534,5 @@ final class DeviceBay {
                 if (held(type, upgrade) > UpgradePool.MAX_HELD) throw new IllegalArgumentException("Upgrade inventory exceeds capacity");
             }
         }
-    }
-
-    static CompoundTag writeSpec(Spec spec) {
-        CompoundTag tag = new CompoundTag();
-        tag.putString("type", spec.type());
-        tag.putInt("speed", spec.speed());
-        tag.putInt("energy", spec.energy());
-        if (spec.chemical() != 0) tag.putInt("chemical", spec.chemical());
-        if (spec.stack() != 0) tag.putInt("stack", spec.stack());
-        if (spec.membrane()) tag.putBoolean("membrane", true);
-        if (spec.empoweredSpeed() != 0) tag.putInt("empowered_speed", spec.empoweredSpeed());
-        if (spec.empoweredEnergy() != 0) tag.putInt("empowered_energy", spec.empoweredEnergy());
-        tag.putBoolean("filter", spec.filter());
-        tag.putBoolean("quiet", spec.muffling());
-        if (spec.tier() != 0) tag.putInt("tier", spec.tier());
-        return tag;
-    }
-
-    static Spec readSpec(CompoundTag tag) {
-        return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
-              tag.getBoolean("filter"), tag.getBoolean("quiet"), tag.getInt("tier"), tag.getInt("chemical"), tag.getInt("stack"),
-              tag.getBoolean("membrane"), tag.getInt("empowered_speed"), tag.getInt("empowered_energy"));
     }
 }

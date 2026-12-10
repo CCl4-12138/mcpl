@@ -13,6 +13,7 @@ import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.GraphPortStorage;
@@ -37,7 +38,7 @@ final class GraphRuntime {
         Tank input() { return tanks.get(definition.processingInput()); }
         Tank output() { return tanks.get(definition.processingOutput()); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
-        TowerBay towers() { return processor == null ? null : processor.towerBay(); }
+        TowerRuntime towers() { return processor == null ? null : processor.towers(); }
         FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
         boolean acceptsInput() {
             if (machine != null) return !machine.devices.groups().isEmpty();
@@ -123,7 +124,7 @@ final class GraphRuntime {
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             var devices = itemMachine ? retain ? old.devices() : new DeviceBay(host, node.machine().device())
                   : processor == null ? null : processor.devices;
-            var towers = processor == null ? null : processor.towerBay();
+            var towers = processor == null ? null : processor.towers();
             var storage = devices == null ? null : new NodeStorage(host, execution, devices);
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
@@ -134,7 +135,7 @@ final class GraphRuntime {
                     if (sameStores) tank.restore(old.tanks().get(port.id()).amount());
                 } else if (towers != null) {
                     if (sameMaterial(port, oldPort)) tank = old.tanks().get(port.id());
-                    else tank = port.input() ? new TowerInputs(towers) : new TowerOutputs(towers);
+                    else tank = towers.createPort(port.input());
                 } else {
                     tank = port.material().newTank(() -> storage.capacity(port), Integer.MAX_VALUE);
                     if (sameMaterial(port, oldPort)) tank.restore(old.tanks().get(port.id()).amount());
@@ -197,7 +198,7 @@ final class GraphRuntime {
             }
             if (hasPortStock(node, port)) return true;
         }
-        if (node.towers() != null && node.towers().towers.values().stream().anyMatch(tower -> tower.batch != null)) return true;
+        if (node.towers() != null && node.towers().blocksRecipeChange(false)) return true;
         return node.devices() != null && node.devices().groups().stream().anyMatch(group -> group.batch != null);
     }
 
@@ -221,8 +222,7 @@ final class GraphRuntime {
         var devices = old.devices();
         boolean working = devices != null && devices.groups().stream().anyMatch(group -> group.batch != null);
         var towers = old.towers();
-        boolean towerBusy = towers != null && towers.towers.values().stream().anyMatch(tower -> tower.batch != null
-              || !sameStores && (occupied(tower.input) || occupied(tower.output)));
+        boolean towerBusy = towers != null && towers.blocksRecipeChange(!sameStores);
         boolean changedStock = !sameStores && old.definition().ports().stream().anyMatch(port ->
               !sameMaterial(port, next.port(port.id())) && occupied(old.tanks().get(port.id())));
         if (working || towerBusy || changedStock) throw new GraphDraft.Problem("mcpl.graph.retune_busy", next.id());
@@ -247,11 +247,11 @@ final class GraphRuntime {
         var bay = node.devices();
         return node.installers() != null && node.installers().stock() > 0
               || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty())
-              || node.towers() != null && !node.towers().towers.isEmpty();
+              || node.towers() != null && node.towers().count() != 0;
     }
 
     List<DeviceBay> deviceBays() { return nodes.values().stream().map(NodeState::devices).filter(java.util.Objects::nonNull).toList(); }
-    int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().towers.size()).sum(); }
+    int towerCount() { return processors.stream().filter(node -> node.towers() != null).mapToInt(node -> node.towers().count()).sum(); }
 
     Map<Tank, Long> deviceTankCapacities(DeviceBay bay, Map<DeviceBay.Group, Integer> removals) {
         var tanks = new LinkedHashMap<Tank, Long>();
@@ -354,9 +354,10 @@ final class GraphRuntime {
                 entry.put("devices", node.machine().devices.save());
             } else if (node.processor() != null) {
                 var inventory = new CompoundTag();
+                var towers = node.towers();
                 node.tanks().forEach((key, tank) -> {
-                    if (tank instanceof TowerInputs input) inventory.putLong(key, input.pending().amount());
-                    else if (!(tank instanceof TowerOutputs)) inventory.putLong(key, tank.amount());
+                    if (towers == null) inventory.putLong(key, tank.amount());
+                    else towers.savePort(inventory, key, tank);
                 });
                 entry.put("inventory", inventory);
                 entry.put("processor", node.processor().save(node.tanks()));
@@ -398,8 +399,11 @@ final class GraphRuntime {
                 node.machine().load(entry.getCompound("machine"));
             } else if (node.processor() != null) {
                 var inventory = entry.getCompound("inventory");
+                var towers = node.towers();
                 node.tanks().forEach((key, tank) -> {
-                    if (!(tank instanceof TowerOutputs)) tank.restore(inventory.getLong(key));
+                    long amount = inventory.getLong(key);
+                    if (towers == null) tank.restore(amount);
+                    else towers.loadPort(tank, amount);
                 });
                 node.processor().load(node.definition(), node.tanks(), entry.getCompound("processor"));
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));

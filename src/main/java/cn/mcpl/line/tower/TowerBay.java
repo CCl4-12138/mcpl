@@ -1,4 +1,4 @@
-package cn.mcpl.line;
+package cn.mcpl.line.tower;
 
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup.Spec;
@@ -8,6 +8,7 @@ import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.persistence.BatchSaves;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ItemPlan;
 import java.util.ArrayList;
@@ -23,12 +24,12 @@ import org.jetbrains.annotations.Nullable;
 
 /** 管理一个蒸馏节点内各座塔的装配、拆卸、加热器和存档。 */
 final class TowerBay {
-    private final LineBlockEntity host;
+    private final TowerRuntime.Host host;
     private final int node;
     final TreeMap<Integer, Tower> towers = new TreeMap<>();
     private int nextId = 1;
 
-    TowerBay(LineBlockEntity host, int node) {
+    TowerBay(TowerRuntime.Host host, int node) {
         this.host = host;
         this.node = node;
     }
@@ -73,7 +74,7 @@ final class TowerBay {
     }
 
     int assemblySlotsRemaining() {
-        return Math.min(TowerAssembly.MAX_PER_NODE - towers.size(), TowerAssembly.MAX_PER_CONTROLLER - host.graph.towerCount());
+        return Math.min(TowerAssembly.MAX_PER_NODE - towers.size(), TowerAssembly.MAX_PER_CONTROLLER - host.towerCount());
     }
 
     String assemble(int height, int count, @Nullable ItemPlan plan) {
@@ -86,7 +87,7 @@ final class TowerBay {
                 if (!plan.takePlain(part.item(), part.count())) return "mcpl.error.parts";
             }
         }
-        double ambient = HeatAPI.getAmbientTemp(host.getLevel(), host.getBlockPos());
+        double ambient = HeatAPI.getAmbientTemp(host.level(), host.position());
         var general = MekanismConfig.general;
         var built = new ArrayList<Tower>(count);
         try {
@@ -106,14 +107,10 @@ final class TowerBay {
         return "mcpl.ok.assembled";
     }
 
-    String dismantle(int id, ItemPlan plan) {
-        return dismantle(id, plan, false);
-    }
-
     String dismantle(int id, ItemPlan plan, boolean force) {
         Tower tower = towers.get(id);
         if (tower == null) return "mcpl.error.selection";
-        if (host.containerSlots.hasTower(node, id)) return "mcpl.error.tank_slot_occupied";
+        if (host.hasTowerContainer(node, id)) return "mcpl.error.tank_slot_occupied";
         if (force) {
             if (!ChemicalDisposal.canDiscard(tower.batch) || !ChemicalDisposal.canDiscard(tower.input)
                   || !ChemicalDisposal.canDiscard(tower.output)) return "mcpl.error.protected_material";
@@ -139,10 +136,9 @@ final class TowerBay {
         try {
             var device = MekMachineItems.read(source);
             if (device.type() != Type.HEATER) return "mcpl.error.machine";
-            if (!host.energyFits(host.battery.capacity(), device.energy())) return "mcpl.error.energy";
-            host.battery.add(device.energy(), false);
+            if (!host.acceptHeaterEnergy(device.energy())) return "mcpl.error.energy";
             tower.heater = device.spec();
-            tower.heaterHeat = TowerHeat.HEATER_CAPACITY * HeatAPI.getAmbientTemp(host.getLevel(), host.getBlockPos());
+            tower.heaterHeat = TowerHeat.HEATER_CAPACITY * HeatAPI.getAmbientTemp(host.level(), host.position());
             tower.power = Math.min(TowerAssembly.MAX_POWER, Math.max(0, device.power()));
             host.setChanged();
             return "mcpl.ok.heater";
@@ -151,10 +147,6 @@ final class TowerBay {
         } catch (IllegalArgumentException e) {
             return e.getMessage();
         }
-    }
-
-    String detach(int id, Consumer<ItemStack> receiver) {
-        return detach(id, receiver, null);
     }
 
     String detach(int id, Consumer<ItemStack> receiver, @Nullable ItemPlan backpack) {
@@ -197,7 +189,7 @@ final class TowerBay {
             tag.putDouble("heat_capacity", tower.heatCapacity);
             tag.putDouble("heat", tower.heat);
             if (tower.heater != null) {
-                tag.put("heater", DeviceBay.writeSpec(tower.heater));
+                tag.put("heater", DeviceSpecSaves.write(tower.heater));
                 tag.putDouble("heater_heat", tower.heaterHeat);
                 tag.putLong("power", tower.power);
             }
@@ -223,7 +215,7 @@ final class TowerBay {
             tower.heat = tag.getDouble("heat");
             if (!Double.isFinite(tower.heat)) throw new IllegalArgumentException("Invalid tower state");
             if (tag.contains("heater")) {
-                tower.heater = DeviceBay.readSpec(tag.getCompound("heater"));
+                tower.heater = DeviceSpecSaves.read(tag.getCompound("heater"));
                 tower.heaterHeat = tag.getDouble("heater_heat");
                 tower.power = tag.getLong("power");
                 if (!Type.HEATER.valid(tower.heater) || !Double.isFinite(tower.heaterHeat) || tower.power < 0 || tower.power > TowerAssembly.MAX_POWER) {

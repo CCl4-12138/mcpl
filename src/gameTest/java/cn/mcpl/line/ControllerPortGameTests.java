@@ -8,6 +8,7 @@ import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.placePullTube;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
@@ -221,8 +222,8 @@ public final class ControllerPortGameTests {
               "Both fluid inputs must accept only their respective materials");
         helper.assertTrue(fluids.drain(feed, execute).isEmpty() && line.graph.portTank(4).amount() == 800,
               "An empty brine outlet must never drain the same fluid from its input");
-        line.graph.nodes.get(2).towers().towers.firstEntry().getValue().output.insert(350, false);
-        line.graph.nodes.get(5).towers().towers.firstEntry().getValue().output.insert(220, false);
+        firstTower(line.graph.nodes.get(2).towers()).output().insert(350, false);
+        firstTower(line.graph.nodes.get(5).towers()).output().insert(220, false);
         var selected = fluids.drain(new FluidStack(lithium.fluid(), 100), execute);
         var untyped = fluids.drain(500, simulate);
         helper.assertTrue(selected.getFluid() == lithium.fluid() && selected.getAmount() == 100
@@ -363,7 +364,7 @@ public final class ControllerPortGameTests {
               "A shared inlet must gain exactly the connected pump capacity");
         helper.assertTrue(saltTower.towers().assemble(3, 1, null).equals("mcpl.ok.assembled")
               && water.capacity() == pump.input().capacity() + saltTower.input().capacity()
-              && saltTower.output().capacity() == saltTower.towers().towers.firstEntry().getValue().output.capacity(),
+              && saltTower.output().capacity() == firstTower(saltTower.towers()).output().capacity(),
               "The assembled tower must contribute its storage to the shared water inlet");
         pump.output().insert(17, false);
         graph.tick(line, helper.getLevel());

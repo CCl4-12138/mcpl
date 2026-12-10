@@ -11,6 +11,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.network.LinePackets;
 import cn.mcpl.persistence.ControllerSaves;
 import cn.mcpl.persistence.PackedControllerItem;
@@ -57,6 +58,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     final TankContainerSlots containerSlots = new TankContainerSlots();
     final LineEjector ejector = new LineEjector();
     private final LineCapabilities capabilities = new LineCapabilities(this);
+    private final TowerRuntime.Host towerHost = new TowerHost();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
@@ -199,6 +201,25 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     boolean energyFits(long capacity, long added) {
         return added >= 0 && capacity >= battery.stored() && added <= capacity - battery.stored()
               && (added < capacity - battery.stored() || jouleRemainder.signum() == 0);
+    }
+
+    TowerRuntime.Host towerHost() { return towerHost; }
+
+    /** 将蒸馏塔的供电和装机检查接到控制器，产线运行图仍由控制器管理。 */
+    private final class TowerHost implements TowerRuntime.Host {
+        @Override public Level level() { return getLevel(); }
+        @Override public BlockPos position() { return getBlockPos(); }
+        @Override public Battery battery() { return battery; }
+        @Override public boolean canRun() { return LineBlockEntity.this.canRun(); }
+        @Override public int towerCount() { return graph.towerCount(); }
+        @Override public boolean hasTowerContainer(int node, int tower) { return containerSlots.hasTower(node, tower); }
+        @Override public void setChanged() { LineBlockEntity.this.setChanged(); }
+
+        @Override public boolean acceptHeaterEnergy(long energy) {
+            if (!energyFits(battery.capacity(), energy)) return false;
+            battery.add(energy, false);
+            return true;
+        }
     }
 
     long energyAbove(long capacity) {

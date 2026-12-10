@@ -282,9 +282,8 @@ final class LineRecovery {
         Tank tank = host.graph.visibleTank(node, port.id());
         if (towerId != 0) {
             var bay = node.towers();
-            var tower = bay == null ? null : bay.towers.get(towerId);
-            if (tower == null) return null;
-            tank = port.input() ? tower.input : tower.output;
+            tank = bay == null ? null : bay.tank(towerId, port.input());
+            if (tank == null) return null;
         }
         return new Access(node.definition(), port, tank);
     }

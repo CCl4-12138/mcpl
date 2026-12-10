@@ -6,7 +6,10 @@ import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
+import static cn.mcpl.line.tower.TowerTestAccess.putTower;
 
+import cn.mcpl.line.tower.TowerTestAccess.TowerFixture;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
@@ -21,6 +24,7 @@ import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import cn.mcpl.storage.ItemPlan;
 import java.util.List;
 import java.util.Set;
@@ -71,28 +75,28 @@ public final class ThermalMachineGameTests {
         inventory.setItem(2, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_CONTROLLER.asItem(), 2));
         inventory.setItem(3, new ItemStack(MekanismBlocks.THERMAL_EVAPORATION_VALVE.asItem(), 4));
         helper.assertTrue(upper.towers().assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble upstream tower");
-        var hot = upper.towers().towers.firstEntry().getValue();
-        hot.heat = hot.heatCapacity * 3_000;
+        var hot = firstTower(upper.towers());
+        hot.setTemperature(3_000);
         graph.nodes.get(1).output().insert(100_000, false);
         var level = helper.getLevel();
         graph.tick(line, level);
         graph.tick(line, level);
         long held = upper.output().amount();
-        helper.assertTrue(held > 0 && hot.output.amount() == held && upper.output().capacity() == hot.output.capacity()
+        helper.assertTrue(held > 0 && hot.output().amount() == held && upper.output().capacity() == hot.output().capacity()
               && lower.input().amount() == 0 && graph.moved(1) == 0,
               "Brine must stay in the producing tower while the next tower is missing");
 
         helper.assertTrue(lower.towers().assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"), "Could not assemble downstream tower");
-        var cold = lower.towers().towers.firstEntry().getValue();
-        cold.heat = cold.heatCapacity * 295;
+        var cold = firstTower(lower.towers());
+        cold.setTemperature(295);
         graph.tick(line, level);
         helper.assertTrue(graph.moved(1) == held && lower.input().amount() == held,
               "Assembling the destination must allow the stored brine to transfer without losing it");
         lower.input().insert(lower.input().space(), false);
         held = upper.output().amount();
         graph.tick(line, level);
-        helper.assertTrue(cold.input.amount() == cold.input.capacity() && lower.input().insert(1, true) == 0
-              && graph.moved(1) == 0 && upper.output().amount() > held && hot.output.amount() == upper.output().amount(),
+        helper.assertTrue(cold.input().amount() == cold.input().capacity() && lower.input().insert(1, true) == 0
+              && graph.moved(1) == 0 && upper.output().amount() > held && hot.output().amount() == upper.output().amount(),
               "A full downstream buffer must stop transfer while upstream production fills the tower tank");
         helper.succeed();
     }
@@ -110,10 +114,10 @@ public final class ThermalMachineGameTests {
         var graph = line.graph;
         var source = graph.nodes.get(1);
         for (int id = 1; id <= 2; id++) {
-            var tower = new TowerBay.Tower(id, 3, 1_000, 50_000, 50_000);
-            tower.heat = tower.heatCapacity * 295;
-            tower.output.insert(50_000, false);
-            source.towers().towers.put(id, tower);
+            var tower = new TowerFixture(id, 3, 1_000, 50_000, 50_000);
+            tower.setTemperature(295);
+            tower.output().insert(50_000, false);
+            putTower(source.towers(), tower);
         }
         helper.assertTrue(source.output().extract(10_000, true) == 10_000 && source.output().amount() == 100_000,
               "Simulating aggregate extraction must not touch either tower");
@@ -124,8 +128,8 @@ public final class ThermalMachineGameTests {
         helper.assertTrue(graph.moved(0) == 20_000 && graph.moved(1) == 80_000
               && almostFull.space() == 0 && graph.nodes.get(3).input().amount() == 80_000 && source.output().amount() == 0,
               "The unblocked output must receive the remaining stock in the same tick");
-        helper.assertTrue(source.input().amount() == 90_000 && source.input().space() == 10_000 && source.towers().towers.values().stream()
-              .allMatch(tower -> tower.input.amount() == 45_000), "Both towers must receive their share of the full feed batch");
+        helper.assertTrue(source.input().amount() == 90_000 && source.input().space() == 10_000 && source.towers().ids().stream()
+              .allMatch(id -> source.towers().tank(id, true).amount() == 45_000), "Both towers must receive their share of the full feed batch");
         helper.succeed();
     }
 
@@ -146,10 +150,10 @@ public final class ThermalMachineGameTests {
               List.of(new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3))));
         line.togglePause();
         var node = line.graph.nodes.get(2);
-        var first = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
-        var second = new TowerBay.Tower(2, 3, 1_000, 10_000, 10_000);
-        node.towers().towers.put(1, first);
-        node.towers().towers.put(2, second);
+        var first = new TowerFixture(1, 3, 1_000, 10_000, 10_000);
+        var second = new TowerFixture(2, 3, 1_000, 10_000, 10_000);
+        putTower(node.towers(), first);
+        putTower(node.towers(), second);
         var fluidIn = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         var fluidOut = line.fluidPort(RelativeSide.RIGHT.getDirection(line.facing()));
         var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
@@ -158,9 +162,9 @@ public final class ThermalMachineGameTests {
         helper.assertTrue(fluidIn.getTankCapacity(0) == 20_000 && fluidIn.fill(feed, simulate) == 15_000
               && node.input().amount() == 0 && fluidIn.fill(feed, execute) == 15_000 && node.input().amount() == 15_000,
               "A direct fluid port must follow the live capacity and simulate without mutating the machine");
-        first.output.insert(1_500, false);
-        second.output.insert(2_500, false);
-        second.input.insert(3_000, false);
+        first.output().insert(1_500, false);
+        second.output().insert(2_500, false);
+        second.input().insert(3_000, false);
         helper.assertTrue(fluidIn.fill(feed, simulate) == 2_000 && node.input().amount() == 18_000,
               "The direct inlet must share capacity with the individual tower tanks");
         helper.assertTrue(fluidOut.getTankCapacity(0) == 20_000 && fluidOut.drain(2_000, simulate).getAmount() == 2_000
@@ -200,10 +204,10 @@ public final class ThermalMachineGameTests {
         var brine = material(GraphMaterial.Medium.FLUID, "mekanism:brine");
         var node = graphMachine(1, GraphDefinition.Machine.EVAPORATING, "mekanism:evaporating/brine", water, brine, 85, 40);
         line.replaceGraph(new GraphDefinition("Tower output", List.of(node), List.of()));
-        var tower = new TowerBay.Tower(1, 3, 1_000, 10_000, 10_000);
-        tower.heat = tower.heatCapacity * 295;
-        tower.output.insert(2_000, false);
-        line.graph.nodes.get(1).towers().towers.put(1, tower);
+        var tower = new TowerFixture(1, 3, 1_000, 10_000, 10_000);
+        tower.setTemperature(295);
+        tower.output().insert(2_000, false);
+        putTower(line.graph.nodes.get(1).towers(), tower);
         var registries = helper.getLevel().registryAccess();
         var snapshot = line.saveCustomOnly(registries);
         var inventory = snapshot.getCompound("mcpl_state").getCompound("graph").getCompound("nodes").getCompound("1").getCompound("inventory");
@@ -211,7 +215,7 @@ public final class ThermalMachineGameTests {
         restored.loadWithComponents(snapshot, registries);
         var found = restored.graph.nodes.get(1);
         var output = found.output();
-        helper.assertTrue(found.towers().towers.firstEntry().getValue().output.amount() == 2_000
+        helper.assertTrue(firstTower(found.towers()).output().amount() == 2_000
               && output.amount() == 2_000 && output.capacity() == 10_000,
               "The node outlet must reflect the restored physical tank");
         restored.togglePause();
@@ -254,23 +258,23 @@ public final class ThermalMachineGameTests {
         helper.assertTrue(warmBay.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
               && coldBay.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled"),
               "Separate nodes did not assemble towers independently");
-        var warm = warmBay.towers.firstEntry().getValue();
-        var cold = coldBay.towers.firstEntry().getValue();
-        warm.heat = warm.heatCapacity * 305;
-        cold.heat = cold.heatCapacity * 295;
-        helper.assertTrue(coldBay.attach(cold.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Heater could not be installed");
+        var warm = firstTower(warmBay);
+        var cold = firstTower(coldBay);
+        warm.setTemperature(305);
+        cold.setTemperature(295);
+        helper.assertTrue(coldBay.attach(cold.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Heater could not be installed");
         line.battery.add(1_000, false);
         graph.nodes.get(1).output().insert(6_000, false);
         graph.tick(line, helper.getLevel());
         helper.assertTrue(graph.moved(0) == 1_000 && graph.moved(1) == 2_500 && graph.moved(2) == 2_500
-              && pump.groups().iterator().next().batch != null && warm.batch != null && cold.batch == null && cold.supplied > 0,
+              && pump.groups().iterator().next().batch != null && warm.hasBatch() && !cold.hasBatch() && cold.supplied() > 0,
               "Water, heat, power or work was shared incorrectly");
         var packed = Block.getDrops(line.getBlockState(), helper.getLevel(), line.getBlockPos(), line).getFirst();
         McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), restored.getBlockPos(), restored.getBlockState(), null, packed);
-        var warmCopy = restored.graph.nodes.get(3).towers().towers.firstEntry().getValue();
-        var coldCopy = restored.graph.nodes.get(4).towers().towers.firstEntry().getValue();
-        helper.assertTrue(warmCopy.heat == warm.heat && coldCopy.heaterHeat == cold.heaterHeat && warmCopy.batch != null
-              && coldCopy.batch == null && restored.graph.nodes.get(2).output().reserved() > 0,
+        var warmCopy = firstTower(restored.graph.nodes.get(3).towers());
+        var coldCopy = firstTower(restored.graph.nodes.get(4).towers());
+        helper.assertTrue(warmCopy.heat() == warm.heat() && coldCopy.heaterHeat() == cold.heaterHeat() && warmCopy.hasBatch()
+              && !coldCopy.hasBatch() && restored.graph.nodes.get(2).output().reserved() > 0,
               "Packing lost heat or reserved work across independently installed nodes");
         helper.succeed();
     }
@@ -406,7 +410,7 @@ public final class ThermalMachineGameTests {
         conversion.devices().planNodeAllocation(Type.PUMP, 1, upgrade, 1);
         for (int tick = 0; tick < MekDevices.pumpPeriod(bare); tick++) restored.graph.tick(restored, level);
         helper.assertTrue(conversion.input().amount() == 0 && conversion.output().amount() == 1_000
-              && DeviceBay.readSpec(DeviceBay.writeSpec(fitted)).equals(fitted),
+              && DeviceSpecSaves.read(DeviceSpecSaves.write(fitted)).equals(fitted),
               "A fitted pump must consume one bucket of feed and produce one bucket of fuel");
         var reinforcedSpeed = MekDevices.empoweredSpeed();
         var reinforcedEnergy = MekDevices.empoweredEnergy();
@@ -439,34 +443,34 @@ public final class ThermalMachineGameTests {
         inventory.setItem(0, new ItemStack(parts.get(0).item(), 40));
         inventory.setItem(1, new ItemStack(parts.get(1).item()));
         helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.error.parts")
-              && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && towers.towers.isEmpty(),
+              && inventory.getItem(0).getCount() == 40 && inventory.getItem(1).getCount() == 1 && towers.count() == 0,
               "Missing one part must not consume any materials");
         inventory.setItem(2, new ItemStack(parts.get(2).item(), 2));
         helper.assertTrue(towers.assemble(3, 1, ItemPlan.backpack(inventory)).equals("mcpl.ok.assembled")
               && inventory.getItem(0).getCount() == 7 && inventory.getItem(1).isEmpty() && inventory.getItem(2).isEmpty(),
               "Assembly did not consume exactly the backpack parts");
-        var tower = towers.towers.firstEntry().getValue();
-        helper.assertTrue(towers.attach(tower.id, new ItemStack(Type.PUMP.item())).equals("mcpl.error.machine") && tower.heater == null,
+        var tower = firstTower(towers);
+        helper.assertTrue(towers.attach(tower.id(), new ItemStack(Type.PUMP.item())).equals("mcpl.error.machine") && !tower.hasHeater(),
               "A pump was accepted into the heater slot");
-        helper.assertTrue(towers.attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
-              && towers.power(tower.id, 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
+        helper.assertTrue(towers.attach(tower.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.power(tower.id(), 7_120).equals("mcpl.ok.power"), "Tower heater configuration failed");
         var removed = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(towers.detach(tower.id, removed::set).equals("mcpl.ok.removed") && tower.heater == null
+        helper.assertTrue(towers.detach(tower.id(), removed::set, null).equals("mcpl.ok.removed") && !tower.hasHeater()
               && MekMachineItems.read(removed.get()).power() == 7_120, "Detached heater lost its configured power");
-        tower.output.insert(1, false);
-        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory)).equals("mcpl.error.tower_full"),
+        tower.output().insert(1, false);
+        helper.assertTrue(towers.dismantle(tower.id(), ItemPlan.backpack(inventory), false).equals("mcpl.error.tower_full"),
               "A nonempty tower was dismantled");
-        tower.input.insert(12, false);
-        tower.batch = Batch.start(Work.pair(tower.input, 10, tower.output, 1), 1, 10, 0);
-        helper.assertTrue(tower.batch != null, "Could not seed a pending tower batch");
+        tower.input().insert(12, false);
+        tower.setBatch(Batch.start(Work.pair(tower.input(), 10, tower.output(), 1), 1, 10, 0));
+        helper.assertTrue(tower.hasBatch(), "Could not seed a pending tower batch");
         for (int i = 0; i < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
-        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.error.backpack")
-              && towers.towers.containsKey(tower.id) && tower.output.amount() == 1 && tower.output.reserved() == 1,
+        helper.assertTrue(towers.dismantle(tower.id(), ItemPlan.backpack(inventory), true).equals("mcpl.error.backpack")
+              && towers.ids().contains(tower.id()) && tower.output().amount() == 1 && tower.output().reserved() == 1,
               "Full inventory caused a tower or its contents to be lost");
         inventory.clearContent();
-        helper.assertTrue(towers.dismantle(tower.id, ItemPlan.backpack(inventory), true).equals("mcpl.ok.force_dismantled")
+        helper.assertTrue(towers.dismantle(tower.id(), ItemPlan.backpack(inventory), true).equals("mcpl.ok.force_dismantled")
               && inventory.countItem(parts.get(0).item()) == 33 && inventory.countItem(parts.get(1).item()) == 1
-              && inventory.countItem(parts.get(2).item()) == 2 && towers.towers.isEmpty() && tower.output.reserved() == 0,
+              && inventory.countItem(parts.get(2).item()) == 2 && towers.count() == 0 && tower.output().reserved() == 0,
               "Force dismantling did not return all parts or release the batch reservation");
         helper.succeed();
     }
