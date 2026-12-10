@@ -198,6 +198,7 @@ public final class LineMenu extends AbstractContainerMenu {
         PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text, Set.of()));
     }
 
+    /** 按客户端打开草稿时的图版本提交编辑，并立即同步结果供界面更新。 */
     void applyGraph(Player player, LinePackets.Edit request) {
         if (line == null || !stillValid(player) || request.session() != session) return;
         editError = "";
@@ -261,10 +262,12 @@ public final class LineMenu extends AbstractContainerMenu {
         return previous;
     }
 
+    /** 处理本菜单会话里尚未消费的槽位和控制请求。 */
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
         if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE
               && packet.action() != NODE_MOVE && packet.action() != TANK_MOVE) return;
+        // 节点和端口编号依赖图版本；旧界面的请求可能指向换图后的其他库存。
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
               || packet.action() == GRAPH_CONTAINER || packet.action() == TANK_MOVE)
               && packet.revision() != line.graphRevision()) return;

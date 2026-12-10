@@ -413,6 +413,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return inserted;
     }
 
+    /** 对外抽取时给已安装的收料容器留出装填所需的产物。 */
     long extractPort(LinePort port, long amount, boolean simulate) {
         Tank tank = tank(port);
         long reserved = canRun() ? containerSlots.reservedForContainers(this, tank) : 0;
@@ -440,6 +441,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return new GraphMaterial(Medium.ITEM, BuiltInRegistries.ITEM.getKey(stack.getItem()));
     }
 
+    /** 检查新物料的推断配置能否接管当前节点状态，必要时记录匹配失败的原因。 */
     private GraphDefinition matchAutomaticMaterial(int id, GraphMaterial material, boolean report) {
         if (!isAutomaticInput(id) || level == null || level.isClientSide) return null;
         var current = graph.nodes.get(id).definition().externalPort().material();
@@ -462,6 +464,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return insertAutomaticMaterial(id, material, amount, simulate, !simulate);
     }
 
+    /** 在候选运行图上计算进料量，只有实际收料后才应用换料结果。 */
     private long insertAutomaticMaterial(int id, GraphMaterial material, long amount, boolean simulate, boolean report) {
         var target = matchAutomaticMaterial(id, material, report);
         if (target == null) return 0;
@@ -474,6 +477,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         }
         var tank = next.portTank(id);
         long inserted = tank.insert(amount, simulate);
+        // 管道的模拟查询只返回接收量；未能接收物料的尝试也不触发换图。
         if (simulate || inserted == 0) return inserted;
         graph = next;
         next.recordPortMovement(this, id, tank, inserted);

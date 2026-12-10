@@ -384,6 +384,7 @@ public final class GraphDraft {
                 }
             }
             if (incompatible) return List.of();
+            // 逐口诊断之后再求候选配方的交集，确保机器的所有已知输入能用于同一配方。
             var matching = options;
             for (var link : suppliedLinks) {
                 matching = matching.stream().filter(choice -> matches(find(choice.ports(), link.toPort()), materials.get(link.toPort()))).toList();

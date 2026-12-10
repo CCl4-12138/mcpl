@@ -45,6 +45,7 @@ public final class LinePackets {
               (buf, data) -> { buf.writeVarInt(data.menu); buf.writeBoolean(data.delta); buf.writeNbt(data.state); },
               buf -> new View(buf.readVarInt(), buf.readBoolean(), buf.readNbt()));
 
+        /** 同一图版本且字段结构一致时发送差量，版本或结构变更时发送完整快照。 */
         public static View update(int menu, CompoundTag previous, CompoundTag current) {
             if (previous.isEmpty() || previous.getLong("graph_revision") != current.getLong("graph_revision")
                   || !previous.getAllKeys().equals(current.getAllKeys())) return new View(menu, false, current);
@@ -74,6 +75,7 @@ public final class LinePackets {
             return new View(menu, true, changes);
         }
 
+        /** 将差量合并到对应的上一份快照，返回一份可直接显示的新快照。 */
         public CompoundTag resolve(CompoundTag previous) {
             if (!delta) return state;
             // 逐层复制发生变化的映射，避免修改客户端持有的上一份快照。

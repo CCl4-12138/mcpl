@@ -2,7 +2,7 @@ package cn.mcpl.core;
 
 import java.util.Map;
 
-/** An operation over distinct typed stores. The stores are owned by one controller. */
+/** 记录一次加工会从控制器的哪些库存取料，以及把产物放入哪些库存。 */
 public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
     public Process {
         inputs = Map.copyOf(inputs);
@@ -15,6 +15,7 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
         }
     }
 
+    /** 把给定上限按各原料存量和产物剩余空间继续收紧，返回最多可执行的加工次数。 */
     public long limit(long maximum) {
         long result = maximum;
         for (var entry : inputs.entrySet()) result = Math.min(result, entry.getKey().amount() / entry.getValue());
@@ -22,6 +23,7 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
         return result;
     }
 
+    /** 立即完成指定次数的加工；物料或电量不足时返回 false，库存保持原状。 */
     public boolean execute(long count, long expense, Battery energy) {
         if (count <= 0 || count > limit(count) || !energy.spend(expense)) return false;
         inputs.forEach((tank, amount) -> tank.extract(amount * count, false));
@@ -29,6 +31,7 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
         return true;
     }
 
+    /** 开始耗时加工时先预留产物空间，再扣除原料，成品由批次完成时交付。 */
     public boolean hold(long count) {
         if (count <= 0 || count > limit(count)) return false;
         reserveOutputs(count);
@@ -53,6 +56,7 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
         outputs.forEach((tank, amount) -> tank.release(Math.multiplyExact(amount, count), true));
     }
 
+    /** 取消在制操作时先检查全部原料能否退回，再释放产物预留并退料。 */
     public boolean refund(long count) {
         for (var entry : inputs.entrySet()) {
             if (count < 0 || count > entry.getKey().space() / entry.getValue()) return false;

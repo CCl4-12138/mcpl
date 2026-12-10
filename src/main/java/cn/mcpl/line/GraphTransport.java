@@ -79,11 +79,13 @@ final class GraphTransport {
         return new Tier(List.copyOf(bySource.values()), List.copyOf(byTarget.values()), edges.size());
     }
 
+    /** 推进一轮物流，将各连线的实际转运量累计到 moved。已为容器留料的来源暂缓转运。 */
     boolean transfer(LineBlockEntity host, long[] moved, Set<Tank> waitingForBuckets) {
         if (tiers.isEmpty()) return false;
         Arrays.fill(batchLimits, Long.MAX_VALUE);
         if (!batchLimited.isEmpty()) reserveBatches(host);
         boolean transferred = false;
+        // 第一遍按加工需求给受限输入供料；处理完所有优先级后，再用余料继续填充这些输入罐。
         for (var tier : tiers) transferred |= transfer(tier, moved, false, waitingForBuckets);
         if (!batchLimited.isEmpty()) for (var tier : tiers) transferred |= transfer(tier, moved, true, waitingForBuckets);
         if (transferred) for (var tier : tiers) {

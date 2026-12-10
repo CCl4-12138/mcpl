@@ -368,6 +368,7 @@ final class DeviceBay {
         var capacities = host.graph.deviceTankCapacities(this, removals);
         var refunds = new LinkedHashMap<Tank, Long>();
         var released = new LinkedHashMap<Tank, Long>();
+        // 先按缩容后的通道数推算取消量，把要退回的原料和要释放的产物预留一起纳入容量校验。
         removals.forEach((group, removed) -> {
             if (group.batch == null) return;
             int cancelled = group.batch.unfinishedBeyond(group.operationsFor(group.count() - removed));
