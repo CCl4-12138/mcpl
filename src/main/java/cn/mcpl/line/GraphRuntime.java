@@ -1,5 +1,7 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Tank;
@@ -122,7 +124,7 @@ final class GraphRuntime {
             if (retain) requireRetuneReady(old, node, sameStores);
             boolean itemMachine = !node.external() && node.machine().itemProcessor();
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
-            var devices = itemMachine ? retain ? old.devices() : new DeviceBay(host, node.machine().device())
+            var devices = itemMachine ? retain ? old.devices() : new DeviceBay(host.deviceHost(), node.machine().device())
                   : processor == null ? null : processor.devices;
             var towers = processor == null ? null : processor.towers();
             var storage = devices == null ? null : new NodeStorage(host, execution, devices);
@@ -199,7 +201,7 @@ final class GraphRuntime {
             if (hasPortStock(node, port)) return true;
         }
         if (node.towers() != null && node.towers().blocksRecipeChange(false)) return true;
-        return node.devices() != null && node.devices().groups().stream().anyMatch(group -> group.batch != null);
+        return node.devices() != null && node.devices().groups().stream().anyMatch(group -> group.batch() != null);
     }
 
     private static boolean hasPortStock(NodeState node, Port port) {
@@ -220,7 +222,7 @@ final class GraphRuntime {
 
     private static void requireRetuneReady(NodeState old, Node next, boolean sameStores) {
         var devices = old.devices();
-        boolean working = devices != null && devices.groups().stream().anyMatch(group -> group.batch != null);
+        boolean working = devices != null && devices.groups().stream().anyMatch(group -> group.batch() != null);
         var towers = old.towers();
         boolean towerBusy = towers != null && towers.blocksRecipeChange(!sameStores);
         boolean changedStock = !sameStores && old.definition().ports().stream().anyMatch(port ->
@@ -246,7 +248,7 @@ final class GraphRuntime {
         if (node.tanks().values().stream().anyMatch(GraphRuntime::occupied)) return true;
         var bay = node.devices();
         return node.installers() != null && node.installers().stock() > 0
-              || bay != null && (bay.count() > 0 || !bay.upgrades.save().isEmpty())
+              || bay != null && (bay.count() > 0 || bay.hasUnassignedUpgrades())
               || node.towers() != null && node.towers().count() != 0;
     }
 

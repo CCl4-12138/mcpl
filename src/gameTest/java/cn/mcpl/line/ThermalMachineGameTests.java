@@ -267,7 +267,7 @@ public final class ThermalMachineGameTests {
         graph.nodes.get(1).output().insert(6_000, false);
         graph.tick(line, helper.getLevel());
         helper.assertTrue(graph.moved(0) == 1_000 && graph.moved(1) == 2_500 && graph.moved(2) == 2_500
-              && pump.groups().iterator().next().batch != null && warm.hasBatch() && !cold.hasBatch() && cold.supplied() > 0,
+              && pump.groups().iterator().next().batch() != null && warm.hasBatch() && !cold.hasBatch() && cold.supplied() > 0,
               "Water, heat, power or work was shared incorrectly");
         var packed = Block.getDrops(line.getBlockState(), helper.getLevel(), line.getBlockPos(), line).getFirst();
         McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), restored.getBlockPos(), restored.getBlockState(), null, packed);
@@ -310,20 +310,20 @@ public final class ThermalMachineGameTests {
         line.battery.add(line.battery.capacity(), false);
         helper.setBlock(pos.below(), Blocks.WATER);
         graph.tick(line, level);
-        helper.assertTrue(group.batch == null && node.processor().reason().equals("input"), "World water must not supply an empty tank");
+        helper.assertTrue(group.batch() == null && node.processor().reason().equals("input"), "World water must not supply an empty tank");
         helper.setBlock(pos.below(), Blocks.STONE);
         var fluidIn = line.fluidPort(RelativeSide.LEFT.getDirection(line.facing()));
         var execute = net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE;
         helper.assertTrue(fluidIn.fill(new FluidStack(Fluids.WATER, 1), execute) == 1, "The controller inlet must accept the pump's water");
         graph.tick(line, level);
         long product = 2L * MekDevices.pumpHeavyWaterAmount(spec);
-        helper.assertTrue(group.batch != null && node.output().reserved() == product && node.input().amount() == 1,
+        helper.assertTrue(group.batch() != null && node.output().reserved() == product && node.input().amount() == 1,
               "Two pumps should both start with one shared, reusable mB of water");
         node.input().extract(1, false);
-        var batch = group.batch.state();
+        var batch = group.batch().state();
         long stored = line.battery.stored();
         graph.tick(line, level);
-        helper.assertTrue(group.batch.state().equals(batch) && line.battery.stored() == stored,
+        helper.assertTrue(group.batch().state().equals(batch) && line.battery.stored() == stored,
               "Draining the pump tank must pause an in-flight batch without consuming power");
         fluidIn.fill(new FluidStack(Fluids.WATER, 1), execute);
         var registries = level.registryAccess();

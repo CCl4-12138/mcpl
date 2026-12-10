@@ -9,6 +9,8 @@ import static cn.mcpl.line.menu.LineMenu.TANK_MOVE;
 import static cn.mcpl.line.menu.LineMenu.TO_BACKPACK;
 import static cn.mcpl.line.menu.LineMenu.isPlayerSlot;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphMaterial.Medium;

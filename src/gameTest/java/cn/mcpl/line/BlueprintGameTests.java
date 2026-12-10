@@ -253,8 +253,8 @@ public final class BlueprintGameTests {
         helper.assertTrue(leftItemInput(line).insertItem(0, new ItemStack(Blocks.GOLD_ORE), false).isEmpty(), "Could not bind gold ore and its slurry");
         var dissolver = line.graph.nodes.get(6);
         var group = dissolver.devices().groups().iterator().next();
-        for (int tick = 0; tick < 50 && group.batch == null; tick++) tickWithFullBattery(line, helper.getLevel());
-        helper.assertTrue(group.batch != null && dissolver.output().reserved() == 1_000, "The gold slurry batch failed to start");
+        for (int tick = 0; tick < 50 && group.batch() == null; tick++) tickWithFullBattery(line, helper.getLevel());
+        helper.assertTrue(group.batch() != null && dissolver.output().reserved() == 1_000, "The gold slurry batch failed to start");
         var copy = new BlockPos(3, 1, 1);
         helper.setBlock(copy, McplMod.CONTROLLER.get());
         LineBlockEntity restored = helper.getBlockEntity(copy);
@@ -338,15 +338,15 @@ public final class BlueprintGameTests {
               && crusher.input.capacity() == 3L * Items.BAMBOO.getDefaultMaxStackSize(), "Could not upgrade the crusher to a three-lane factory");
         var chamber = line.graph.nodes.get(5);
         var group = chamber.devices().groups().iterator().next();
-        for (int tick = 0; tick < 600 && group.batch == null; tick++) tickWithFullBattery(line, level);
-        var saved = group.batch;
+        for (int tick = 0; tick < 600 && group.batch() == null; tick++) tickWithFullBattery(line, level);
+        var saved = group.batch();
         helper.assertTrue(saved != null && saved.period() == 100 && saved.stepCost() == MekDevices.stepCost(Type.REACTION_CHAMBER, group.spec())
               && chamber.output().reserved() == 1 && chamber.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
               "The ethylene reaction must reserve both products and use Mekanism's duration and power");
         var registries = level.registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(5);
-        var batch = reloaded.devices().groups().iterator().next().batch;
+        var batch = reloaded.devices().groups().iterator().next().batch();
         helper.assertTrue(batch != null && batch.state().equals(saved.state()) && batch.process().inputs().size() == 3
               && reloaded.output().reserved() == 1 && reloaded.tanks().get(GraphRecipes.SECONDARY).reserved() == 100,
               "Reloading lost reaction inputs, progress or one of the output reservations");
@@ -386,7 +386,7 @@ public final class BlueprintGameTests {
         Batch batch = null;
         for (int tick = 0; tick < 1_000 && output.getStackInSlot(0).getCount() < 2; tick++) {
             tickWithFullBattery(line, level);
-            if (batch == null) batch = group.batch;
+            if (batch == null) batch = group.batch();
         }
         helper.assertTrue(batch != null && batch.period() == 60 && batch.process().outputs().size() == 1
               && batch.stepCost() == MekDevices.stepCost(Type.REACTION_CHAMBER, group.spec(), 1_000)
@@ -515,23 +515,23 @@ public final class BlueprintGameTests {
         var group = dissolution.devices().groups().iterator().next();
         boolean sawElectrolysisHydrogen = false;
         boolean sawCoalHydrogen = false;
-        for (int tick = 0; tick < 1_000 && group.batch == null; tick++) {
+        for (int tick = 0; tick < 1_000 && group.batch() == null; tick++) {
             line.battery.add(line.battery.capacity(), false);
             graph.tick(line, level);
             sawElectrolysisHydrogen |= graph.average(electrolysisHydrogen) > 0;
             sawCoalHydrogen |= graph.average(coalHydrogen) > 0;
         }
         var reagent = dissolution.tanks().get(GraphRecipes.SECOND_IN);
-        helper.assertTrue(group.batch != null && group.batch.process().inputs().get(reagent) == 100
+        helper.assertTrue(group.batch() != null && group.batch().process().inputs().get(reagent) == 100
               && dissolution.output().reserved() == 1_000,
               "Fluorite dissolution must reserve its product and charge a full batch of sulfuric acid");
         helper.assertTrue(sawElectrolysisHydrogen && sawCoalHydrogen && graph.nodes.get(17).input().amount() > 100,
               "The hydrogen outlet must retain gas from electrolysis and coal gasification");
-        var savedBatch = group.batch.state();
+        var savedBatch = group.batch().state();
         var registries = level.registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(9);
-        var batch = reloaded.devices().groups().iterator().next().batch;
+        var batch = reloaded.devices().groups().iterator().next().batch();
         helper.assertTrue(batch != null && batch.state().equals(savedBatch)
               && batch.process().inputs().get(reloaded.tanks().get(GraphRecipes.SECOND_IN)) == 100L
               && reloaded.output().reserved() == 1_000, "Saved dissolution lost reagent accounting or progress");

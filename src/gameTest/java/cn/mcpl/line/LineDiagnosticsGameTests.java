@@ -116,7 +116,7 @@ public final class LineDiagnosticsGameTests {
             var unpacked = ItemStack.STREAM_CODEC.decode(bytes);
             helper.assertTrue(products > 0, "The full fixture did not produce output");
             helper.assertTrue(line.graph.nodes.values().stream().filter(node -> node.devices() != null)
-                  .anyMatch(node -> node.devices().groups().stream().anyMatch(group -> group.batch != null)),
+                  .anyMatch(node -> node.devices().groups().stream().anyMatch(group -> group.batch() != null)),
                   "The full fixture has no in-progress batch at pack time");
             var packedData = packed.get(DataComponents.CUSTOM_DATA);
             var unpackedData = unpacked.get(DataComponents.CUSTOM_DATA);

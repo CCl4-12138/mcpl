@@ -537,7 +537,7 @@ public final class TankContainerGameTests {
         line.battery.add(line.battery.capacity(), false);
         line.graph.tick(line, helper.getLevel());
         var group = machine.devices().groups().iterator().next();
-        var batch = group.batch;
+        var batch = group.batch();
         helper.assertTrue(batch != null && batch.remaining() == 1 && ethene.amount() == 70 && ethene.reserved() == produced,
               "Reaction did not start with a reserved chemical output");
 
@@ -547,11 +547,11 @@ public final class TankContainerGameTests {
         helper.assertTrue(LineRecovery.graphDump(line, selection, 0, 70).equals("mcpl.ok.dumped"),
               "Could not dump the existing reaction byproduct");
         line.graph.tick(line, helper.getLevel());
-        helper.assertTrue(group.batch == batch && batch.state().equals(progress) && ethene.amount() == 0 && ethene.reserved() == produced,
+        helper.assertTrue(group.batch() == batch && batch.state().equals(progress) && ethene.amount() == 0 && ethene.reserved() == produced,
               "Dumping stock changed the paused batch or released its reservation");
         line.togglePause();
         for (int tick = 0; tick <= batch.period(); tick++) line.graph.tick(line, helper.getLevel());
-        helper.assertTrue(group.batch == null && ethene.amount() == produced && ethene.reserved() == 0
+        helper.assertTrue(group.batch() == null && ethene.amount() == produced && ethene.reserved() == 0
               && machine.output().amount() == operation.outputs().get(GraphDefinition.OUT),
               "The resumed batch did not settle both of its outputs exactly once");
         helper.succeed();

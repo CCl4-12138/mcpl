@@ -1,4 +1,4 @@
-package cn.mcpl.line;
+package cn.mcpl.line.device;
 
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
@@ -14,58 +14,58 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 /** 管理工厂等级安装器库存，预留设备组并推进整批工厂转级。 */
-final class FactoryInstallers {
-    static final int INSTALL_TICKS = SharedConstants.TICKS_PER_SECOND;
+public final class FactoryInstallers {
+    public static final int INSTALL_TICKS = SharedConstants.TICKS_PER_SECOND;
     /** 记录被预留的设备组及本批将升级的台数。 */
     record Target(int group, int count) {}
 
-    private final LineBlockEntity host;
+    private final Runnable changed;
     private final DeviceBay devices;
-    final Type type;
+    private final Type type;
     private int from;
     private int stock;
     private List<Target> planned = List.of();
     private int progress;
     private String status = "";
 
-    FactoryInstallers(LineBlockEntity host, DeviceBay devices, Type type) {
-        this.host = host;
+    FactoryInstallers(Runnable changed, DeviceBay devices, Type type) {
+        this.changed = changed;
         this.devices = devices;
         this.type = type;
     }
 
-    int from() { return from; }
-    int stock() { return stock; }
-    boolean busy() { return !planned.isEmpty(); }
-    String status() { return status; }
-    int progress() { return progress; }
-    int plannedCount() { return planned.stream().mapToInt(Target::count).sum(); }
-    int free() { return stock - plannedCount(); }
-    ItemStack withdrawalStack() {
+    public int from() { return from; }
+    public int stock() { return stock; }
+    public boolean busy() { return !planned.isEmpty(); }
+    public String status() { return status; }
+    public int progress() { return progress; }
+    public int plannedCount() { return planned.stream().mapToInt(Target::count).sum(); }
+    public int free() { return stock - plannedCount(); }
+    public ItemStack withdrawalStack() {
         return new ItemStack(MekDevices.factoryInstaller(from), free() > 0 ? free() : stock);
     }
 
-    boolean holds(DeviceBay.Group group) {
-        return group.batch == null && planned.stream().anyMatch(entry -> entry.group() == group.id());
+    public boolean holds(DeviceBay.Group group) {
+        return group.batch() == null && planned.stream().anyMatch(entry -> entry.group() == group.id());
     }
 
-    int deposit(ItemStack source) {
+    public int deposit(ItemStack source) {
         int tier = type.installerSource(source);
         if (tier < 0 || (stock != 0 && from != tier)) return 0;
         int count = Math.min(source.getCount(), source.getMaxStackSize() - stock);
         if (count > 0) {
             from = tier;
             stock += count;
-            host.setChanged();
+            changed.run();
         }
         return count;
     }
 
-    void withdraw(int count) {
+    public void withdraw(int count) {
         if (count <= 0 || count > withdrawalStack().getCount()) throw new IllegalArgumentException("Invalid installer withdrawal");
         if (count > free()) clearBatch();
         stock -= count;
-        host.setChanged();
+        changed.run();
     }
 
     private List<Target> batchTargets() {
@@ -92,7 +92,7 @@ final class FactoryInstallers {
         status = "";
     }
 
-    void tick() {
+    public void tick() {
         if (!busy()) {
             if (stock == 0) {
                 status = "";
@@ -107,27 +107,27 @@ final class FactoryInstallers {
                 status = "mcpl.factory.no_candidates";
                 return;
             }
-            host.setChanged();
+            changed.run();
         }
-        if (planned.stream().anyMatch(target -> devices.groups.get(target.group()).idle() < target.count())) {
+        if (planned.stream().anyMatch(target -> devices.group(target.group()).idle() < target.count())) {
             status = "mcpl.ok.queued";
             return;
         }
         if (progress < INSTALL_TICKS) {
             progress++;
             status = "";
-            host.setChanged();
+            changed.run();
             if (progress < INSTALL_TICKS) return;
         }
         status = devices.convertFactoryGroups(type, planned, from);
         if (status.equals("mcpl.ok.factory_converted")) {
             stock -= plannedCount();
             clearBatch();
-            host.setChanged();
+            changed.run();
         }
     }
 
-    CompoundTag save() {
+    public CompoundTag save() {
         CompoundTag data = new CompoundTag();
         data.putInt("source_tier", from);
         data.putInt("stock", stock);
@@ -143,7 +143,7 @@ final class FactoryInstallers {
         return data;
     }
 
-    void load(CompoundTag data) {
+    public void load(CompoundTag data) {
         from = data.getInt("source_tier");
         stock = data.getInt("stock");
         if (stock == 0) from = 0;
@@ -156,7 +156,7 @@ final class FactoryInstallers {
         for (Tag raw : data.getList("targets", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
             var target = new Target(entry.getInt("group"), entry.getInt("count"));
-            var group = devices.groups.get(target.group());
+            var group = devices.group(target.group());
             if (!seen.add(target.group()) || group == null || group.spec().tier() != from
                   || target.count() <= 0 || target.count() > group.count()) {
                 throw new IllegalArgumentException("Invalid saved factory conversion target");

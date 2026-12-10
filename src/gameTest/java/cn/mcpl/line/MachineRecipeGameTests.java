@@ -64,7 +64,7 @@ public final class MachineRecipeGameTests {
         line.battery.add(line.battery.capacity(), false);
         graph.tick(line, world);
         var group = node.devices().groups().iterator().next();
-        var oldBatch = group.batch;
+        var oldBatch = group.batch();
         helper.assertTrue(oldBatch != null && oldBatch.process().inputs().get(node.input()) == 3
               && node.output().reserved() == 4, "The original recipe should be in progress");
 
@@ -78,14 +78,14 @@ public final class MachineRecipeGameTests {
         try {
             manager.replaceRecipes(remaining);
             for (int tick = 0; tick <= oldBatch.period(); tick++) graph.tick(line, world);
-            helper.assertTrue(group.batch == null && node.input().amount() == 7 && graph.portTank(3).amount() == 4,
+            helper.assertTrue(group.batch() == null && node.input().amount() == 7 && graph.portTank(3).amount() == 4,
                   "The removed recipe should finish its reserved batch while new work waits");
             helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("recipe"),
                   "Missing recipe was not visible");
             remaining.add(new net.minecraft.world.item.crafting.RecipeHolder<>(id, replacement));
             manager.replaceRecipes(remaining);
             graph.tick(line, world);
-            helper.assertTrue(group.batch != null && node.input().amount() == 5 && node.output().reserved() == 5
+            helper.assertTrue(group.batch() != null && node.input().amount() == 5 && node.output().reserved() == 5
                   && graph.portTank(3).amount() == 4, "The fresh batch did not use the new recipe quantities");
         } finally {
             manager.replaceRecipes(recipes);
@@ -136,21 +136,21 @@ public final class MachineRecipeGameTests {
         var solarGroup = activator.devices().groups().iterator().next();
         // Use a one-operation batch with one effective tick already recorded.
         activator.input().insert(1, false);
-        solarGroup.batch = Batch.start(Work.pair(activator.input(), 1, activator.output(), 1), 1, 2, 0);
-        solarGroup.batch.advance(1, 2);
+        solarGroup.setBatch(Batch.start(Work.pair(activator.input(), 1, activator.output(), 1), 1, 2, 0));
+        solarGroup.batch().advance(1, 2);
         level.setDayTime(18000);
         level.updateSkyBrightness();
         line.graph.tick(line, level);
         level.setDayTime(6000);
         level.updateSkyBrightness();
         helper.assertTrue(separator.output().amount() == 0, "A full oxygen tank did not stop electrolysis");
-        helper.assertTrue(solarGroup.batch != null && activator.output().amount() == 0, "The night cycle advanced a solar batch");
+        helper.assertTrue(solarGroup.batch() != null && activator.output().amount() == 0, "The night cycle advanced a solar batch");
         var ports = new java.util.ArrayList<>(separate.ports());
         ports.set(2, new GraphDefinition.Port(GraphRecipes.SECONDARY, false, oxygen, true));
         nodes.set(0, new GraphDefinition.Node(separate.id(), separate.kind(), ports, separate.recipe(), "", separate.x(), separate.y(), separate.machine()));
         line.replaceGraph(new GraphDefinition("Chemical nodes", nodes, links));
         for (int tick = 0; tick < 12; tick++) line.graph.tick(line, level);
-        helper.assertTrue(line.graph.portTank(5).amount() > 0 && solarGroup.batch == null
+        helper.assertTrue(line.graph.portTank(5).amount() > 0 && solarGroup.batch() == null
               && secondary.amount() == secondary.capacity(), "Expected D-T production with unchanged stored oxygen after unblocking");
         helper.succeed();
     }
@@ -203,10 +203,10 @@ public final class MachineRecipeGameTests {
               "The configured inlets must accept both native ingredients");
         line.battery.add(line.battery.capacity(), false);
         line.graph.tick(line, level);
-        helper.assertTrue(factory.batch != null && factory.batch.participants() == 3
-              && factory.batch.process().inputs().get(state.tanks().get(GraphRecipes.SECOND_IN)) == charge,
+        helper.assertTrue(factory.batch() != null && factory.batch().participants() == 3
+              && factory.batch().process().inputs().get(state.tanks().get(GraphRecipes.SECOND_IN)) == charge,
               "Each factory lane must reserve exactly its full-cycle native chemical charge");
-        int period = factory.batch.period();
+        int period = factory.batch().period();
         for (int tick = 0; tick <= period; tick++) line.graph.tick(line, level);
         var product = outlet.extractItem(0, 64, false);
         helper.assertTrue(product.getCount() == 3 && ItemStack.isSameItemSameComponents(product, result.item())
@@ -255,14 +255,14 @@ public final class MachineRecipeGameTests {
         line.battery.add(line.battery.capacity(), false);
         line.graph.tick(line, level);
         var group = state.devices().groups().iterator().next();
-        helper.assertTrue(group.batch == null && mainStore.amount() == 3, "A combiner must wait for its second ingredient");
+        helper.assertTrue(group.batch() == null && mainStore.amount() == 3, "A combiner must wait for its second ingredient");
         var intake = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
         var cobble = new ItemStack(Items.COBBLESTONE, 3);
         int target = java.util.stream.IntStream.range(0, intake.getSlots()).filter(slot -> intake.isItemValid(slot, cobble)).findFirst().orElseThrow();
         helper.assertTrue(intake.insertItem(target, cobble, false).isEmpty(), "The shared face must accept the second ingredient");
         line.graph.tick(line, level);
-        helper.assertTrue(group.batch != null && group.batch.participants() == 3
-              && group.batch.process().inputs().keySet().equals(Set.of(mainStore, extraStore)),
+        helper.assertTrue(group.batch() != null && group.batch().participants() == 3
+              && group.batch().process().inputs().keySet().equals(Set.of(mainStore, extraStore)),
               "All three lanes must reserve from both independent buffers");
 
         var copy = new BlockPos(3, 1, 1);
@@ -270,7 +270,7 @@ public final class MachineRecipeGameTests {
         LineBlockEntity restored = helper.getBlockEntity(copy);
         restored.loadWithComponents(line.saveCustomOnly(level.registryAccess()), level.registryAccess());
         helper.assertTrue(!restored.frozen(), "The two-port batch must load from saved data");
-        for (int tick = 0; tick <= group.batch.period(); tick++) restored.graph.tick(restored, level);
+        for (int tick = 0; tick <= group.batch().period(); tick++) restored.graph.tick(restored, level);
         var result = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
         helper.assertTrue(result.is(Items.GRAVEL) && result.getCount() == 3 && mainStore != extraStore,
               "Both restored ingredient reservations must produce exactly three gravel");
@@ -309,12 +309,12 @@ public final class MachineRecipeGameTests {
         long stored = line.battery.stored();
         line.graph.tick(line, level);
         var group = state.devices().groups().iterator().next();
-        helper.assertTrue(group.batch == null && state.input().amount() == 9 && line.battery.stored() == stored,
+        helper.assertTrue(group.batch() == null && state.input().amount() == 9 && line.battery.stored() == stored,
               "A full secondary output must block the sawmill without consuming materials or energy");
         secondary.extract(secondary.amount(), false);
         externalSecondary.extract(externalSecondary.amount(), false);
         line.graph.tick(line, level);
-        helper.assertTrue(group.batch != null && group.batch.participants() == 3 && primary.reserved() == 18 && secondary.reserved() == 9,
+        helper.assertTrue(group.batch() != null && group.batch().participants() == 3 && primary.reserved() == 18 && secondary.reserved() == 9,
               "All lanes must reserve both fixed outputs");
         var rates = GraphCapacity.estimates(line, state);
         helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate == rates.get(GraphDefinition.OUT).rate * 0.5,
@@ -327,7 +327,7 @@ public final class MachineRecipeGameTests {
         helper.assertTrue(!restored.frozen(), "Could not restore in-progress sawmill");
         var restoredState = restored.graph.nodes.get(2);
         var restoredSecondary = restoredState.tanks().get(GraphRecipes.SECONDARY);
-        var resumed = restoredState.devices().groups().iterator().next().batch;
+        var resumed = restoredState.devices().groups().iterator().next().batch();
         helper.assertTrue(resumed != null && restoredState.output().reserved() == 18 && restoredSecondary.reserved() == 9,
               "Reloading must preserve both output reservations");
         for (int tick = 0; tick <= resumed.period() * 4 + 2; tick++) restored.graph.tick(restored, level);
@@ -460,12 +460,12 @@ public final class MachineRecipeGameTests {
               "The native input item and antimatter must be accepted");
         var group = node.devices().groups().iterator().next();
         line.graph.tick(line, level);
-        helper.assertTrue(group.batch == null && node.input().amount() == 2
+        helper.assertTrue(group.batch() == null && node.input().amount() == 2
               && node.tanks().get(GraphRecipes.SECOND_IN).amount() == 8, "Power starvation must leave both inputs intact");
         long cost = MekDevices.stepCost(type, group.spec());
         line.battery.add(cost * 4 * operations, false);
         for (int tick = 0; tick < 7; tick++) line.graph.tick(line, level);
-        var batch = group.batch;
+        var batch = group.batch();
         helper.assertTrue(batch != null && batch.period() == 1_000 && batch.stepCost() == cost && line.battery.stored() == 0
               && batch.state().buckets().equals(java.util.Map.of(4, operations)) && node.output().amount() == 0,
               "The diamond batch must take the declared 1000 ticks and pause after exactly four paid steps per operation");

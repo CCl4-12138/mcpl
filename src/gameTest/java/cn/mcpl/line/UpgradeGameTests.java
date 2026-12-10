@@ -7,6 +7,7 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.applyUpgrades;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 import static cn.mcpl.line.menu.LineMenuTestAccess.upgradeRequest;
+import static cn.mcpl.line.LineTestFixtures.firstGroup;
 
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
@@ -67,12 +68,12 @@ public final class UpgradeGameTests {
               && bay.deposit(Type.PUMP, Upgrade.FILTER, new ItemStack(filter, 4)) == 4,
               "Reload lost the shortage or could not fund the saved target");
         bay.finishMaintenance();
-        var filtered = bay.groups.firstEntry().getValue();
+        var filtered = firstGroup(bay);
         helper.assertTrue(filtered.count() == 20 && filtered.spec().filter() && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 0,
               "Funding the target did not apply all 20 filters exactly once");
         pump.input().insert(40_000, false);
-        filtered.batch = Batch.start(Work.pair(pump.input(), 1_000, pump.output(), 1), 20, 1, 0);
-        helper.assertTrue(filtered.batch != null
+        filtered.setBatch(Batch.start(Work.pair(pump.input(), 1_000, pump.output(), 1), 20, 1, 0));
+        helper.assertTrue(filtered.batch() != null
               && bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed, 21)) == 21
               && bay.planNodeAllocation(Type.PUMP, 20, Upgrade.SPEED, 1).equals("mcpl.ok.queued")
               && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 21,
@@ -81,15 +82,15 @@ public final class UpgradeGameTests {
         helper.assertTrue(bay.missing(bay.allocation(Upgrade.SPEED)) == 1 && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
               "Withdrawing pending stock must refresh the shortage without changing active upgrades");
         bay.finishMaintenance();
-        helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch.remaining() == 20, "Queued upgrades changed the current batch");
-        filtered.batch.advance(20, 1);
-        filtered.batch = null;
+        helper.assertTrue(filtered.spec().speed() == 0 && filtered.batch().remaining() == 20, "Queued upgrades changed the current batch");
+        filtered.batch().advance(20, 1);
+        filtered.setBatch(null);
         bay.finishMaintenance();
         helper.assertTrue(bay.allocation(Upgrade.SPEED) != null && bay.allocated(Type.PUMP, Upgrade.SPEED) == 0,
               "The plan applied without its missing stock");
         bay.deposit(Type.PUMP, Upgrade.SPEED, new ItemStack(speed));
         bay.finishMaintenance();
-        var active = bay.groups.firstEntry().getValue();
+        var active = firstGroup(bay);
         pump.input().extract(pump.input().amount(), false);
         pump.output().extract(pump.output().amount(), false);
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
@@ -176,9 +177,9 @@ public final class UpgradeGameTests {
         bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 6));
         bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy));
         node.input().insert(4_000, false);
-        var active = bay.groups.firstEntry().getValue();
-        active.batch = Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 4, 1, 0);
-        helper.assertTrue(active.batch != null, "Could not start the running batch");
+        var active = firstGroup(bay);
+        active.setBatch(Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 4, 1, 0));
+        helper.assertTrue(active.batch() != null, "Could not start the running batch");
 
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var position = line.getBlockPos().getCenter();
@@ -216,9 +217,9 @@ public final class UpgradeGameTests {
         planned.finishMaintenance();
         helper.assertTrue(planned.allocated(type, Upgrade.SPEED) == 0 && planned.allocated(type, Upgrade.FILTER) == 4,
               "A funded plan changed the active batch");
-        var running = planned.groups.firstEntry().getValue();
-        running.batch.advance(4, 1);
-        running.batch = null;
+        var running = firstGroup(planned);
+        running.batch().advance(4, 1);
+        running.setBatch(null);
         planned.finishMaintenance();
         helper.assertTrue(!planned.upgradeMaintenancePending() && reloaded.output().amount() == 4 && planned.count() == 4
               && planned.allocated(type, Upgrade.SPEED) == 4 && planned.withdrawable(type, Upgrade.SPEED) == 2
@@ -293,8 +294,8 @@ public final class UpgradeGameTests {
               && bay.planNodeAllocation(type, 2, Upgrade.FILTER, 1).equals("mcpl.ok.maintained")
               && bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 1).equals("mcpl.ok.maintained"), "Could not power both filtered pumps");
         node.input().insert(2_000, false);
-        var group = bay.groups.firstEntry().getValue();
-        group.batch = Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 2, 1, 0);
+        var group = firstGroup(bay);
+        group.setBatch(Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 2, 1, 0));
         original.battery.add(original.battery.capacity(), false);
         long full = original.battery.stored();
         helper.assertTrue(bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 0).equals("mcpl.error.energy"),
@@ -306,7 +307,7 @@ public final class UpgradeGameTests {
               && original.battery.stored() == full && original.battery.capacity() == full,
               "Both upgrade actions must report the same shortfall without changing the battery or upgrades");
         helper.assertTrue(original.battery.spend(shortfall), "Could not use the excess energy");
-        helper.assertTrue(group.batch != null && bay.returnUpgrades(false).equals("mcpl.ok.queued")
+        helper.assertTrue(group.batch() != null && bay.returnUpgrades(false).equals("mcpl.ok.queued")
               && bay.returnUpgrades(true).equals("mcpl.ok.cancelled") && bay.allocated(type, Upgrade.ENERGY) == 2
               && bay.returnUpgrades(false).equals("mcpl.ok.queued"), "Taking upgrades changed an active batch or could not be withdrawn");
         var registries = helper.getLevel().registryAccess();
@@ -321,9 +322,9 @@ public final class UpgradeGameTests {
               && restored.battery.stored() == full && pending.withdrawable(type, Upgrade.ENERGY) == 0,
               "Recharging during queued maintenance must pause the return without losing stored energy or upgrades");
         restored.battery.spend(shortfall);
-        var running = pending.groups.firstEntry().getValue();
-        running.batch.advance(2, 1);
-        running.batch = null;
+        var running = firstGroup(pending);
+        running.batch().advance(2, 1);
+        running.setBatch(null);
         long capacityBefore = restored.battery.capacity();
         pending.finishMaintenance();
         helper.assertTrue(!pending.returningUpgrades() && pending.count() == 2

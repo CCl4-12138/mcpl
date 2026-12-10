@@ -247,7 +247,7 @@ public final class ControllerLifecycleGameTests {
               && machine.installers().deposit(new ItemStack(installer, 2)) == 2, "Could not prepare equipped factory and upgrades");
         machine.input().insert(10, false);
         machine.output().insert(8, false);
-        machine.devices().groups().iterator().next().batch = Batch.start(Work.pair(machine.input(), 3, machine.output(), 4), 2, 200, 1);
+        machine.devices().groups().iterator().next().setBatch(Batch.start(Work.pair(machine.input(), 3, machine.output(), 4), 2, 200, 1));
         helper.assertTrue(machine.input().amount() == 4, "The factory did not hold two unfinished batches");
         var towers = line.graph.nodes.get(6).towers();
         helper.assertTrue(towers.assemble(3, 1, null).equals("mcpl.ok.assembled")

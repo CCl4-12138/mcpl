@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.core.Work;

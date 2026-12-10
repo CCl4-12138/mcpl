@@ -4,7 +4,11 @@ import static cn.mcpl.line.LineTestFixtures.tickWithFullBattery;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.runInstallerBatch;
+import static cn.mcpl.line.LineTestFixtures.firstGroup;
+import static cn.mcpl.line.LineTestFixtures.lastGroup;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -90,9 +94,9 @@ public final class FactoryGameTests {
               "Input port did not accept the raw iron recipe material");
         line.battery.add(1_000_000, false);
         line.graph.tick(line, level);
-        var factory = bay.groups.lastEntry().getValue();
-        helper.assertTrue(bay.groups.firstEntry().getValue().batch.participants() == 1
-              && factory.batch.participants() == 3 && factory.idle() == 0 && node.output().reserved() == 16
+        var factory = lastGroup(bay);
+        helper.assertTrue(firstGroup(bay).batch().participants() == 1
+              && factory.batch().participants() == 3 && factory.idle() == 0 && node.output().reserved() == 16
               && line.battery.stored() == 1_000_000 - 4 * MekDevices.stepCost(Type.ENRICHER, basic),
               "Enrichment did not start 1 ordinary and 3 factory lanes");
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
@@ -100,7 +104,7 @@ public final class FactoryGameTests {
         McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
         var resumed = restored.graph.nodes.get(2);
         helper.assertTrue(!restored.frozen() && resumed.output().reserved() == 16
-              && resumed.devices().groups.lastEntry().getValue().spec().tier() == 1, "Factory grade or work was lost during packing");
+              && lastGroup(resumed.devices()).spec().tier() == 1, "Factory grade or work was lost during packing");
         int period = MekDevices.itemProcessingPeriod(basic);
         for (int tick = 0; tick < period; tick++) restored.graph.tick(restored, level);
         var outputs = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing()));
@@ -134,15 +138,15 @@ public final class FactoryGameTests {
               && node.devices().installShared(new ItemStack(item), 1, type).equals("mcpl.ok.installed"), "Could not admit the Extra factory");
         line.itemPort(RelativeSide.LEFT.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 33), false);
         tickWithFullBattery(line, helper.getLevel());
-        var group = node.devices().groups.firstEntry().getValue();
-        helper.assertTrue(group.channels() == 11 && group.batch != null && group.batch.participants() == 11,
+        var group = firstGroup(node.devices());
+        helper.assertTrue(group.channels() == 11 && group.batch() != null && group.batch().participants() == 11,
               "The absolute factory did not start eleven lanes");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var resumed = restored.graph.nodes.get(2);
-        helper.assertTrue(!restored.frozen() && resumed.devices().groups.firstEntry().getValue().batch.participants() == 11,
+        helper.assertTrue(!restored.frozen() && firstGroup(resumed.devices()).batch().participants() == 11,
               "Saving and reloading lost Extra equipment or its active lanes");
-        for (int tick = 0; tick < group.batch.period(); tick++) tickWithFullBattery(restored, helper.getLevel());
+        for (int tick = 0; tick < group.batch().period(); tick++) tickWithFullBattery(restored, helper.getLevel());
         var output = restored.itemPort(RelativeSide.RIGHT.getDirection(restored.facing())).extractItem(0, 64, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(output.getCount() == 44 && resumed.devices().forceStack(type, 5, 1, cursor::set).equals("mcpl.ok.force_removed")
@@ -151,7 +155,7 @@ public final class FactoryGameTests {
         helper.assertTrue(resumed.devices().installShared(new ItemStack(type.item(4)), 1, type).equals("mcpl.ok.installed")
               && resumed.installers().deposit(new ItemStack(MekDevices.factoryInstaller(4))) == 1, "The absolute installer could not enter the slot");
         runInstallerBatch(resumed.installers());
-        helper.assertTrue(resumed.devices().groups.firstEntry().getValue().spec().tier() == 5
+        helper.assertTrue(firstGroup(resumed.devices()).spec().tier() == 5
               && resumed.installers().stock() == 0, "The in-node installer did not promote an Ultimate factory to Absolute");
         helper.succeed();
     }
@@ -181,15 +185,15 @@ public final class FactoryGameTests {
         node.tanks().get(GraphRecipes.FLUID_IN).insert(2_000, false);
         node.tanks().get(GraphRecipes.SECOND_IN).insert(300, false);
         tickWithFullBattery(line, helper.getLevel());
-        var factory = node.devices().groups.firstEntry().getValue();
-        helper.assertTrue(factory.channels() == 3 && factory.batch != null && factory.batch.participants() == 3 && factory.batch.period() == 100,
+        var factory = firstGroup(node.devices());
+        helper.assertTrue(factory.channels() == 3 && factory.batch() != null && factory.batch().participants() == 3 && factory.batch().period() == 100,
               "The reaction factory did not reserve three complete native recipe operations");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var resumed = restored.graph.nodes.get(5);
-        helper.assertTrue(!restored.frozen() && resumed.devices().groups.firstEntry().getValue().batch.participants() == 3,
+        helper.assertTrue(!restored.frozen() && firstGroup(resumed.devices()).batch().participants() == 3,
               "Saving and reloading lost the reaction factory or its reserved operations");
-        for (int tick = 0; tick < factory.batch.period(); tick++) tickWithFullBattery(restored, helper.getLevel());
+        for (int tick = 0; tick < factory.batch().period(); tick++) tickWithFullBattery(restored, helper.getLevel());
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(restored.graph.portTank(6).amount() == 300 && restored.graph.portTank(7).amount() == 3,
               "The reaction factory did not produce both outputs");
@@ -251,15 +255,15 @@ public final class FactoryGameTests {
               "Stacking upgrades must not resize the ordinary or Extras processing slots");
         node.input().insert(135, false);
         tickWithFullBattery(line, helper.getLevel());
-        var factory = bay.groups.values().stream().filter(group -> group.spec().tier() == 5).findFirst().orElseThrow();
-        helper.assertTrue(factory.batch != null && factory.batch.participants() == 44 && factory.idle() == 0
+        var factory = bay.groups().stream().filter(group -> group.spec().tier() == 5).findFirst().orElseThrow();
+        helper.assertTrue(factory.batch() != null && factory.batch().participants() == 44 && factory.idle() == 0
               && node.output().reserved() == 180, "A single batch should process four work items in each of the eleven factory channels");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var resumed = restored.graph.nodes.get(2);
         helper.assertTrue(!restored.frozen() && resumed.output().reserved() == 180 && resumed.devices().allocated(type, upgrade) == 2,
               "Reloading lost the installed stack parts or the higher batch size");
-        for (int tick = 0; tick < factory.batch.period(); tick++) tickWithFullBattery(restored, helper.getLevel());
+        for (int tick = 0; tick < factory.batch().period(); tick++) tickWithFullBattery(restored, helper.getLevel());
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(restored.graph.portTank(3).amount() == 180,
               "The restored factory did not finish all the reserved work");
@@ -297,7 +301,7 @@ public final class FactoryGameTests {
         node.input().insert(3, false);
         line.battery.add(1_000_000, false);
         line.graph.tick(line, helper.getLevel());
-        helper.assertTrue(devices.groups().stream().anyMatch(group -> group.spec().tier() == 0 && group.batch != null), "The first ordinary group did not begin its batch");
+        helper.assertTrue(devices.groups().stream().anyMatch(group -> group.spec().tier() == 0 && group.batch() != null), "The first ordinary group did not begin its batch");
         var basicInstallers = new ItemStack(MekDevices.factoryInstaller(0), 2);
         helper.assertTrue(bay.deposit(basicInstallers) == 2, "Could not insert both installers");
         bay.tick();
@@ -320,10 +324,10 @@ public final class FactoryGameTests {
               && reloaded.devices().groups().stream().mapToInt(DeviceBay.Group::count).sum() == 3
               && reloaded.devices().allocated(type, Upgrade.SPEED) == 1,
               "Conversion lost equipment, material, or upgrades, or charged the wrong number of installers");
-        int firstBasic = reloaded.devices().groups.firstKey();
+        int firstBasic = firstGroup(reloaded.devices()).id();
         helper.assertTrue(resumed.deposit(new ItemStack(MekDevices.factoryInstaller(1))) == 1, "Could not insert the advanced installer");
         runInstallerBatch(resumed);
-        helper.assertTrue(reloaded.devices().groups.get(firstBasic).count() == 1
+        helper.assertTrue(reloaded.devices().group(firstBasic).count() == 1
               && reloaded.devices().groups().stream().anyMatch(group -> group.spec().tier() == 2 && group.spec().speed() == 0),
               "Advanced installer did not convert the first eligible basic group");
         helper.succeed();
@@ -345,7 +349,7 @@ public final class FactoryGameTests {
         int beforeSave = FactoryInstallers.INSTALL_TICKS - 1;
         for (int tick = 0; tick < beforeSave; tick++) node.installers().tick();
         helper.assertTrue(node.installers().progress() == beforeSave && node.installers().plannedCount() == 3
-              && node.installers().stock() == 3 && node.devices().groups.firstEntry().getValue().count() == 8,
+              && node.installers().stock() == 3 && firstGroup(node.devices()).count() == 8,
               "A batch must leave all three installers and all eight factories intact until the end of a single progress");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
@@ -367,7 +371,7 @@ public final class FactoryGameTests {
         smaller.installers().tick();
         helper.assertTrue(!smaller.installers().busy() && smaller.installers().stock() == 5
               && smaller.installers().withdrawalStack().getCount() == 5 && smaller.devices().groups().size() == 1
-              && smaller.devices().groups.firstEntry().getValue().spec().tier() == 2
+              && firstGroup(smaller.devices()).spec().tier() == 2
               && smaller.devices().count() == 3, "Only three installers should be spent when eight are supplied for three factories");
         helper.succeed();
     }

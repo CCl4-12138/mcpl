@@ -31,6 +31,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证产线图编辑、节点变更和换图时的库存保护。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GraphEditingGameTests {
@@ -301,7 +302,7 @@ public final class GraphEditingGameTests {
         line.battery.add(line.battery.capacity(), false);
         graph.tick(line, helper.getLevel());
         var group = recipe.devices().groups().iterator().next();
-        var batch = group.batch;
+        var batch = group.batch();
         long stock = recipe.input().amount();
         long reservation = recipe.output().reserved();
         helper.assertTrue(batch != null && reservation > 0, "The fixture must have reserved work");
@@ -311,7 +312,7 @@ public final class GraphEditingGameTests {
         line.replaceGraph(new GraphDefinition(definition.name(), definition.nodes(), links, definition.energyFaces(), definition.inferredPorts()));
         var retained = line.graph.nodes.get(2);
         helper.assertTrue(line.graph.definition.links().equals(links) && retained.devices() == recipe.devices()
-              && group.batch == batch && retained.input().amount() == stock && retained.output().reserved() == reservation,
+              && group.batch() == batch && retained.input().amount() == stock && retained.output().reserved() == reservation,
               "Applying link priorities must keep the installed machine, input stock and reserved work");
         var outlet = line.graph.portTank(3);
         for (int tick = 0; tick <= batch.period(); tick++) line.graph.tick(line, helper.getLevel());

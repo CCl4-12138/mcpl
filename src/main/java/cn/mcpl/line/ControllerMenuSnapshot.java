@@ -1,5 +1,7 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -118,13 +120,13 @@ final class ControllerMenuSnapshot {
             var upgrades = new CompoundTag();
             MekDevices.counts(group.spec()).forEach((upgrade, level) -> upgrades.putInt(upgrade.getSerializedName(), level));
             entry.put("effective_upgrades", upgrades);
-            if (group.batch != null) {
-                entry.putInt("participants", group.batch.participants());
-                entry.putInt("remaining", group.batch.remaining());
-                var progress = group.batch.state().buckets().keySet();
+            if (group.batch() != null) {
+                entry.putInt("participants", group.batch().participants());
+                entry.putInt("remaining", group.batch().remaining());
+                var progress = group.batch().state().buckets().keySet();
                 entry.putInt("progress_min", progress.stream().mapToInt(Integer::intValue).min().orElse(0));
                 entry.putInt("progress_max", progress.stream().mapToInt(Integer::intValue).max().orElse(0));
-                entry.putInt("period", group.batch.period());
+                entry.putInt("period", group.batch().period());
             }
             groups.add(entry);
         }

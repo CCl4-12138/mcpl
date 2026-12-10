@@ -7,6 +7,7 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.DeviceGroup;
@@ -442,7 +443,7 @@ public final class HighThroughputGameTests {
               "One tick must settle all 73,728 operations with exact water, products and energy");
         separator.input().insert(2L * operations, false);
         line.graph.tick(line, level);
-        var batch = reactor.devices().groups().iterator().next().batch;
+        var batch = reactor.devices().groups().iterator().next().batch();
         helper.assertTrue(separator.input().amount() == 0 && batch != null
               && line.graph.totalEnergyUsed() == cost * operations + batch.stepCost(),
               "The downstream chamber must advance in the same tick as another full separator batch");

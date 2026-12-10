@@ -1,5 +1,7 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
@@ -36,9 +38,9 @@ final class GraphMachine {
     GraphMachine(LineBlockEntity host, Node node) {
         this.host = host;
         Type device = node.machine().device();
-        devices = device == null ? null : new DeviceBay(host, device);
+        devices = device == null ? null : new DeviceBay(host.deviceHost(), device);
         towerRuntime = device == null ? new TowerRuntime(host.towerHost(), node.id()) : null;
-        installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
+        installers = device != null && device.supportsFactories() ? devices.createInstallers() : null;
     }
 
     boolean acceptsInput(Node node) {
@@ -90,8 +92,8 @@ final class GraphMachine {
             if (reason.equals("ready")) reason = "input";
             return;
         }
-        if (group.batch != null) {
-            queueProgress(node, group, null, group.batch.period(), 1, 0, power);
+        if (group.batch() != null) {
+            queueProgress(node, group, null, group.batch().period(), 1, 0, power);
             return;
         }
         if (operation == null || !GraphRecipes.eligiblePump(node, group.spec())) return;
@@ -106,8 +108,8 @@ final class GraphMachine {
     private void queueTimed(Node node, DeviceBay.Group group, Process process, GraphRecipes.Operation operation, Map<String, Tank> tanks,
           LinePower power) {
         var spec = group.spec();
-        if (group.batch != null) {
-            queueProgress(node, group, process, group.batch.period(), 1, 0, power);
+        if (group.batch() != null) {
+            queueProgress(node, group, process, group.batch().period(), 1, 0, power);
             return;
         }
         if (process == null) return;
@@ -128,7 +130,7 @@ final class GraphMachine {
     }
 
     private void queueProgress(Node node, DeviceBay.Group group, Process process, int period, long operations, long recipeEnergy, LinePower power) {
-        var batch = group.batch;
+        var batch = group.batch();
         if (batch == null && process == null) return;
         long cost;
         try {
@@ -146,12 +148,12 @@ final class GraphMachine {
             return;
         }
         power.request(node.id(), group.id(), cost, maximum, grant -> {
-            if (group.batch == null) {
+            if (group.batch() == null) {
                 int admitted = (int) process.limit(maximum);
                 if (admitted == 0) return;
-                group.batch = Batch.start(process, admitted, ticks, cost);
+                group.setBatch(Batch.start(process, admitted, ticks, cost));
             }
-            int steps = Math.min(grant, group.batch.remaining());
+            int steps = Math.min(grant, group.batch().remaining());
             if (host.battery.spend(Math.multiplyExact(cost, steps))) advance(group, steps, ticks);
         });
     }
@@ -175,8 +177,8 @@ final class GraphMachine {
 
     private void runActivation(DeviceBay.Group group, Process process, double rate) {
         if (!Double.isFinite(rate) || rate <= 0) return;
-        if (group.batch != null) {
-            advance(group, group.batch.remaining(), Work.ticks(rate));
+        if (group.batch() != null) {
+            advance(group, group.batch().remaining(), Work.ticks(rate));
         } else if (process != null) {
             var work = MachineWork.of(Machine.ACTIVATING, group.spec(), null);
             long lanes = group.theoreticalOperations(work.operationsPerChannel());
@@ -185,15 +187,15 @@ final class GraphMachine {
                 int count = (int) process.limit(Math.min(Integer.MAX_VALUE, lanes));
                 if (count == 0) return;
                 int period = Work.ticks(rate);
-                group.batch = Batch.start(process, count, period, 0);
+                group.setBatch(Batch.start(process, count, period, 0));
                 advance(group, count, period);
             }
         }
     }
 
     private void advance(DeviceBay.Group group, int steps, int period) {
-        group.batch.advance(steps, period);
-        if (group.batch.finished()) group.batch = null;
+        group.batch().advance(steps, period);
+        if (group.batch().finished()) group.setBatch(null);
         host.setChanged();
     }
 
@@ -235,8 +237,8 @@ final class GraphMachine {
         if (installers != null) state.put("installers", installers.save());
         ListTag batches = new ListTag();
         for (var group : devices.groups()) {
-            if (group.batch == null) continue;
-            var batch = BatchSaves.save(group.batch, tanks);
+            if (group.batch() == null) continue;
+            var batch = BatchSaves.save(group.batch(), tanks);
             batch.putInt("group", group.id());
             batches.add(batch);
         }
@@ -247,8 +249,8 @@ final class GraphMachine {
     void spillChemicals(CompoundTag state, java.util.function.DoubleConsumer release) {
         if (devices == null) return;
         state.getList("batches", Tag.TAG_COMPOUND).removeIf(raw -> {
-            var group = devices.groups.get(((CompoundTag) raw).getInt("group"));
-            double magnitude = ChemicalDisposal.heldRadiation(group.batch);
+            var group = devices.group(((CompoundTag) raw).getInt("group"));
+            double magnitude = ChemicalDisposal.heldRadiation(group.batch());
             if (magnitude <= 0) return false;
             release.accept(magnitude);
             return true;
@@ -263,10 +265,10 @@ final class GraphMachine {
         devices.load(state.getCompound("devices"));
         for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
             var entry = (CompoundTag) raw;
-            var group = devices.groups.get(entry.getInt("group"));
-            if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
+            var group = devices.group(entry.getInt("group"));
+            if (group == null || group.batch() != null) throw new IllegalArgumentException("Invalid graph batch group");
             int lanes = group.operationsFor(group.count());
-            group.batch = BatchSaves.load(entry, node, tanks, lanes);
+            group.setBatch(BatchSaves.load(entry, node, tanks, lanes));
         }
         var savedInstallers = state.getCompound("installers");
         if (installers != null) installers.load(savedInstallers);

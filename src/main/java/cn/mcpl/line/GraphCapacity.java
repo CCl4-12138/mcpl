@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;

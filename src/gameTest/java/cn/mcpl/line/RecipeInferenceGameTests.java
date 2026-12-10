@@ -128,7 +128,7 @@ public final class RecipeInferenceGameTests {
         helper.assertTrue(back.insertItem(0, new ItemStack(Items.COBBLESTONE), false).isEmpty(), "The second inlet rejected its feed");
         tickWithFullBattery(line, helper.getLevel());
         var unrelated = line.graph.nodes.get(4);
-        var batch = unrelated.devices().groups().iterator().next().batch;
+        var batch = unrelated.devices().groups().iterator().next().batch();
         helper.assertTrue(batch != null, "The second branch should already be processing");
         var previous = line.graph;
         helper.assertTrue(left.insertItem(0, new ItemStack(Items.GRAVEL), true).isEmpty() && line.graph == previous,
@@ -137,7 +137,7 @@ public final class RecipeInferenceGameTests {
               && line.graph.nodes.get(5).definition().inputItem().is(Items.SAND)
               && line.graph.nodes.get(6).definition().inputItem().is(Items.SAND), "Both destinations should follow the changed material");
         helper.assertTrue(line.graph.nodes.get(4).machine() == unrelated.machine()
-              && unrelated.devices().groups().iterator().next().batch == batch
+              && unrelated.devices().groups().iterator().next().batch() == batch
               && line.graph.nodes.get(7).definition().inputItem().is(Items.GRAVEL), "Independent in-flight work must stay on its current recipe");
 
         var merged = List.of(new GraphDefinition.Link(1, 3), new GraphDefinition.Link(2, 3), new GraphDefinition.Link(3, 5));

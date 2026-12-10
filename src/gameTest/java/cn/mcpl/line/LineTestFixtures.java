@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
@@ -7,6 +8,7 @@ import cn.mcpl.graph.GraphDefinition.RotaryMode;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import java.util.List;
 import java.util.Objects;
@@ -31,6 +33,12 @@ final class LineTestFixtures {
     static final ModConfigSpec.IntValue NODE_DEVICES = McplConfig.SPEC.getValues().get(List.of("devices", "maxDevicesPerNode"));
 
     static final ModConfigSpec.IntValue CONTROLLER_DEVICES = McplConfig.SPEC.getValues().get(List.of("devices", "maxDevicesPerController"));
+
+    static DeviceBay.Group firstGroup(DeviceBay devices) { return devices.groups().iterator().next(); }
+
+    static DeviceBay.Group lastGroup(DeviceBay devices) {
+        return devices.groups().stream().reduce((earlier, later) -> later).orElseThrow();
+    }
 
     /** 用控制器的正常入口打开服务端菜单，并让测试玩家持有该会话。 */
     static LineMenu openMenu(LineBlockEntity line, Player player) {

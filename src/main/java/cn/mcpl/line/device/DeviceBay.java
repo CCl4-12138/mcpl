@@ -1,9 +1,10 @@
-package cn.mcpl.line;
+package cn.mcpl.line.device;
 
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -14,14 +15,17 @@ import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.persistence.DeviceSpecSaves;
 import cn.mcpl.storage.ItemPlan;
-import java.util.Collection;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
 import mekanism.api.Upgrade;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -31,68 +35,98 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /** 管理节点已安装的设备，统一结算设备变更、升级库存和控制器电量。 */
-final class DeviceBay {
+public final class DeviceBay {
+    /** 设备仓可使用的装机额度、供电和缩容校验，由控制器提供。 */
+    public interface Host {
+        int deviceSlotsRemaining();
+        long deviceCapacity();
+        BlockPos position();
+        long batteryCapacity();
+        boolean energyFits(long capacity, long added);
+        long energyAbove(long capacity);
+        void updateBattery(long capacity, long added);
+        void shrinkBatteryAfterRemoval(long capacity);
+        boolean factoryConversionPending(DeviceBay bay);
+        Map<Tank, Long> deviceTankCapacities(DeviceBay bay, Map<Group, Integer> removals);
+        Component bufferShortfall(Tank tank, long excess);
+        void setChanged();
+    }
+
     static final int MAX_GROUPS = 32;
-    static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
+    public static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
           .filter(java.util.Objects::nonNull).toList();
-    final UpgradePool upgrades = new UpgradePool(NODE_TYPES);
+    private final UpgradePool upgrades = new UpgradePool(NODE_TYPES);
     private final EnumMap<Upgrade, UpgradeTarget> allocations = new EnumMap<>(Upgrade.class);
-    final TreeMap<Integer, Group> groups = new TreeMap<>();
-    private final LineBlockEntity host;
+    private final TreeMap<Integer, Group> groups = new TreeMap<>();
+    private final Collection<Group> groupsView = Collections.unmodifiableCollection(groups.values());
+    private final Host host;
     private final Type nodeDevice;
     private int nextId = 1;
     private boolean returningUpgrades;
     private long upgradeEnergyShortfall;
 
     /** 将相同配置的设备合为一组，并跟踪占用加工通道的批次。 */
-    static final class Group {
-        final DeviceGroup device;
-        Batch batch;
+    public static final class Group {
+        private final DeviceGroup device;
+        private @Nullable Batch batch;
 
         Group(DeviceGroup device) { this.device = device; }
-        int id() { return device.id(); }
-        int count() { return device.count(); }
-        int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
+        public int id() { return device.id(); }
+        public int count() { return device.count(); }
+        public int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
         int operationsPerDevice() {
             return Type.ACTIVATOR.key().equals(spec().type()) ? (int) Math.min(Integer.MAX_VALUE, MekDevices.solarParallelism(spec()))
                   : channels() * MekDevices.timedBatchOperations(spec());
         }
-        long theoreticalOperations(long operationsPerChannel) {
+        public long theoreticalOperations(long operationsPerChannel) {
             return Work.scaleOperations(operationsPerChannel, (long) count() * channels());
         }
-        int operationsFor(int machines) { return (int) Math.min(Integer.MAX_VALUE, (long) machines * operationsPerDevice()); }
-        int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), operationsPerDevice())); }
-        Spec spec() { return device.spec(); }
+        public int operationsFor(int machines) { return (int) Math.min(Integer.MAX_VALUE, (long) machines * operationsPerDevice()); }
+        public int idle() { return count() - (batch == null ? 0 : Math.ceilDiv(batch.participants(), operationsPerDevice())); }
+        public Spec spec() { return device.spec(); }
+
+        /** 返回当前在制批次，由节点调度推进。 */
+        public @Nullable Batch batch() { return batch; }
+
+        /** 更新节点已预留物料的批次引用，结算或取消批次后可清空。 */
+        public void setBatch(@Nullable Batch batch) { this.batch = batch; }
     }
 
-    DeviceBay(LineBlockEntity host, Type nodeDevice) {
+    public DeviceBay(Host host, Type nodeDevice) {
         this.host = host;
         this.nodeDevice = nodeDevice;
     }
 
-    boolean accepts(Type type) { return nodeDevice == type; }
+    public boolean accepts(Type type) { return nodeDevice == type; }
 
-    int deviceSlotsRemaining(int tier) {
+    public int deviceSlotsRemaining(int tier) {
         return Math.min(host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
     }
 
-    String installLimit(int tier, int count) {
+    public String installLimit(int tier, int count) {
         if (count > host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier)) return "mcpl.error.device_limit";
         return count > Math.max(0, McplConfig.nodeDeviceLimit() - count()) ? "mcpl.error.node_device_limit" : "";
     }
 
-    Collection<Group> groups() { return groups.values(); }
+    /** 按设备组编号迭代，调用方可以推进批次，设备组增减由设备仓负责。 */
+    public Collection<Group> groups() { return groupsView; }
 
-    SolarConditions.VariantRates solarRates(Level level) {
+    public @Nullable Group group(int id) { return groups.get(id); }
+
+    public boolean hasUnassignedUpgrades() { return !upgrades.save().isEmpty(); }
+
+    public FactoryInstallers createInstallers() { return new FactoryInstallers(host::setChanged, this, nodeDevice); }
+
+    public SolarConditions.VariantRates solarRates(Level level) {
         boolean standard = false;
         boolean large = false;
         for (var group : groups()) {
             if (group.spec().large()) large = true;
             else standard = true;
         }
-        return SolarConditions.measureVariants(level, host.getBlockPos(), standard, large);
+        return SolarConditions.measureVariants(level, host.position(), standard, large);
     }
-    int allocated(Type type, Upgrade upgrade) {
+    public int allocated(Type type, Upgrade upgrade) {
         int total = 0;
         for (Group group : groups()) {
             if (group.spec().type().equals(type.key())) total += UpgradePool.count(group.spec(), upgrade) * group.count();
@@ -100,21 +134,21 @@ final class DeviceBay {
         return total;
     }
 
-    int held(Type type, Upgrade upgrade) {
+    public int held(Type type, Upgrade upgrade) {
         return allocated(type, upgrade) + upgrades.available(type, upgrade);
     }
 
-    UpgradeTarget allocation(Upgrade upgrade) { return allocations.get(upgrade); }
+    public UpgradeTarget allocation(Upgrade upgrade) { return allocations.get(upgrade); }
 
-    long missing(UpgradeTarget target) {
+    public long missing(UpgradeTarget target) {
         return Math.max(0, target.required() - held(nodeDevice, target.upgrade()));
     }
 
-    int withdrawable(Type type, Upgrade upgrade) {
+    public int withdrawable(Type type, Upgrade upgrade) {
         return upgrades.available(type, upgrade);
     }
 
-    int deposit(Type type, Upgrade upgrade, ItemStack source) {
+    public int deposit(Type type, Upgrade upgrade, ItemStack source) {
         if (!type.supports(upgrade) || !ItemStack.isSameItemSameComponents(new ItemStack(MekDevices.upgradeItems().get(upgrade)), source)) return 0;
         int inserted = Math.min(source.getCount(), Math.max(0, UpgradePool.MAX_HELD - held(type, upgrade)));
         if (inserted != 0) {
@@ -124,17 +158,17 @@ final class DeviceBay {
         return inserted;
     }
 
-    void withdraw(Type type, Upgrade upgrade, int count) {
+    public void withdraw(Type type, Upgrade upgrade, int count) {
         if (count <= 0 || count > withdrawable(type, upgrade)) throw new IllegalArgumentException("Invalid upgrade withdrawal");
         upgrades.change(type, upgrade, -count);
         host.setChanged();
     }
 
-    String planNodeAllocation(Type type, int count, Upgrade upgrade, int level) {
+    public String planNodeAllocation(Type type, int count, Upgrade upgrade, int level) {
         return planNodeAllocations(type, List.of(new UpgradeTarget(upgrade, count, level)));
     }
 
-    String planNodeAllocations(Type type, List<UpgradeTarget> targets) {
+    public String planNodeAllocations(Type type, List<UpgradeTarget> targets) {
         if (pendingFactoryConversion() || returningUpgrades) return "mcpl.error.maintenance";
         if (!accepts(type) || targets.isEmpty()) return "mcpl.error.selection";
         var changes = new EnumMap<Upgrade, UpgradeTarget>(Upgrade.class);
@@ -153,15 +187,15 @@ final class DeviceBay {
         return status;
     }
 
-    void cancelAllocations() {
+    public void cancelAllocations() {
         if (allocations.isEmpty()) return;
         allocations.clear();
         host.setChanged();
     }
 
-    boolean upgradeMaintenancePending() { return returningUpgrades || !allocations.isEmpty(); }
+    public boolean upgradeMaintenancePending() { return returningUpgrades || !allocations.isEmpty(); }
 
-    String returnUpgrades(boolean cancel) {
+    public String returnUpgrades(boolean cancel) {
         if (cancel) {
             if (!returningUpgrades) return "mcpl.error.selection";
             returningUpgrades = false;
@@ -178,8 +212,8 @@ final class DeviceBay {
         return status;
     }
 
-    boolean returningUpgrades() { return returningUpgrades; }
-    long upgradeEnergyShortfall() { return upgradeEnergyShortfall; }
+    public boolean returningUpgrades() { return returningUpgrades; }
+    public long upgradeEnergyShortfall() { return upgradeEnergyShortfall; }
 
     private String finishUpgradeReturn() {
         String status = applyUpgradePlan(DeviceUpgradePlan.returnAll(nodeDevice, groups()), true);
@@ -195,16 +229,16 @@ final class DeviceBay {
               && machines > 0 && target.count() >= 0 && target.count() <= machines;
     }
 
-    int eligible(Upgrade upgrade) {
+    public int eligible(Upgrade upgrade) {
         return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)).mapToInt(Group::count).sum();
     }
 
-    int qualified(Upgrade upgrade) {
+    public int qualified(Upgrade upgrade) {
         return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)
               && MekDevices.eligibleForEmpowered(group.spec(), upgrade)).mapToInt(Group::count).sum();
     }
 
-    String allocationStatus() { return tryAllocations(false); }
+    public String allocationStatus() { return tryAllocations(false); }
 
     private String tryAllocations(boolean apply) {
         if (allocations.isEmpty()) return "";
@@ -226,7 +260,7 @@ final class DeviceBay {
                 return "mcpl.error.limit";
             }
             long capacity = projection.capacity();
-            if (capacity < host.battery.capacity() && !host.energyFits(capacity, 0)) {
+            if (capacity < host.batteryCapacity() && !host.energyFits(capacity, 0)) {
                 if (apply) upgradeEnergyShortfall = host.energyAbove(capacity);
                 return "mcpl.error.energy";
             }
@@ -240,7 +274,7 @@ final class DeviceBay {
                 }
                 plan.departing().forEach(this::decrease);
                 for (var move : plan.moves()) add(move.destination(), move.count(), find(move.destination()));
-                host.battery.setCapacity(capacity);
+                host.updateBattery(capacity, 0);
             }
             return "";
         } catch (ArithmeticException e) {
@@ -248,13 +282,13 @@ final class DeviceBay {
         }
     }
 
-    boolean waitingForMaintenance(Group group) {
+    public boolean waitingForMaintenance(Group group) {
         if (group.batch != null) return false;
         return returningUpgrades ? upgradeEnergyShortfall == 0 && !MekDevices.counts(group.spec()).isEmpty()
               : allocationStatus().equals("mcpl.ok.queued");
     }
 
-    String installShared(ItemStack source, int count, Type expected) {
+    public String installShared(ItemStack source, int count, Type expected) {
         if (!accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         if (returningUpgrades) return "mcpl.error.maintenance";
@@ -295,8 +329,7 @@ final class DeviceBay {
             if (!host.energyFits(capacity, moved)) return "mcpl.error.energy";
             stockChanges.forEach((kind, change) -> upgrades.change(expected, kind, change));
             allocations.putAll(updated);
-            host.battery.setCapacity(capacity);
-            host.battery.add(moved, false);
+            host.updateBattery(capacity, moved);
             add(target, count, destination);
             host.setChanged();
             return "mcpl.ok.installed";
@@ -318,20 +351,20 @@ final class DeviceBay {
         return Math.max(0, level);
     }
 
-    String forceStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
+    public String forceStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
         return forceStack(type, tier, count, false, receive);
     }
 
-    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive) {
+    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive) {
         return forceStack(type, tier, count, half, receive, ignored -> {});
     }
 
-    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
+    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
         return forceStack(type, tier, count, half, receive, explain, null);
     }
 
     /** 先预演物品接收和节点缩容，全部可行时才结算；失败时背包、光标及节点状态不变。 */
-    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
+    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
           @Nullable ItemPlan backpack) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!accepts(type)) return "mcpl.error.node_machine";
@@ -363,8 +396,7 @@ final class DeviceBay {
 
     /** 按已通过校验的方案缩容、收回升级并退料，保持仍能由剩余通道继续加工的批次。 */
     private void applyRemoval(Type type, DeviceRemovalPlan.Ready plan) {
-        host.discardEnergyAbove(plan.energyCapacity());
-        host.battery.setCapacity(plan.energyCapacity());
+        host.shrinkBatteryAfterRemoval(plan.energyCapacity());
         plan.removals().forEach((group, removed) -> {
             if (group.batch != null) {
                 group.batch.limitParticipants(group.operationsFor(group.count() - removed));
@@ -378,8 +410,7 @@ final class DeviceBay {
     }
 
     private boolean pendingFactoryConversion() {
-        var installers = host.installersFor(this);
-        return installers != null && installers.busy();
+        return host.factoryConversionPending(this);
     }
 
     String convertFactoryGroups(Type type, List<FactoryInstallers.Target> plan, int from) {
@@ -412,7 +443,7 @@ final class DeviceBay {
             if (!host.energyFits(capacity, 0)) return "mcpl.error.energy";
             for (var change : changes) decrease(change.source(), change.count());
             for (var change : changes) add(change.destination(), change.count(), find(change.destination()));
-            host.battery.setCapacity(capacity);
+            host.updateBattery(capacity, 0);
             host.setChanged();
             return "mcpl.ok.factory_converted";
         } catch (ArithmeticException e) {
@@ -420,7 +451,7 @@ final class DeviceBay {
         }
     }
 
-    void finishMaintenance() {
+    public void finishMaintenance() {
         if (returningUpgrades) {
             finishUpgradeReturn();
             return;
@@ -446,15 +477,15 @@ final class DeviceBay {
         if (group.count() == 0) groups.remove(group.id());
     }
 
-    int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
+    public int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
 
-    int deviceSlotsUsed() {
+    public int deviceSlotsUsed() {
         return groups.values().stream().mapToInt(group -> group.count() * MekDevices.deviceWeight(group.spec().tier())).sum();
     }
 
     long capacity() { return host.deviceCapacity(); }
 
-    long addedCapacity() {
+    public long addedCapacity() {
         long capacity = 0;
         for (Group group : groups()) {
             capacity = Math.addExact(capacity, Math.multiplyExact(MekDevices.type(group.spec().type()).capacity(group.spec()), group.count()));
@@ -462,7 +493,7 @@ final class DeviceBay {
         return capacity;
     }
 
-    CompoundTag save() {
+    public CompoundTag save() {
         CompoundTag data = new CompoundTag();
         CompoundTag availableUpgrades = upgrades.save();
         if (!availableUpgrades.isEmpty()) data.put("upgrade_pool", availableUpgrades);
@@ -487,7 +518,7 @@ final class DeviceBay {
         return data;
     }
 
-    void load(CompoundTag data) {
+    public void load(CompoundTag data) {
         if (data.contains("upgrade_pool") && !data.contains("upgrade_pool", Tag.TAG_COMPOUND)) {
             throw new IllegalArgumentException("Invalid upgrade pool data");
         }

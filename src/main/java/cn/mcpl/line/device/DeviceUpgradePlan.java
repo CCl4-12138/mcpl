@@ -1,9 +1,9 @@
-package cn.mcpl.line;
+package cn.mcpl.line.device;
 
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.line.DeviceBay.Group;
+import cn.mcpl.line.device.DeviceBay.Group;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.ArrayList;

@@ -1,5 +1,7 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Process;
@@ -48,7 +50,7 @@ final class ItemMachineRuntime {
         this.outputItem = outputItem;
         this.input = input;
         this.output = output;
-        installers = previous == null ? new FactoryInstallers(host, devices, type) : previous.installers;
+        installers = previous == null ? devices.createInstallers() : previous.installers;
     }
 
     private static ItemStackToItemStackRecipe recipe(Level level, ResourceLocation id, Machine machine) {
@@ -96,8 +98,8 @@ final class ItemMachineRuntime {
     }
 
     private Job job(DeviceBay.Group group, Process recipe) {
-        if (group.batch != null) {
-            return new Job(group, null, group.batch.period(), group.batch.stepCost(), group.batch.remaining(), false);
+        if (group.batch() != null) {
+            return new Job(group, null, group.batch().period(), group.batch().stepCost(), group.batch().remaining(), false);
         }
         if (recipe == null) return null;
         var work = MachineWork.of(machine, group.spec(), null);
@@ -116,15 +118,15 @@ final class ItemMachineRuntime {
             }
             return;
         }
-        if (group.batch == null) {
+        if (group.batch() == null) {
             int participants = (int) job.process().limit(job.maximum());
             if (participants == 0) return;
-            group.batch = Batch.start(job.process(), participants, job.period(), job.cost());
+            group.setBatch(Batch.start(job.process(), participants, job.period(), job.cost()));
         }
-        int count = Math.min(grant, group.batch.remaining());
+        int count = Math.min(grant, group.batch().remaining());
         if (host.battery.spend(count * job.cost())) {
-            group.batch.advance(count, job.period());
-            if (group.batch.finished()) group.batch = null;
+            group.batch().advance(count, job.period());
+            if (group.batch().finished()) group.setBatch(null);
             host.setChanged();
         }
     }
@@ -135,8 +137,8 @@ final class ItemMachineRuntime {
         data.putLong("output", output.amount());
         ListTag entries = new ListTag();
         for (DeviceBay.Group group : devices.groups()) {
-            if (group.batch == null) continue;
-            var batch = BatchSaves.save(group.batch, input, output);
+            if (group.batch() == null) continue;
+            var batch = BatchSaves.save(group.batch(), input, output);
             batch.putInt("group", group.id());
             entries.add(batch);
         }
@@ -150,9 +152,9 @@ final class ItemMachineRuntime {
         output.restore(data.getLong("output"));
         for (Tag raw : data.getList("batches", Tag.TAG_COMPOUND)) {
             CompoundTag entry = (CompoundTag) raw;
-            var group = devices.groups.get(entry.getInt("group"));
-            if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid item processing batch group");
-            group.batch = BatchSaves.load(entry, input, output, group.operationsFor(group.count()));
+            var group = devices.group(entry.getInt("group"));
+            if (group == null || group.batch() != null) throw new IllegalArgumentException("Invalid item processing batch group");
+            group.setBatch(BatchSaves.load(entry, input, output, group.operationsFor(group.count())));
         }
         installers.load(data.getCompound("installers"));
     }

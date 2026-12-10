@@ -10,6 +10,7 @@ import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.network.LinePackets;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.DoubleConsumer;
 import mekanism.api.chemical.IChemicalHandler;
@@ -58,6 +60,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     final TankContainerSlots containerSlots = new TankContainerSlots();
     final LineEjector ejector = new LineEjector();
     private final LineCapabilities capabilities = new LineCapabilities(this);
+    private final DeviceBay.Host deviceHost = new DeviceHost();
     private final TowerRuntime.Host towerHost = new TowerHost();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, null);
     private long graphRevision;
@@ -164,11 +167,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return total;
     }
 
-    FactoryInstallers installersFor(DeviceBay bay) {
-        for (var node : graph.nodes.values()) if (node.devices() == bay) return node.installers();
-        return null;
-    }
-
     void writePortView(CompoundTag view) {
         LinePort.ENERGY.writeView(view, battery.stored(), battery.capacity());
         for (LinePort port : graph.ports) {
@@ -201,6 +199,45 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     boolean energyFits(long capacity, long added) {
         return added >= 0 && capacity >= battery.stored() && added <= capacity - battery.stored()
               && (added < capacity - battery.stored() || jouleRemainder.signum() == 0);
+    }
+
+    DeviceBay.Host deviceHost() { return deviceHost; }
+
+    /** 为设备仓提供控制器级额度、供电和缩容校验，运行图与菜单状态留在控制器侧。 */
+    private final class DeviceHost implements DeviceBay.Host {
+        @Override public BlockPos position() { return getBlockPos(); }
+        @Override public int deviceSlotsRemaining() { return LineBlockEntity.this.deviceSlotsRemaining(); }
+        @Override public long deviceCapacity() { return LineBlockEntity.this.deviceCapacity(); }
+        @Override public long batteryCapacity() { return battery.capacity(); }
+        @Override public boolean energyFits(long capacity, long added) { return LineBlockEntity.this.energyFits(capacity, added); }
+        @Override public long energyAbove(long capacity) { return LineBlockEntity.this.energyAbove(capacity); }
+        @Override public void setChanged() { LineBlockEntity.this.setChanged(); }
+
+        @Override public void updateBattery(long capacity, long added) {
+            battery.setCapacity(capacity);
+            if (added != 0) battery.add(added, false);
+        }
+
+        @Override public void shrinkBatteryAfterRemoval(long capacity) {
+            discardEnergyAbove(capacity);
+            battery.setCapacity(capacity);
+        }
+
+        @Override public boolean factoryConversionPending(DeviceBay bay) {
+            for (var node : graph.nodes.values()) {
+                if (node.devices() == bay) {
+                    var installers = node.installers();
+                    return installers != null && installers.busy();
+                }
+            }
+            return false;
+        }
+
+        @Override public Map<Tank, Long> deviceTankCapacities(DeviceBay bay, Map<DeviceBay.Group, Integer> removals) {
+            return graph.deviceTankCapacities(bay, removals);
+        }
+
+        @Override public Component bufferShortfall(Tank tank, long excess) { return graph.bufferShortfall(tank, excess); }
     }
 
     TowerRuntime.Host towerHost() { return towerHost; }
