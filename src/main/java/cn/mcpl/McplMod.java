@@ -1,10 +1,10 @@
 package cn.mcpl;
 
-import cn.mcpl.game.LineBlock;
-import cn.mcpl.game.LineBlockEntity;
-import cn.mcpl.game.LineDebugCommands;
-import cn.mcpl.game.LineMenu;
-import cn.mcpl.game.McplConfig;
+import cn.mcpl.config.McplConfig;
+import cn.mcpl.line.LineBlock;
+import cn.mcpl.line.LineBlockEntity;
+import cn.mcpl.line.LineDebugCommands;
+import cn.mcpl.line.LineMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.MenuType;
@@ -58,7 +58,7 @@ public final class McplMod {
         MENUS.register(bus);
         bus.addListener(this::registerCapabilities);
         bus.addListener(this::creativeTab);
-        bus.addListener(cn.mcpl.game.LinePackets::register);
+        bus.addListener(cn.mcpl.line.LinePackets::register);
         NeoForge.EVENT_BUS.addListener(LineDebugCommands::register);
     }
 
