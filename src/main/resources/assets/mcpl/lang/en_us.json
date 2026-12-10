@@ -299,6 +299,8 @@
   "mcpl.graph.remove": "Remove node",
   "mcpl.graph.force_remove_hint": "Shift-click to force delete. Applying returns equipment, upgrades and items, empties tanks, and releases radioactive chemicals.",
   "mcpl.graph.force_remove_pending": "Force deletion staged. Apply to commit.",
+  "mcpl.graph.remove_pending": "Node removed from the draft. Apply to save.",
+  "mcpl.graph.remove_waiting_apply": "Wait for the draft to apply before deleting.",
   "mcpl.graph.draft_remove_tank_container": "Remove the item from the container slot at %s before changing or deleting that port.",
   "mcpl.graph.apply": "Apply",
   "mcpl.graph.search_material": "Search materials",

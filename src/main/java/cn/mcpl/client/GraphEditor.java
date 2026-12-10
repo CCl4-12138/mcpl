@@ -225,8 +225,11 @@ final class GraphEditor {
 
     private void refreshNodeButtons() {
         if (configureButton == null) return;
-        priorityField.visible = priorityField.active = resetPriorityButton.visible = resetPriorityButton.active = selectedWire != null;
-        if (selectedWire == null) priorityField.setFocused(false);
+        boolean editingPriority = selectedWire != null;
+        priorityField.visible = priorityField.active = resetPriorityButton.visible = resetPriorityButton.active = editingPriority;
+        // Mekanism's wrapped edit box handles clicks separately from its GUI element.
+        priorityField.setVisible(editingPriority);
+        if (!editingPriority) priorityField.setFocused(false);
         var node = selectedNode();
         configureButton.visible = configureButton.active = node != null;
         removeButton.visible = removeButton.active = node != null;
@@ -359,7 +362,13 @@ final class GraphEditor {
     }
 
     private void remove(boolean force) {
-        if (force && menu.graphDefinition().nodes().stream().anyMatch(node -> node.id() == selected)) forcedRemovals.add(selected);
+        if (submitted) {
+            status = Component.translatable("mcpl.graph.remove_waiting_apply");
+            return;
+        }
+        if (selectedNode() == null) return;
+        boolean forceRemoval = force && menu.graphDefinition().nodes().stream().anyMatch(node -> node.id() == selected);
+        if (forceRemoval) forcedRemovals.add(selected);
         reconsiderDownstream(selected);
         inferredPorts.remove(selected);
         reconsider.remove(selected);
@@ -367,8 +376,8 @@ final class GraphEditor {
         links.removeIf(link -> link.from() == selected || link.to() == selected);
         if (source != null && source.node().id() == selected) cancelWire();
         select(null, null);
-        if (!forcedRemovals.isEmpty()) message("mcpl.graph.force_remove_pending");
         refreshPreview();
+        if (status.getString().isEmpty()) message(forceRemoval ? "mcpl.graph.force_remove_pending" : "mcpl.graph.remove_pending");
     }
 
     private void configure() {
