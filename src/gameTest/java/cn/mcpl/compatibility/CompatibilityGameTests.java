@@ -1,10 +1,19 @@
-package cn.mcpl.line;
+package cn.mcpl.compatibility;
+
+import static cn.mcpl.line.LineTestFixtures.inspectController;
+import static cn.mcpl.line.LineTestFixtures.inspectNode;
+import static cn.mcpl.line.LineTestFixtures.openMenu;
+import static cn.mcpl.line.menu.LineMenuTestAccess.applyGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.line.LineBlockEntity;
+import cn.mcpl.network.LinePackets;
 import java.io.IOException;
+import java.util.Set;
 import java.util.function.BiConsumer;
 import mekanism.api.Upgrade;
 import net.minecraft.core.BlockPos;
@@ -13,6 +22,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -26,7 +36,7 @@ public final class CompatibilityGameTests {
     @GameTest(template = "internal_test")
     public static void publicReleaseDeviceStateRestores(GameTestHelper helper) throws IOException {
         verifyReleaseFixture(helper, "devices.nbt", (line, label) -> {
-            var crusher = line.graph.nodes.get(4);
+            var crusher = inspectNode(line, 4);
             var bay = crusher.devices();
             var group = bay.groups().stream().filter(candidate -> candidate.spec().tier() == 1).findFirst().orElseThrow();
             var target = bay.allocation(Upgrade.SPEED);
@@ -37,16 +47,16 @@ public final class CompatibilityGameTests {
             helper.assertTrue(batch != null && batch.participants() == 2 && batch.state().buckets().getOrDefault(1, 0) == 1
                   && crusher.input().amount() == 27 && crusher.output().amount() == 7 && crusher.output().reserved() == 4,
                   "Released batch or material balances changed after " + label);
-            var installers = line.graph.nodes.get(20).installers();
+            var installers = inspectNode(line, 20).installers();
             helper.assertTrue(installers.stock() == 3 && installers.plannedCount() == 2 && installers.progress() == 1
-                  && line.battery.stored() == 43_210, "Released factory conversion or energy changed after " + label);
+                  && inspectController(line).energy() == 43_210, "Released factory conversion or energy changed after " + label);
         });
     }
 
     @GameTest(template = "internal_test")
     public static void publicReleaseTowerStateRestores(GameTestHelper helper) throws IOException {
         verifyReleaseFixture(helper, "towers.nbt", (line, label) -> {
-            var node = line.graph.nodes.get(5);
+            var node = inspectNode(line, 5);
             var towers = node.towers();
             helper.assertTrue(towers.count() == 2 && node.input().amount() == 377 && towers.pendingInput(node.input()) == 222
                   && node.output().amount() == 777 && node.output().reserved() == 7
@@ -103,24 +113,36 @@ public final class CompatibilityGameTests {
             McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), helper.absolutePos(packedPos), placed.getBlockState(), null, packed);
             verifyRestored(helper, placed, "placing the packed item", verify);
 
-            var imported = placeController(helper, new BlockPos(2, 1, 1));
-            imported.loadWithComponents(placed.saveWithFullMetadata(registry), registry);
-            verifyRestored(helper, imported, "saving and loading again", verify);
+            var reloaded = placeController(helper, new BlockPos(2, 1, 1));
+            reloaded.loadWithComponents(placed.saveWithFullMetadata(registry), registry);
+            verifyRestored(helper, reloaded, "saving and loading again", verify);
 
-            var blueprint = LineBlueprint.decode(fixture.getString("blueprint"));
-            helper.assertTrue(blueprint.graph().equals(source.graph.definition), "Released blueprint definition changed");
-            var blank = placeController(helper, new BlockPos(2, 1, 2));
-            blank.importBlueprint(blueprint);
-            helper.assertTrue(blueprint.graph().equals(blank.graph.definition) && blank.deviceCount() == 0 && blank.graph.towerCount() == 0,
-                  "The released blueprint did not restore just the line configuration");
+            verifyBlueprintImport(helper, source, fixture.getString("blueprint"));
         }
         helper.succeed();
     }
 
     private static void verifyRestored(GameTestHelper helper, LineBlockEntity controller, String label,
           BiConsumer<LineBlockEntity, String> verify) {
-        helper.assertTrue(!controller.frozen() && controller.paused(), "Could not restore a runnable graph and its pause flag after " + label);
+        var state = inspectController(controller);
+        helper.assertTrue(!state.frozen() && state.paused(), "Could not restore a runnable graph and its pause flag after " + label);
         verify.accept(controller, label);
+    }
+
+    /** 通过玩家使用的菜单请求导入旧蓝图，核对图定义和新控制器的空库存。 */
+    private static void verifyBlueprintImport(GameTestHelper helper, LineBlockEntity source, String text) {
+        var blueprint = LineBlueprint.decode(text);
+        helper.assertTrue(blueprint.graph().equals(inspectController(source).graph()), "Released blueprint definition changed");
+        var blank = placeController(helper, new BlockPos(2, 1, 2));
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var menu = openMenu(blank, player);
+        var view = buildView(menu);
+        applyGraph(menu, player, new LinePackets.Edit(menu.containerId, view.getLong("session"),
+              view.getLong("graph_revision"), 1, text, Set.of()));
+        var imported = inspectController(blank);
+        helper.assertTrue(buildView(menu).getString("result").equals("mcpl.graph.applied")
+              && blueprint.graph().equals(imported.graph()) && imported.devices() == 0 && imported.towers() == 0,
+              "The released blueprint did not restore just the line configuration");
     }
 
     private static LineBlockEntity placeController(GameTestHelper helper, BlockPos position) {

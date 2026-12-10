@@ -96,7 +96,7 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 .\gradlew.bat runGameTestServer "-PmcplGameTestProfile=empowered-both"
 ```
 
-两个实例各用一种加速附属，配置与日志分别保存在实例的 `config/` 和 `logs/`。Unleashed 的 32 件用例使用默认的 `maxUpgrades = 32`，在实例中的 `config/mekanism_unleashed-startup.toml` 可以核对。GameTest 会检查所选组合的附属已加载，并检查高倍率或强化升级条件是否生效。 [环境校验用例](../src/gameTest/java/cn/mcpl/line/CompatibilityGameTests.java)
+两个实例各用一种加速附属，配置与日志分别保存在实例的 `config/` 和 `logs/`。Unleashed 的 32 件用例使用默认的 `maxUpgrades = 32`，在实例中的 `config/mekanism_unleashed-startup.toml` 可以核对。GameTest 会检查所选组合的附属已加载，并检查高倍率或强化升级条件是否生效。 [环境校验用例](../src/gameTest/java/cn/mcpl/compatibility/CompatibilityGameTests.java)
 
 ### 公开版存档兼容
 
@@ -105,6 +105,6 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 - `devices.nbt` 检查普通设备和工厂混装、已装与待应用升级、加工库存与批次、工厂转级和电量。
 - `towers.nbt` 检查双塔的待分配原料、各塔存量、在制批次和产物预留，以及加热器状态。
 
-测试分别读取方块、放置打包物品、将恢复的控制器重存再读，并验证蓝图导入。后续修改持久化时，从受影响的公开版追加样本，用同样的方式检查状态。 [兼容用例](../src/gameTest/java/cn/mcpl/line/CompatibilityGameTests.java) · [仓库维护约定](../AGENTS.md)
+兼容用例集中在测试源码集的 `cn.mcpl.compatibility` 包。测试分别读取方块、放置打包物品、将恢复的控制器重存再读，并通过控制器菜单验证蓝图导入。后续修改持久化时，从受影响的公开版追加样本，用同样的方式检查状态。 [兼容用例](../src/gameTest/java/cn/mcpl/compatibility/CompatibilityGameTests.java) · [仓库维护约定](../AGENTS.md)
 
 新增和调整的逻辑沿用中文代码注释，说明类的职责，以及模拟与实际执行、失败时的状态变化和结算归属。有玩家可见的变化时，在 `Unreleased` 记录中英文条目。 [注释与发布约定](../AGENTS.md) · [CHANGELOG](../CHANGELOG.md)

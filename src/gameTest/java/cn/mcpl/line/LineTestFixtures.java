@@ -3,13 +3,16 @@ package cn.mcpl.line;
 import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
+import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.line.tower.TowerRuntime;
 import java.util.List;
 import java.util.Objects;
 import mekanism.api.RelativeSide;
@@ -25,7 +28,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** 提供产线 GameTest 共用的方块、配方、装机和菜单准备方法。 */
-final class LineTestFixtures {
+public final class LineTestFixtures {
     private LineTestFixtures() {}
 
     static final String RAW_IRON_ENRICHMENT = "mekanism:processing/iron/dust/from_raw_ore";
@@ -41,12 +44,28 @@ final class LineTestFixtures {
     }
 
     /** 用控制器的正常入口打开服务端菜单，并让测试玩家持有该会话。 */
-    static LineMenu openMenu(LineBlockEntity line, Player player) {
+    public static LineMenu openMenu(LineBlockEntity line, Player player) {
         var center = line.getBlockPos().getCenter();
         player.setPos(center.x, center.y, center.z);
         var menu = Objects.requireNonNull(line.createMenu(1, player.getInventory(), player));
         player.containerMenu = menu;
         return menu;
+    }
+
+    /** 记录测试需要观察的控制器状态，供其他测试包核对恢复结果。 */
+    public record ControllerState(GraphDefinition graph, boolean frozen, boolean paused, long energy, int devices, int towers) {}
+
+    /** 提供节点的库存和设备视图，供测试核对实际恢复出的库存及批次预留。 */
+    public record NodeState(Tank input, Tank output, DeviceBay devices, FactoryInstallers installers, TowerRuntime towers) {}
+
+    public static ControllerState inspectController(LineBlockEntity line) {
+        return new ControllerState(line.graph.definition, line.frozen(), line.paused(), line.battery.stored(),
+              line.deviceCount(), line.graph.towerCount());
+    }
+
+    public static NodeState inspectNode(LineBlockEntity line, int id) {
+        var node = Objects.requireNonNull(line.graph.nodes.get(id), "Missing test node " + id);
+        return new NodeState(node.input(), node.output(), node.devices(), node.installers(), node.towers());
     }
 
     static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
