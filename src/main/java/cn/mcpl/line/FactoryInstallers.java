@@ -13,8 +13,10 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+/** 管理工厂等级安装器库存，预留设备组并推进整批工厂转级。 */
 final class FactoryInstallers {
     static final int INSTALL_TICKS = SharedConstants.TICKS_PER_SECOND;
+    /** 记录被预留的设备组及本批将升级的台数。 */
     record Target(int group, int count) {}
 
     private final LineBlockEntity host;

@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import net.neoforged.fml.ModList;
 
-/** A shareable configuration. Running equipment, stock and batches are stored in the controller snapshot. */
+/** 表示可分享的产线配置；已装设备、实时库存和在制批次随控制器另行存档。 */
 public record LineBlueprint(GraphDefinition graph) {
     public static final int MAX_TEXT = 32_768;
     private static final int VERSION = 5;
@@ -26,6 +26,7 @@ public record LineBlueprint(GraphDefinition graph) {
         return CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(text)).getOrThrow(IllegalArgumentException::new);
     }
 
+    /** 描述一个内置蓝图的资源名称、翻译键和可选附属模组依赖。 */
     public record Example(String id, String labelKey, String addon) {
         Example(String id, String labelKey) { this(id, labelKey, ""); }
         boolean available() { return addon.isEmpty() || ModList.get().isLoaded(addon); }

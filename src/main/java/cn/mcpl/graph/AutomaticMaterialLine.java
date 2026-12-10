@@ -8,9 +8,12 @@ import java.util.Set;
 import java.util.function.BiPredicate;
 import net.minecraft.world.level.Level;
 
-/** Resolves a new material at one inlet and leaves other inlet settings in place. */
+/** 为自动入口收到的新物料推断下游配置，并保留其余入口的设置。 */
 public final class AutomaticMaterialLine {
+    /** 用入口和实际物料标识同一 tick 内可复用的推断请求。 */
     private record Feed(int inlet, GraphMaterial material) {}
+
+    /** 携带可应用的换料配置，或用于诊断的匹配失败原因。 */
     public record Match(GraphDefinition graph, GraphDraft.Problem problem) {}
 
     private final GraphDefinition definition;

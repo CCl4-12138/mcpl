@@ -411,6 +411,7 @@ final class DeviceBay {
 
     String convertFactoryGroups(Type type, List<FactoryInstallers.Target> plan, int from) {
         if (!accepts(type) || plan.isEmpty() || from < 0 || from >= type.tierCount() - 1) return "mcpl.error.selection";
+        /** 记录通过校验的一笔工厂转级变更，等整批计划确认后再生效。 */
         record Conversion(Group source, Spec destination, int count) {}
         var changes = new ArrayList<Conversion>();
         var newGroups = new HashSet<Spec>();

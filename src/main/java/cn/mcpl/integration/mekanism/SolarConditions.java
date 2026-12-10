@@ -7,7 +7,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 
+/** 根据地形、遮挡、天气和日照计算太阳能中子活化的速率。 */
 public record SolarConditions(double peak, double rate) {
+    /** 分别记录普通设备和大型设备当前可用的日照加工速率。 */
     public record VariantRates(double standard, double large) {
         public static final VariantRates ZERO = new VariantRates(0, 0);
 

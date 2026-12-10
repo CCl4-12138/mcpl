@@ -11,7 +11,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
 import org.jetbrains.annotations.Nullable;
 
-/** An externally accessible inventory and its relative face binding. */
+/** 描述控制器对外公开的资源端口及其相对于方块朝向的绑定面。 */
 public record LinePort(String key, TransmissionType medium, RelativeSide face, boolean input,
                        @Nullable Supplier<Fluid> fluidType, @Nullable Supplier<Holder<Chemical>> chemicalType,
                        @Nullable Supplier<ItemStack> itemType) {

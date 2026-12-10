@@ -16,11 +16,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Transfers by priority and shares each tier's available stock and receiving space fairly. */
+/** 按连线优先级转运物料，在同级来源和目标之间轮换分配库存与容量。 */
 final class GraphTransport {
+    /** 保存一条启用连线对应的来源罐、目标罐和下游节点。 */
     private record Edge(int index, Tank source, Tank target, GraphRuntime.NodeState destination, String port, int priority) {
         boolean isOutlet() { return destination.definition().kind() == Kind.OUTPUT; }
     }
+    /** 提供同一优先级按来源和目标分组的连线，供分配和接收两阶段使用。 */
     private record Tier(List<List<Edge>> sources, List<List<Edge>> sinks, int size) {}
 
     private final List<Tier> tiers;
@@ -55,7 +57,7 @@ final class GraphTransport {
             var previousSink = firstByTarget.putIfAbsent(edge.target(), edge);
             if (previousSink != null && previousSink.priority() != edge.priority() && !edge.isOutlet()) limitedTargets.add(edge.target());
         }
-        // A source that only feeds equally ranked machines can share by available space immediately.
+        // 只供同优先级机器的来源可直接按接收空间分配；存在竞争时先满足加工批次需求。
         for (var edges : byPriority.values()) for (var edge : edges) {
             if (!edge.isOutlet() && competingSources.contains(edge.source())) limitedTargets.add(edge.target());
         }
@@ -93,7 +95,7 @@ final class GraphTransport {
 
     private boolean transfer(Tier tier, long[] moved, boolean fillBuffers, Set<Tank> waitingForBuckets) {
         boolean anyMoved = false;
-        // A round exhausts an eligible source or fills a destination. Re-propose unaccepted stock to the remaining destinations.
+        // 每轮会用完一个可供料来源或填满一个目标；未接收的余量再分配给其他目标。
         for (int round = 0; round < tier.size(); round++) {
             for (var sink : tier.sinks()) {
                 var edge = sink.getFirst();
@@ -125,6 +127,7 @@ final class GraphTransport {
         }
     }
 
+    /** 用节点 ID 和端口 ID 标识一个需要计算备料量的入口。 */
     private record Input(int node, String port) {}
 
     private long stockTarget(LineBlockEntity host, GraphRuntime.NodeState node, String port,
@@ -137,7 +140,7 @@ final class GraphTransport {
         var input = ports.get(port);
         if (input == null) return 0;
 
-        // Work back through connected machines so, for example, a rotary can receive enough gas to supply a whole reaction.
+        // 沿加工链按配方用量回算，使上游能备足下游完成一批所需的物料。
         var productDemand = new HashMap<String, Long>();
         for (var link : internalLinks.getOrDefault(id, List.of())) {
             var downstream = host.graph.nodes.get(link.to());
@@ -193,7 +196,7 @@ final class GraphTransport {
                 moved[edge.index()] += amount;
                 offers[edge.index()] -= amount;
                 room -= amount;
-                // The combined proposals from a source never exceed its stock.
+                // 同一来源对所有目标的提议总量已限制在其现有库存内。
                 if (offers[edge.index()] == 0) count--;
                 remaining--;
             }

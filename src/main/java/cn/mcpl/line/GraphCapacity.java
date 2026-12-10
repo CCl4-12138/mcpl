@@ -11,8 +11,9 @@ import cn.mcpl.integration.mekanism.SolarConditions;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Per-port rates and stock for the next batch at the current operating point. */
+/** 按当前装机、配方和环境估算各端口的理论流量及下一批加工所需库存。 */
 final class GraphCapacity {
+    /** 汇总多个设备组在同一端口的速率、库存需求和供料检查结果。 */
     static final class PortStatus {
         double rate;
         boolean checked;

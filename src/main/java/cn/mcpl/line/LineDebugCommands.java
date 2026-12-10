@@ -30,6 +30,7 @@ import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
+/** 注册调试命令，并校验、执行调试界面请求的批量装机。 */
 public final class LineDebugCommands {
     private static final int PERMISSION_LEVEL = 2;
     private static final Set<ServerPlayer> ENABLED = Collections.newSetFromMap(new WeakHashMap<>());
@@ -78,12 +79,14 @@ public final class LineDebugCommands {
         return player instanceof ServerPlayer server && server.hasPermissions(PERMISSION_LEVEL) && ENABLED.contains(server);
     }
 
+    /** 记录调试装机的设备台数、工厂等级、机型偏好和升级数量。 */
     public record Loadout(int count, int factoryTier, boolean preferLarge, int speed, int energy, int empoweredSpeed, int empoweredEnergy) {
         Loadout(int count, int speed, int energy) {
             this(count, 0, false, speed, energy, 0, 0);
         }
     }
 
+    /** 汇总当前产线能提供的调试装机选项及强化升级上限。 */
     record Options(int maxFactoryTier, boolean large, int empoweredSpeedLimit, int empoweredEnergyLimit) {}
 
     static Options options(LineBlockEntity line) {
@@ -102,6 +105,7 @@ public final class LineDebugCommands {
         return upgrade == null ? 0 : MekDevices.upgradeLimit(upgrade);
     }
 
+    /** 统计调试装机实际安装的设备、蒸馏塔和跳过的节点。 */
     record FillResult(int machines, int towers, int skipped) {
         int added() { return machines + towers; }
 

@@ -46,6 +46,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 
+/** 将节点选择的配方解析为实际加工参数，并提供选方与配方查询入口。 */
 public final class GraphRecipes {
     public static final ResourceLocation FILTERED_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/heavy_water");
     public static final ResourceLocation MEMBRANE_PUMP = ResourceLocation.fromNamespaceAndPath("mcpl", "pump/ionic_membrane");
@@ -57,8 +58,10 @@ public final class GraphRecipes {
     public static final String SECOND_IN = "second_input";
     public static final String FLUID_IN = "fluid_input";
 
+    /** 表示某个配方的一组具体输入、输出端口，供编辑和自动推断选择。 */
     public record Choice(Machine machine, String id, List<Port> ports) {}
 
+    /** 描述先进电动泵安装离子膜后可用的一种燃料转换。 */
     private record MembraneConversion(String id, GraphMaterial input, GraphMaterial output) {
         MembraneConversion(ResourceLocation id, String input, String output) {
             this(id.toString(), new GraphMaterial(Medium.FLUID, ResourceLocation.parse(input)),
@@ -75,6 +78,7 @@ public final class GraphRecipes {
         }
     }
 
+    /** 描述一次加工的各端口用量、能耗参数和加工周期。 */
     public record Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier,
                      boolean perTickChemical, int duration, long extraEnergy) {
         Operation(Map<String, Long> inputs, Map<String, Long> outputs, long energyMultiplier) {
@@ -122,6 +126,7 @@ public final class GraphRecipes {
         return GraphRecipeCatalog.holder(level, machine, id);
     }
 
+    /** 记录单输入物品配方一次加工的消耗和产出数量。 */
     private record ItemOperation(long consumed, int produced) {}
 
     public static Operation storageOperation(Level level, Node node) {

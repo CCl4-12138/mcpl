@@ -18,6 +18,7 @@ import mekanism.api.RelativeSide;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
+/** 保存尚未应用的节点、连线和端口设置，并维护配方推断预览。 */
 final class GraphEditorDraft {
     private final List<Node> nodes = new ArrayList<>();
     private final List<Link> links = new ArrayList<>();
@@ -58,7 +59,7 @@ final class GraphEditorDraft {
 
     Set<Integer> forcedRemovals() { return Collections.unmodifiableSet(forcedRemovals); }
 
-    // The power-face window edits the draft directly, so the selections survive closing the window.
+    // 供电面窗口直接修改草稿，关闭窗口后仍保留设置，等整份草稿应用。
     Set<RelativeSide> energyFaces() { return energyFaces; }
 
     String name() { return name; }
@@ -69,6 +70,7 @@ final class GraphEditorDraft {
 
     int nextNodeId() {
         int id = 1;
+        // 强制删除以旧节点 ID 提交，应用前保留这些 ID，避免误删同 ID 的新节点。
         while (find(id) != null || forcedRemovals.contains(id)) id++;
         return id;
     }
@@ -182,5 +184,6 @@ final class GraphEditorDraft {
               && links.stream().noneMatch(link -> link.from() == node.id()) ? node.withPorts(List.of(), node.face()) : node);
     }
 
+    /** 表示连线已存在或已加入，以及超限和成环两种拒绝原因。 */
     enum LinkResult { CONNECTED, LIMIT, CYCLE }
 }

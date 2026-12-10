@@ -22,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+/** 产线的结构配置，记录节点、连线、供电面和自动选料端口，并校验图的约束。 */
 public record GraphDefinition(String name, List<Node> nodes, List<Link> links, Set<RelativeSide> energyFaces,
                               Set<Integer> inferredPorts) {
     private static final Set<RelativeSide> ALL_ENERGY_FACES = Set.copyOf(EnumSet.allOf(RelativeSide.class));
@@ -32,8 +33,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
     public static final String IN = "input";
     public static final String OUT = "output";
 
+    /** 区分对外入口、机器节点与对外出口。 */
     public enum Kind { INPUT, MACHINE, OUTPUT }
 
+    /** 指定回旋式转换机当前启用的一对输入与输出端口。 */
     public enum RotaryMode {
         EVAPORATING("fluid_input", Medium.FLUID, "chemical_output", Medium.CHEMICAL),
         CONDENSING("chemical_input", Medium.CHEMICAL, "fluid_output", Medium.FLUID);
@@ -54,6 +57,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public boolean owns(String port) { return input.equals(port) || output.equals(port); }
     }
 
+    /** 将产线工序对应到可安装的设备种类。 */
     public enum Machine {
         ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
         ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
@@ -70,6 +74,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public boolean itemProcessor() { return this == ENRICHING || this == CRUSHING || this == SMELTING; }
     }
 
+    /** 定义一个端口的方向、物料以及丢弃或溢出处理策略。 */
     public record Port(String id, boolean input, GraphMaterial material, boolean discard, boolean overflow) {
         static final Codec<Port> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.STRING.fieldOf("id").forGetter(Port::id),
@@ -92,6 +97,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
     }
 
+    /** 记录节点的稳定 ID、画布位置和所选设备、配方或外部端口设置。 */
     public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine,
                        @Nullable Medium externalMedium, @Nullable RotaryMode rotaryMode) {
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
@@ -168,6 +174,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         }
     }
 
+    /** 表示两个端口之间的一条有向连线及其物流优先级。 */
     public record Link(int from, String fromPort, int to, String toPort, int priority) {
         public static final int MIN_PRIORITY = -999;
         public static final int MAX_PRIORITY = 999;

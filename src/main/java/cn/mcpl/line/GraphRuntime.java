@@ -69,6 +69,7 @@ final class GraphRuntime {
     private boolean hadWork;
     private boolean hadOutput;
 
+    /** 记录一个出口在本 tick 的抽取量及平滑后的对外流量。 */
     private static final class OutletFlow {
         long extracted;
         long average;
@@ -306,6 +307,7 @@ final class GraphRuntime {
                 if (!waitingForBuckets.contains(output) && ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
             }
         }
+        // 汇总当 tick 各节点的供电请求后再统一结算，使遍历顺序不直接决定供电结果。
         var power = new LinePower();
         for (var machine : machines) machine.collect(level, power);
         for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);

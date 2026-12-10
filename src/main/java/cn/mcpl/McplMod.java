@@ -25,6 +25,7 @@ import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+/** 模组注册入口，绑定控制器、菜单、对外接口和事件。 */
 @Mod(McplMod.MOD_ID)
 public final class McplMod {
     public static final String MOD_ID = "mcpl";

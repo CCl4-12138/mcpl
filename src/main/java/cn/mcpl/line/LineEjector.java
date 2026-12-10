@@ -16,6 +16,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
+/** 按介质和绑定面将出口库存主动传给邻接设备，并按对方实收量扣除库存。 */
 final class LineEjector {
     private static final EnumSet<TransmissionType> MATERIALS = EnumSet.of(TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL);
     private final EnumSet<TransmissionType> enabled = EnumSet.noneOf(TransmissionType.class);

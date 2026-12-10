@@ -38,6 +38,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluids;
 
+/** 管理产线编辑画布的交互、选中状态，以及草稿提交后的服务端反馈。 */
 public final class GraphEditor {
     public static final int HEIGHT = 250;
 
@@ -201,7 +202,7 @@ public final class GraphEditor {
         if (configureButton == null) return;
         boolean editingPriority = selectedWire != null;
         priorityField.visible = priorityField.active = resetPriorityButton.visible = resetPriorityButton.active = editingPriority;
-        // Mekanism's wrapped edit box handles clicks separately from its GUI element.
+        // Mekanism 文本框单独处理点击；隐藏时也要停用内部输入框，避免拦截画布操作。
         priorityField.setVisible(editingPriority);
         if (!editingPriority) priorityField.setFocused(false);
         var node = selectedNode();

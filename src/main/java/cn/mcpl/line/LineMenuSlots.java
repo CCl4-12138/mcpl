@@ -30,6 +30,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+/** 执行玩家背包、设备槽、升级槽和物料槽之间的服务端存取操作。 */
 final class LineMenuSlots {
     private static final Feedback INVALID_SLOT = Feedback.message("mcpl.error.selection");
 
@@ -41,7 +42,7 @@ final class LineMenuSlots {
         this.menu = menu;
     }
 
-    // A null reply leaves the previous feedback in place for a backpack-only move.
+    // 仅在背包内移动时返回 null，让菜单保留上一条操作提示。
     @Nullable Feedback quickMove(Player player, LinePackets.Command packet, int options) {
         int index = packet.action() == DASHBOARD_MOVE ? packet.target() : options;
         if (!isPlayerSlot(index)) return null;
@@ -75,7 +76,7 @@ final class LineMenuSlots {
                     .thenComparingInt(GraphDefinition.Node::id)).toList();
         for (var entry : ordered) {
             if (!source.hasItem()) break;
-            // An automatic inlet can update the runtime and the material bound to other ports.
+            // 自动入口进料后可能换用一份运行时；处理下一口前按 ID 重新读取节点。
             var node = line.graph.nodes.get(entry.id());
             quickMovePort(source, node, node.definition().externalPort());
         }

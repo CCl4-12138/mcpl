@@ -15,7 +15,7 @@ import java.util.Map;
 import mekanism.common.config.MekanismConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
 
-/** Computes live and projected capacity from the same installed equipment. */
+/** 按设备组和配方计算当前及拆机后的节点容量，供库存显示与缩容校验共用。 */
 final class NodeStorage {
     private final LineBlockEntity host;
     private final Node node;

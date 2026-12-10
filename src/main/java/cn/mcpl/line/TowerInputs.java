@@ -2,7 +2,7 @@ package cn.mcpl.line;
 
 import cn.mcpl.core.Tank;
 
-/** Shares the installed towers' input capacity with the feed waiting to be distributed. */
+/** 汇总已装蒸馏塔的原料罐容量，并暂存等待分配到各塔的进料。 */
 final class TowerInputs extends Tank {
     private final TowerBay bay;
     private final Tank pending = new Tank(Integer.MAX_VALUE);

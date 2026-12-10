@@ -17,10 +17,11 @@ import mekanism.common.registries.MekanismChemicals;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 
-/** Shared recipe filters used by both recipe selection and processing. */
+/** 定义选方与执行共用的配方过滤规则，包括锯木机固定产出和核废料限制。 */
 final class GraphRecipeRules {
     private GraphRecipeRules() {}
 
+    /** 记录锯木机配方的主产物和确定性副产物。 */
     record SawProducts(ItemStack main, ItemStack secondary) {}
 
     static boolean fixedSawOutputs(SawmillRecipe recipe) {

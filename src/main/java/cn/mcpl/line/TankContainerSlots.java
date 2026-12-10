@@ -19,7 +19,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluids;
 
+/** 保存装在储罐端口上的供料和收料容器，并在物流结算前处理容器交换。 */
 final class TankContainerSlots {
+    /** 通过端口选择编号和可选的单塔 ID 定位容器槽。 */
     record Slot(int selection, int tower) {
         int node() { return selection >>> 4; }
         String key() { return tower == 0 ? Integer.toString(selection) : selection + "_" + tower; }

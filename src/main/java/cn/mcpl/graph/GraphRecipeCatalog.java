@@ -41,7 +41,7 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.fluids.FluidStack;
 
-/** Adapts the current Mekanism recipe registry to selectable graph ports. */
+/** 动态读取 Mekanism 配方，并将代表物料转换为产线可选的端口组合。 */
 final class GraphRecipeCatalog {
     static final int MAX_CHOICES = 2_048;
 

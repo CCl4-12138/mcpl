@@ -24,6 +24,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.jetbrains.annotations.Nullable;
 
+/** 管理控制器菜单会话，校验客户端操作并同步服务端状态。 */
 public final class LineMenu extends AbstractContainerMenu {
     public static final int PAUSE = 0;
     public static final int REDSTONE = 1;
@@ -70,6 +71,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private final Player owner;
     private final long session;
 
+    /** 携带操作结果的翻译键、关联节点和可选的详细说明。 */
     record Feedback(String key, String node, @Nullable Component detail) {
         static final Feedback EMPTY = new Feedback("", "", null);
 

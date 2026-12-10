@@ -44,6 +44,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
+/** 持有控制器的产线运行状态、电池和容器槽，提供存档、菜单和对外接入入口。 */
 public final class LineBlockEntity extends BlockEntity implements MenuProvider, Nameable {
     public static final long BASE_CAPACITY = 1_000_000;
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
@@ -290,6 +291,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             restore(state, registries);
             frozenState = null;
         } catch (IllegalArgumentException | ArithmeticException error) {
+            // 恢复失败时冻结控制器并保留原始数据，避免下次保存覆盖故障存档。
             frozenState = state.copy();
             com.mojang.logging.LogUtils.getLogger().warn("Preserving invalid MCPL state at {}", worldPosition, error);
         }
@@ -317,6 +319,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
         graph = restored;
         graphRevision = Math.max(0, state.getLong("graph_revision"));
+        // 充电上限取当前设备容量，存档里的超额电量仍可继续消耗。
         battery.restore(0);
         battery.setCapacity(capacity);
         battery.restore(stored);

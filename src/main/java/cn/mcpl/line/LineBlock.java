@@ -24,6 +24,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 
+/** 接入控制器在世界中的放置、交互、掉落和方块实体更新。 */
 public final class LineBlock extends BaseEntityBlock {
     public static final MapCodec<LineBlock> CODEC = simpleCodec(LineBlock::new);
 

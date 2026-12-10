@@ -16,8 +16,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
-/** Prepares item returns and radiation without modifying the live graph. */
+/** 预先收集强制删节点时要返还的物品和要释放的辐射，等换图成功后处理。 */
 final class ForcedNodeRemoval {
+    /** 保存返还物品的样本及合计数量，实际返还时按堆叠限制拆分。 */
     private record Drop(ItemStack prototype, long count) {}
 
     private final ItemPlan backpack;
@@ -29,7 +30,7 @@ final class ForcedNodeRemoval {
     }
 
     void collect(GraphRuntime.NodeState node) {
-        // An external node owns its buffer. A machine tank exposed through it belongs to the machine.
+        // 对外节点只拥有自己的缓存；直连显示的机器库存由机器节点单独回收。
         var itemStores = new IdentityHashMap<Tank, ItemStack>();
         for (var port : node.definition().ports()) {
             var tank = node.tanks().get(port.id());

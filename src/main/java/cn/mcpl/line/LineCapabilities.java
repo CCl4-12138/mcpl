@@ -21,6 +21,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
+/** 把控制器的侧面绑定映射为 NeoForge 和 Mek 的物料及供电接口。 */
 final class LineCapabilities {
     private final LineBlockEntity line;
 
@@ -99,6 +100,7 @@ final class LineCapabilities {
         return ports.size() == 0 ? null : new ChemicalPort(ports);
     }
 
+    /** 将同面化学品口按独立储罐公开，统一处理按罐和按物料存取。 */
     private final class ChemicalPort implements IChemicalHandler {
         private final MaterialSide ports;
 
@@ -212,6 +214,7 @@ final class LineCapabilities {
         };
     }
 
+    /** 维护某一侧面、某一介质的端口顺序，以及候选入口的匹配规则。 */
     private final class MaterialSide {
         private final Direction side;
         private final Object layout = line.graph.portLayout;
@@ -228,7 +231,7 @@ final class LineCapabilities {
             if (index < 0 || index >= size() || layout != line.graph.portLayout || !line.capabilitiesAvailable()) return null;
             var binding = bindings.get(index);
             if (!binding.isOn(line.facing(), side)) return null;
-            // Automatic material changes preserve port identity and the order exposed to neighboring blocks.
+            // 自动换料会替换绑定对象，但端口 ID 和管路看到的槽位顺序保持稳定。
             return line.ports().stream().filter(port -> binding.key().equals(port.key())).findFirst().orElse(null);
         }
 

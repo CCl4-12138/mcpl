@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.world.entity.player.Player;
 
+/** 组装供客户端显示的菜单快照，包含控制器状态、节点库存和流程图诊断。 */
 final class LineMenuView {
     private LineMenuView() {}
 

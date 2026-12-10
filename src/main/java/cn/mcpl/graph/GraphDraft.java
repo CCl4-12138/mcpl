@@ -29,11 +29,14 @@ import static cn.mcpl.graph.GraphRecipes.FLUID_IN;
 import static cn.mcpl.graph.GraphRecipes.SECONDARY;
 import static cn.mcpl.graph.GraphRecipes.SECOND_IN;
 
+/** 沿连线从入口推断物料与配方，生成编辑预览或可应用的产线配置。 */
 public final class GraphDraft {
     private GraphDraft() {}
 
+    /** 描述编辑画布上的连接点及其支持的物料介质。 */
     public record Pin(String id, boolean input, Set<Medium> media) {}
 
+    /** 记录配方推断或图校验的失败原因，以及相关节点、端口或连线。 */
     public static final class Problem extends IllegalArgumentException {
         private final String key;
         private final int node;
@@ -71,6 +74,7 @@ public final class GraphDraft {
         }
     }
 
+    /** 汇总可展示的节点、自动入口和诊断，允许草稿暂时存在未解决的问题。 */
     public record Preview(List<Node> nodes, Set<Integer> automaticInputs, List<Problem> problems) {}
 
     public static List<Pin> pins(Node node) {
@@ -134,7 +138,7 @@ public final class GraphDraft {
               result.problems().values().stream().flatMap(List::stream).toList());
     }
 
-    /** Identifies draft materials backed by an explicit choice or a known upstream material. */
+    /** 标记由固定选择或已知上游物料确定的端口物料。 */
     public static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
         return knownMaterials(nodes, links, inferred, (node, port) -> false);
     }
@@ -186,6 +190,7 @@ public final class GraphDraft {
         return new GraphDefinition(graph.name(), resolved, graph.links(), graph.energyFaces(), graph.inferredPorts());
     }
 
+    /** 保存一次推断的节点结果和按节点分组的问题，供预览与应用共用。 */
     private record Result(List<Node> nodes, Map<Integer, List<Problem>> problems) {
         List<Node> requireComplete() {
             if (!problems.isEmpty()) throw problems.values().iterator().next().getFirst();
@@ -193,8 +198,10 @@ public final class GraphDraft {
         }
     }
 
+    /** 用端口布局和实际加工参数区分看起来相同的配方。 */
     private record RecipeLayout(List<Port> ports, Object operation) {}
 
+    /** 按拓扑顺序处理每个节点，并在本次推断内复用配方查询。 */
     private static final class Forward {
         private final Level level;
         private final List<Node> nodes;
@@ -230,7 +237,7 @@ public final class GraphDraft {
             for (var node : nodes) {
                 if (node.external() && !node.ports().isEmpty() && !adjustable(node)) assigned.add(node);
             }
-            // Resolve in source order. The downstream node can check a supplied material but cannot change its source.
+            // 按物料流向推断；下游发现不匹配时，只记录问题，不回改上游选择。
             for (var node : order) {
                 var issues = new ArrayList<Problem>();
                 try {
@@ -358,7 +365,7 @@ public final class GraphDraft {
             var options = choices(node).stream().filter(choice -> choice.ports().getFirst().id().equals(mode.input)).toList();
             var wires = suppliedLinks.stream().filter(link -> mode.owns(link.toPort())).toList();
             if (materials.containsKey(mode.input)) return matchingPorts(node, options, materials, wires, issues, false);
-            // A disconnected direction still has a tank layout. It cannot receive material from a graph edge.
+            // 未连线的方向仍保留储罐布局，图内连线无法向该方向供料。
             var known = node.port(mode.input);
             var previousOutput = node.port(mode.opposite().output);
             var preferred = known == null ? previousOutput : known;

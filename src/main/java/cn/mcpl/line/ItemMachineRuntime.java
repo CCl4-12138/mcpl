@@ -19,7 +19,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
-/** Shared timed processing for single-item recipes and their factories. */
+/** 运行单输入物品工序及其工厂，按设备组计算并行加工、批次和耗电。 */
 final class ItemMachineRuntime {
     final Tank input;
     final Tank output;
@@ -33,6 +33,7 @@ final class ItemMachineRuntime {
     private final ItemStack inputItem;
     private final ItemStack outputItem;
 
+    /** 封装一次供电请求对应的设备组、加工周期和可执行数量。 */
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
     ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, @Nullable ResourceLocation recipeId,

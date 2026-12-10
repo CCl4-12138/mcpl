@@ -2,7 +2,7 @@ package cn.mcpl.line;
 
 import cn.mcpl.core.Tank;
 
-/** Read and extract through the node port, with each tower owning its product. */
+/** 通过节点端口汇总并轮流抽取各座蒸馏塔的实际产物库存。 */
 final class TowerOutputs extends Tank {
     private final TowerBay bay;
     private int lastDrained;

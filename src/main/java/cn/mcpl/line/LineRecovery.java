@@ -23,8 +23,10 @@ import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
 import org.jetbrains.annotations.Nullable;
 
+/** 处理容器与储罐间的物料交换、容器回收和经确认的排空。 */
 final class LineRecovery {
     private static final GraphMaterial WATER = new GraphMaterial(GraphMaterial.Medium.FLUID, ResourceLocation.withDefaultNamespace("water"));
+    /** 将菜单选中的节点和端口解析为实际读写的储罐及其物料。 */
     private record Access(GraphDefinition.Node definition, GraphDefinition.Port port, Tank tank) {
         int node() { return definition.id(); }
         @Nullable Fluid fluid() { return port.material().medium() == GraphMaterial.Medium.FLUID ? port.material().fluid() : null; }

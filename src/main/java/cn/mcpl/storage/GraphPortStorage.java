@@ -11,9 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 
-/** Resolves exclusive connections to their machine tanks and sizes shared port storage. */
+/** 将独占连线映射到机器库存，并按关联储罐计算共享端口缓存容量。 */
 public final class GraphPortStorage {
+    /** 用节点 ID 和端口 ID 标识连线的一端。 */
     private record Endpoint(int node, String port) {}
+
+    /** 记录对外端口直连的连线、机器节点和实际读写的库存。 */
     public record Direct(int link, int machine, Tank tank) {}
 
     private final Map<Integer, Direct> direct = new HashMap<>();
@@ -89,7 +92,7 @@ public final class GraphPortStorage {
     }
 
     public boolean directOutlet(int node) {
-        // Stock from a previously buffered layout remains extractable and is never replenished.
+        // 切换到直连后可继续抽取原缓存余料，后续产物留在机器库存。
         return direct.containsKey(node);
     }
 

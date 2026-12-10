@@ -28,6 +28,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+/** 展示升级库存与生效数量，管理每种升级的本地草稿并统一提交。 */
 final class LineMachineUpgrades {
     private static final int UPGRADES_PER_PAGE = 4;
     private final MachineNodeView node;
@@ -163,6 +164,7 @@ final class LineMachineUpgrades {
         return plan.level() == MekDevices.upgradeLimit(prerequisite) ? Math.min(plan.count(), balance(upgrade).getInt("eligible")) : 0;
     }
 
+    /** 表示某一升级的目标设备台数和每台升级件数。 */
     private record UpgradePlan(int count, int level) {
         long required() { return (long) count * level; }
     }

@@ -4,7 +4,7 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import net.minecraft.nbt.CompoundTag;
 
-/** Menu diagnostics sampled from the live graph and the current operating point. */
+/** 从当前产线状态生成菜单诊断，展示理论需求、实际转运和阻塞等信息。 */
 final class GraphDiagnostics {
     private GraphDiagnostics() {}
 

@@ -21,7 +21,9 @@ import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
+/** 用介质和注册 ID 标识端口物料，允许自动选料端口暂时只有介质。 */
 public record GraphMaterial(Medium medium, @Nullable ResourceLocation id) {
+    /** 区分物品、流体和化学品，并对应其 Mek 传输类型。 */
     public enum Medium {
         ITEM(TransmissionType.ITEM), FLUID(TransmissionType.FLUID), CHEMICAL(TransmissionType.CHEMICAL);
 

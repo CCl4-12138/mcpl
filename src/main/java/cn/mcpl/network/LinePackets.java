@@ -17,9 +17,11 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
+/** 定义控制器菜单的双向数据包，以及快照差量的生成与合并。 */
 public final class LinePackets {
     private LinePackets() {}
 
+    /** 传递按钮或槽位操作，并附带用于校验的菜单会话、序号和图版本。 */
     public record Command(int menu, long session, int sequence, int action, int target, int amount, long options, long revision) implements CustomPacketPayload {
         public static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "command"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Command> CODEC = StreamCodec.of(
@@ -36,6 +38,7 @@ public final class LinePackets {
         @Override public Type<Command> type() { return TYPE; }
     }
 
+    /** 携带服务端菜单的完整快照或相对上一份快照的差量。 */
     public record View(int menu, boolean delta, CompoundTag state) implements CustomPacketPayload {
         public static final Type<View> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "view"));
         public static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of(
@@ -73,7 +76,7 @@ public final class LinePackets {
 
         public CompoundTag resolve(CompoundTag previous) {
             if (!delta) return state;
-            // Copy the changed maps without mutating the previous client view.
+            // 逐层复制发生变化的映射，避免修改客户端持有的上一份快照。
             var merged = new CompoundTag();
             for (String key : previous.getAllKeys()) merged.put(key, previous.get(key));
             for (String key : state.getAllKeys()) {
@@ -103,6 +106,7 @@ public final class LinePackets {
         @Override public Type<View> type() { return TYPE; }
     }
 
+    /** 一次提交同一节点的多项升级目标，由服务端统一结算。 */
     public record UpgradePlan(int menu, long session, int sequence, int node, long revision,
           List<UpgradeTarget> targets) implements CustomPacketPayload {
         public static final Type<UpgradePlan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "upgrade_plan"));
@@ -134,6 +138,7 @@ public final class LinePackets {
         @Override public Type<UpgradePlan> type() { return TYPE; }
     }
 
+    /** 提交调试装机的设备数量、等级和升级配置。 */
     public record DebugFill(int menu, long session, int sequence, long revision, LineDebugCommands.Loadout loadout) implements CustomPacketPayload {
         public static final Type<DebugFill> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "debug_fill"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DebugFill> CODEC = StreamCodec.of((buf, request) -> {
@@ -156,6 +161,7 @@ public final class LinePackets {
         @Override public Type<DebugFill> type() { return TYPE; }
     }
 
+    /** 提交产线草稿或蓝图导入请求，并记录需要强制删除的旧节点。 */
     public record Edit(int menu, long session, long revision, int kind, String graph, Set<Integer> forcedRemovals) implements CustomPacketPayload {
         public static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(

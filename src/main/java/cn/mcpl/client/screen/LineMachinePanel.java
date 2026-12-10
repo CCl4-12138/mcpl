@@ -38,11 +38,13 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
+/** 组织机器节点的物料、设备和升级页面，并把升级草稿交给升级页管理。 */
 final class LineMachinePanel {
     static final int WIDTH = 240;
     static final int HEIGHT = 238;
     private static final int TIERS_PER_PAGE = 5;
     private static final int LABEL = 0xff333333;
+    /** 表示当前显示的节点标签页。 */
     private enum Tab { MATERIALS, EQUIPMENT, UPGRADES }
 
     private final LineMenu menu;
