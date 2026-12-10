@@ -13,6 +13,17 @@ java {
     withSourcesJar()
 }
 
+sourceSets {
+    gameTest {
+        compileClasspath += main.output
+    }
+}
+
+configurations {
+    gameTestImplementation.extendsFrom implementation
+    gameTestCompileOnly.extendsFrom compileOnly
+}
+
 repositories {
     maven {
         url = 'https://maven.neoforged.net/releases'
@@ -33,6 +44,7 @@ repositories {
 
 neoForge {
     version = project.neo_version
+    addModdingDependenciesTo sourceSets.gameTest
     runs {
         client { client() }
         server {
@@ -46,7 +58,10 @@ neoForge {
         }
     }
     mods {
-        "${mod_id}" { sourceSet sourceSets.main }
+        "${mod_id}" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.gameTest
+        }
     }
 }
 
@@ -95,15 +110,10 @@ tasks.withType(Jar).configureEach {
 }
 
 tasks.named('jar') {
-    exclude '**/ProductionLineGameTests.class', '**/ProductionLineGameTests$*.class', 'data/mcpl/structure/internal_test.nbt'
     manifest.attributes(
         'Implementation-Title': mod_name,
         'Implementation-Version': project.version
     )
-}
-
-tasks.named('sourcesJar') {
-    exclude '**/ProductionLineGameTests.java', 'data/mcpl/structure/internal_test.nbt'
 }
 
 tasks.register('verifyRuntimeDependencies') {
@@ -124,4 +134,4 @@ def verifyCore = tasks.register('verifyCore', JavaExec) {
     classpath = sourceSets.test.output + sourceSets.main.output
     mainClass = 'cn.mcpl.core.CoreChecks'
 }
-tasks.named('check') { dependsOn verifyCore }
+tasks.named('check') { dependsOn verifyCore, tasks.named('gameTestClasses') }

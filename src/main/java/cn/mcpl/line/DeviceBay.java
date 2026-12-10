@@ -9,6 +9,7 @@ import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.storage.ChemicalDisposal;
@@ -28,6 +29,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 final class DeviceBay {
@@ -82,6 +84,16 @@ final class DeviceBay {
     }
 
     Collection<Group> groups() { return groups.values(); }
+
+    SolarConditions.VariantRates solarRates(Level level) {
+        boolean standard = false;
+        boolean large = false;
+        for (var group : groups()) {
+            if (group.spec().large()) large = true;
+            else standard = true;
+        }
+        return SolarConditions.measureVariants(level, host.getBlockPos(), standard, large);
+    }
     int allocated(Type type, Upgrade upgrade) {
         int total = 0;
         for (Group group : groups()) {

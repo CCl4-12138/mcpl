@@ -7,6 +7,7 @@ import cn.mcpl.graph.GraphDefinition.Machine;
 import cn.mcpl.graph.GraphDefinition.Port;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.integration.mekanism.SolarConditions;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -62,7 +63,7 @@ final class GraphCapacity {
             }
         } else {
             var sunlight = definition.machine() == Machine.ACTIVATING
-                  ? SolarConditions.measureVariants(level, host.getBlockPos(), node.devices().groups()) : SolarConditions.VariantRates.ZERO;
+                  ? node.devices().solarRates(level) : SolarConditions.VariantRates.ZERO;
             for (var group : node.devices().groups()) {
                 var spec = group.spec();
                 var groupOperation = operation;
@@ -84,7 +85,7 @@ final class GraphCapacity {
                             water.batchStock = 1;
                         }
                     }
-                    case ACTIVATING -> operations = variableRate(sunlight.forGroup(group)) * group.theoreticalOperations(MekDevices.solarParallelism(spec));
+                    case ACTIVATING -> operations = variableRate(sunlight.rate(spec.large())) * group.theoreticalOperations(MekDevices.solarParallelism(spec));
                     case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> operations = GraphMachine.immediateOperations(group);
                     default -> {
                         int base = GraphMachine.basePeriod(definition.machine(), operation);

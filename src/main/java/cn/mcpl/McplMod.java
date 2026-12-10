@@ -58,7 +58,7 @@ public final class McplMod {
         MENUS.register(bus);
         bus.addListener(this::registerCapabilities);
         bus.addListener(this::creativeTab);
-        bus.addListener(cn.mcpl.line.LinePackets::register);
+        bus.addListener(LineMenu::registerPackets);
         NeoForge.EVENT_BUS.addListener(LineDebugCommands::register);
     }
 

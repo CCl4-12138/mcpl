@@ -1,8 +1,9 @@
-package cn.mcpl.line;
+package cn.mcpl.network;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.line.LineDebugCommands;
 import cn.mcpl.machine.UpgradeTarget;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
@@ -15,14 +16,13 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 public final class LinePackets {
     private LinePackets() {}
 
     public record Command(int menu, long session, int sequence, int action, int target, int amount, long options, long revision) implements CustomPacketPayload {
-        static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "command"));
-        static final StreamCodec<RegistryFriendlyByteBuf, Command> CODEC = StreamCodec.of(
+        public static final Type<Command> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "command"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Command> CODEC = StreamCodec.of(
               (buf, data) -> {
                   buf.writeVarInt(data.menu);
                   buf.writeLong(data.session);
@@ -37,12 +37,12 @@ public final class LinePackets {
     }
 
     public record View(int menu, boolean delta, CompoundTag state) implements CustomPacketPayload {
-        static final Type<View> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "view"));
-        static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of(
+        public static final Type<View> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "view"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, View> CODEC = StreamCodec.of(
               (buf, data) -> { buf.writeVarInt(data.menu); buf.writeBoolean(data.delta); buf.writeNbt(data.state); },
               buf -> new View(buf.readVarInt(), buf.readBoolean(), buf.readNbt()));
 
-        static View update(int menu, CompoundTag previous, CompoundTag current) {
+        public static View update(int menu, CompoundTag previous, CompoundTag current) {
             if (previous.isEmpty() || previous.getLong("graph_revision") != current.getLong("graph_revision")
                   || !previous.getAllKeys().equals(current.getAllKeys())) return new View(menu, false, current);
             var changes = new CompoundTag();
@@ -71,7 +71,7 @@ public final class LinePackets {
             return new View(menu, true, changes);
         }
 
-        CompoundTag resolve(CompoundTag previous) {
+        public CompoundTag resolve(CompoundTag previous) {
             if (!delta) return state;
             // Copy the changed maps without mutating the previous client view.
             var merged = new CompoundTag();
@@ -103,10 +103,10 @@ public final class LinePackets {
         @Override public Type<View> type() { return TYPE; }
     }
 
-    record UpgradePlan(int menu, long session, int sequence, int node, long revision,
+    public record UpgradePlan(int menu, long session, int sequence, int node, long revision,
           List<UpgradeTarget> targets) implements CustomPacketPayload {
-        static final Type<UpgradePlan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "upgrade_plan"));
-        static final StreamCodec<RegistryFriendlyByteBuf, UpgradePlan> CODEC = StreamCodec.of(
+        public static final Type<UpgradePlan> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "upgrade_plan"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpgradePlan> CODEC = StreamCodec.of(
               (buf, plan) -> {
                   buf.writeVarInt(plan.menu);
                   buf.writeLong(plan.session);
@@ -135,8 +135,8 @@ public final class LinePackets {
     }
 
     public record DebugFill(int menu, long session, int sequence, long revision, LineDebugCommands.Loadout loadout) implements CustomPacketPayload {
-        static final Type<DebugFill> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "debug_fill"));
-        static final StreamCodec<RegistryFriendlyByteBuf, DebugFill> CODEC = StreamCodec.of((buf, request) -> {
+        public static final Type<DebugFill> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "debug_fill"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DebugFill> CODEC = StreamCodec.of((buf, request) -> {
             buf.writeVarInt(request.menu);
             buf.writeLong(request.session);
             buf.writeVarInt(request.sequence);
@@ -157,8 +157,8 @@ public final class LinePackets {
     }
 
     public record Edit(int menu, long session, long revision, int kind, String graph, Set<Integer> forcedRemovals) implements CustomPacketPayload {
-        static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
-        static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
+        public static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
               (buf, edit) -> {
                   buf.writeVarInt(edit.menu);
                   buf.writeLong(edit.session);
@@ -188,34 +188,5 @@ public final class LinePackets {
         }
 
         @Override public Type<Edit> type() { return TYPE; }
-    }
-
-    public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("30");
-        registrar.playToServer(Command.TYPE, Command.CODEC, (data, context) -> {
-            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.command(context.player(), data);
-            }
-        });
-        registrar.playToClient(View.TYPE, View.CODEC, (data, context) -> {
-            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.acceptView(data.resolve(menu.view()));
-            }
-        });
-        registrar.playToServer(UpgradePlan.TYPE, UpgradePlan.CODEC, (data, context) -> {
-            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.applyUpgrades(context.player(), data);
-            }
-        });
-        registrar.playToServer(DebugFill.TYPE, DebugFill.CODEC, (data, context) -> {
-            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.applyDebugFill(context.player(), data);
-            }
-        });
-        registrar.playToServer(Edit.TYPE, Edit.CODEC, (data, context) -> {
-            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
-                menu.applyGraph(context.player(), data);
-            }
-        });
     }
 }

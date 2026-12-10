@@ -13,6 +13,7 @@ import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.persistence.BatchSaves;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
@@ -75,13 +76,13 @@ final class GraphMachine {
         Process process = operation == null || node.machine() == Machine.PUMP ? null : process(node, operation, tanks);
         if (reason.equals("ready") && process != null) reason = processReason(process);
         var sunlight = node.machine() == GraphDefinition.Machine.ACTIVATING
-              ? SolarConditions.measureVariants(level, host.getBlockPos(), devices.groups()) : SolarConditions.VariantRates.ZERO;
+              ? devices.solarRates(level) : SolarConditions.VariantRates.ZERO;
         if (node.machine() == GraphDefinition.Machine.ACTIVATING && !sunlight.hasSunlight() && reason.equals("ready")) reason = "sun";
         for (var group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
             switch (node.machine()) {
                 case PUMP -> queuePump(node, group, operation, tanks, power);
-                case ACTIVATING -> runActivation(group, process, sunlight.forGroup(group));
+                case ACTIVATING -> runActivation(group, process, sunlight.rate(group.spec().large()));
                 case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }

@@ -15,8 +15,10 @@ import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.network.LinePackets;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import cn.mcpl.storage.ItemPlan;
@@ -6071,7 +6073,7 @@ public final class ProductionLineGameTests {
         try {
             level.setDayTime(6000);
             level.updateSkyBrightness();
-            open = SolarConditions.measureVariants(level, line.getBlockPos(), bay.groups());
+            open = bay.solarRates(level);
         } finally {
             level.setDayTime(time);
             level.updateSkyBrightness();
@@ -6082,7 +6084,7 @@ public final class ProductionLineGameTests {
             try {
                 level.setDayTime(6000);
                 level.updateSkyBrightness();
-                var covered = SolarConditions.measureVariants(level, line.getBlockPos(), bay.groups());
+                var covered = bay.solarRates(level);
                 helper.assertTrue(open.standard() > 0 && covered.standard() == 0 && covered.large() > 0 && covered.large() < open.large(),
                       "A roof over the center must stop the standard activator and slow the partly shaded large activator: " + open + " -> " + covered);
                 node.input().insert(1_000, false);

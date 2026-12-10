@@ -3,6 +3,7 @@ package cn.mcpl.line;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.EnergyScheduler;
 import cn.mcpl.core.Tank;
+import cn.mcpl.graph.AutomaticMaterialLine;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphDefinition.Link;
@@ -14,6 +15,7 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ChemicalDisposal;
+import cn.mcpl.storage.GraphPortStorage;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -138,7 +140,7 @@ final class GraphRuntime {
         }
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
-        portStorage.bind(definition, nodes);
+        portStorage.bind(definition, (id, port) -> nodes.get(id).tanks().get(port));
         transport = new GraphTransport(definition, nodes, portStorage);
         overflowOutputs = nodes.values().stream().flatMap(node -> node.definition().ports().stream()
               .filter(GraphDefinition.Port::overflow).map(port -> node.tanks().get(port.id()))).toList();
@@ -172,12 +174,26 @@ final class GraphRuntime {
     }
 
     Map<Integer, Map<String, GraphMaterial>> knownMaterials() {
-        var fed = automaticLine == null ? Set.<Integer>of() : automaticLine.fedInputs(this);
+        var fed = automaticLine == null ? Set.<Integer>of() : automaticLine.fedInputs(this::hasBranchWorkOrStock);
         return GraphDraft.knownMaterials(definition.nodes(), activeLinks, definition.inferredPorts(), (node, port) ->
               fed.contains(node.id()) || hasPortStock(nodes.get(node.id()), port));
     }
 
-    static boolean hasPortStock(NodeState node, Port port) {
+    private boolean hasBranchWorkOrStock(int id, Set<Integer> branch) {
+        var node = nodes.get(id);
+        for (var port : node.definition().ports()) {
+            if (!node.definition().portEnabled(port.id())) continue;
+            if (port.input()) {
+                var links = activeLinks.stream().filter(link -> link.to() == id && link.toPort().equals(port.id())).toList();
+                if (!links.isEmpty() && links.stream().noneMatch(link -> branch.contains(link.from()))) continue;
+            }
+            if (hasPortStock(node, port)) return true;
+        }
+        if (node.towers() != null && node.towers().towers.values().stream().anyMatch(tower -> tower.batch != null)) return true;
+        return node.devices() != null && node.devices().groups().stream().anyMatch(group -> group.batch != null);
+    }
+
+    private static boolean hasPortStock(NodeState node, Port port) {
         return occupied(node.tanks().get(port.id()));
     }
 

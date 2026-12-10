@@ -10,6 +10,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekStorage;
+import cn.mcpl.integration.mekanism.SolarConditions;
 import java.util.Map;
 import mekanism.common.config.MekanismConfig;
 import net.minecraft.core.registries.BuiltInRegistries;

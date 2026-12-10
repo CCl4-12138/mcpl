@@ -15,6 +15,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.line.LineMenu.Feedback;
+import cn.mcpl.network.LinePackets;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.storage.ItemPlan;
 import java.util.Comparator;

@@ -6,6 +6,7 @@ import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.network.LinePackets;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
 import java.util.Set;
@@ -20,6 +21,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.jetbrains.annotations.Nullable;
 
 public final class LineMenu extends AbstractContainerMenu {
@@ -82,6 +84,35 @@ public final class LineMenu extends AbstractContainerMenu {
         static Feedback atNode(String key, int node, @Nullable Component detail) {
             return new Feedback(key, Integer.toString(node), detail);
         }
+    }
+
+    public static void registerPackets(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("30");
+        registrar.playToServer(LinePackets.Command.TYPE, LinePackets.Command.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.command(context.player(), data);
+            }
+        });
+        registrar.playToClient(LinePackets.View.TYPE, LinePackets.View.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.acceptView(data.resolve(menu.view()));
+            }
+        });
+        registrar.playToServer(LinePackets.UpgradePlan.TYPE, LinePackets.UpgradePlan.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.applyUpgrades(context.player(), data);
+            }
+        });
+        registrar.playToServer(LinePackets.DebugFill.TYPE, LinePackets.DebugFill.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.applyDebugFill(context.player(), data);
+            }
+        });
+        registrar.playToServer(LinePackets.Edit.TYPE, LinePackets.Edit.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
+                menu.applyGraph(context.player(), data);
+            }
+        });
     }
 
     public static LineMenu openClient(int id, Inventory inventory) {

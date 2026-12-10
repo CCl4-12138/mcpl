@@ -190,9 +190,9 @@ expandToTickWork = false
 
 Windows 使用 `gradlew.bat`。JAR 输出到 `build/libs/`，带 `-sources` 的文件供查阅源码。`build` 会运行核心检查，也可单独运行 `verifyCore`。GameTest 覆盖蓝图、自动配方、分流、容量、管道接入、升级和打包恢复。
 
-[内置蓝图定义](src/main/resources/data/mcpl/blueprints/) · [GameTest 源码](src/main/java/cn/mcpl/line/ProductionLineGameTests.java)
+[内置蓝图定义](src/main/resources/data/mcpl/blueprints/) · [GameTest 源码](src/gameTest/java/cn/mcpl/line/ProductionLineGameTests.java)
 
-`cn.mcpl` 下的源码按职责划分。`line` 管理控制器与产线运行状态，`graph` 定义蓝图、端口与配方，`core` 实现批次和能源结算。`machine` 保存设备配置规则，`storage` 处理物料与物品库存，`persistence` 编解码加工批次，`config` 定义服务器配置。Mekanism 及其附属的适配放在 `integration.mekanism`，客户端则分为 `client.screen`、`client.graph` 和 `client.integration`。
+`cn.mcpl` 下的源码按职责划分。`line` 管理控制器与产线运行状态，`graph` 定义蓝图、端口、配方和自动换料，`core` 实现批次和能源结算。`machine` 保存设备配置规则，`storage` 处理物料库存与端口储存映射，`network` 定义菜单的数据包和编解码，`persistence` 编解码加工批次，`config` 定义服务器配置。Mekanism 及其附属的适配放在 `integration.mekanism`，客户端则分为 `client.screen`、`client.graph` 和 `client.integration`。GameTest 源码和测试结构放在 `src/gameTest`。
 
 ## 来源与许可
 

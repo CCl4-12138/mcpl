@@ -1,6 +1,5 @@
-package cn.mcpl.line;
+package cn.mcpl.integration.mekanism;
 
-import java.util.Collection;
 import mekanism.api.heat.HeatAPI;
 import mekanism.common.config.MekanismConfig;
 import mekanism.common.util.WorldUtils;
@@ -8,25 +7,19 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 
-record SolarConditions(double peak, double rate) {
-    record VariantRates(double standard, double large) {
-        static final VariantRates ZERO = new VariantRates(0, 0);
+public record SolarConditions(double peak, double rate) {
+    public record VariantRates(double standard, double large) {
+        public static final VariantRates ZERO = new VariantRates(0, 0);
 
-        double forGroup(DeviceBay.Group group) { return group.spec().large() ? large : standard; }
-        boolean hasSunlight() { return standard > 0 || large > 0; }
+        public double rate(boolean largeDevice) { return largeDevice ? large : standard; }
+        public boolean hasSunlight() { return standard > 0 || large > 0; }
     }
 
-    static VariantRates measureVariants(Level level, BlockPos pos, Collection<DeviceBay.Group> groups) {
-        boolean standard = false;
-        boolean large = false;
-        for (var group : groups) {
-            if (group.spec().large()) large = true;
-            else standard = true;
-        }
+    public static VariantRates measureVariants(Level level, BlockPos pos, boolean standard, boolean large) {
         return new VariantRates(standard ? measure(level, pos).rate() : 0, large ? measureLarge(level, pos).rate() : 0);
     }
 
-    static SolarConditions measure(Level level, BlockPos pos) {
+    public static SolarConditions measure(Level level, BlockPos pos) {
         Biome biome = level.getBiomeManager().getBiome(pos).value();
         boolean precipitation = biome.getPrecipitationAt(pos) != Biome.Precipitation.NONE;
         float climate = climate(level, pos, biome, precipitation);
@@ -36,7 +29,7 @@ record SolarConditions(double peak, double rate) {
         return new SolarConditions(peak, Math.max(0, precipitation && (level.isRaining() || level.isThundering()) ? rate * 0.2F : rate));
     }
 
-    static SolarConditions measureLarge(Level level, BlockPos pos) {
+    public static SolarConditions measureLarge(Level level, BlockPos pos) {
         int blocked = 0;
         float climate = 0;
         BlockPos top = pos.above(2);
