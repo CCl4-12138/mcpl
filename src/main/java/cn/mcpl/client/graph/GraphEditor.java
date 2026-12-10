@@ -19,10 +19,7 @@ import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.line.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import mekanism.api.MekanismAPI;
@@ -46,11 +43,8 @@ public final class GraphEditor {
 
     private final LineScreen screen;
     private final LineMenu menu;
-    private final List<Node> nodes = new ArrayList<>();
-    private final List<Link> links = new ArrayList<>();
+    private final GraphEditorDraft draft = new GraphEditorDraft();
     private long revision;
-    private String name;
-    private final EnumSet<RelativeSide> energyFaces = EnumSet.noneOf(RelativeSide.class);
     private GuiTextField nameField;
     private GuiTextField priorityField;
     private MekanismButton resetPriorityButton;
@@ -68,12 +62,6 @@ public final class GraphEditor {
     private Component status = Component.empty();
     private boolean submitted;
     private long submitDeadline;
-    private final Set<Integer> inferredPorts = new HashSet<>();
-    private final Set<Integer> forcedRemovals = new HashSet<>();
-    private final Set<Integer> reconsider = new HashSet<>();
-    private Set<Integer> previewAutoInputs = Set.of();
-    private Map<Integer, Map<String, GraphMaterial>> knownMaterials = Map.of();
-    private Map<Integer, List<GraphDraft.Problem>> problems = Map.of();
 
     public GraphEditor(LineScreen screen) {
         this.screen = screen;
@@ -82,25 +70,10 @@ public final class GraphEditor {
     }
 
     private void load() {
-        var graph = menu.graphDefinition();
-        nodes.clear();
-        nodes.addAll(graph.nodes());
-        links.clear();
-        links.addAll(graph.links());
-        name = graph.name();
-        inferredPorts.clear();
-        forcedRemovals.clear();
-        inferredPorts.addAll(graph.inferredPorts());
-        clearDisconnectedAutomaticInlets();
-        reconsider.clear();
-        previewAutoInputs = graph.automaticInputs();
-        knownMaterials = GraphDraft.knownMaterials(nodes, links, inferredPorts);
-        problems = Map.of();
-        energyFaces.clear();
-        energyFaces.addAll(graph.energyFaces());
+        draft.load(menu.graphDefinition());
         revision = menu.view().getLong("graph_revision");
-        if (nameField != null) nameField.setText(name);
-        if (find(selected) == null) selected = 0;
+        if (nameField != null) nameField.setText(draft.name());
+        if (draft.find(selected) == null) selected = 0;
         portKey = null;
         selectedWire = null;
         source = null;
@@ -111,8 +84,8 @@ public final class GraphEditor {
     public void addWidgets(Consumer<GuiElement> add, Runnable back) {
         nameField = new GuiTextField(screen, 7, 8, 91, 15);
         nameField.setMaxLength(64);
-        nameField.setResponder(value -> name = value);
-        nameField.setText(name);
+        nameField.setResponder(draft::setName);
+        nameField.setText(draft.name());
         nameField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.name")));
         add.accept(nameField);
         add.accept(button(103, 8, 41, "mcpl.graph.kind.INPUT", () -> chooseExternal(Kind.INPUT)));
@@ -166,18 +139,16 @@ public final class GraphEditor {
     }
 
     private void addNode(Kind kind, Machine type, Medium medium) {
-        if (nodes.size() >= GraphDefinition.MAX_NODES) { message("mcpl.error.limit"); return; }
-        if (kind != Kind.MACHINE && nodes.stream().filter(Node::external).count() >= GraphDefinition.MAX_PORTS) {
+        if (draft.nodes().size() >= GraphDefinition.MAX_NODES) { message("mcpl.error.limit"); return; }
+        if (kind != Kind.MACHINE && draft.nodes().stream().filter(Node::external).count() >= GraphDefinition.MAX_PORTS) {
             message("mcpl.graph.port_limit");
             return;
         }
-        int id = 1;
-        while (find(id) != null || forcedRemovals.contains(id)) id++;
+        int id = draft.nextNodeId();
         int[] position = freePosition();
         var node = kind == Kind.MACHINE ? new Node(id, kind, List.of(), "", "", position[0], position[1], type)
               : Node.external(id, kind, medium, "", position[0], position[1]);
-        nodes.add(node);
-        if (node.external()) inferredPorts.add(id);
+        draft.add(node);
         select(node, null);
         refreshPreview();
         message(node.external() ? "mcpl.graph.draft_external_hint" : "mcpl.graph.draft_machine_hint");
@@ -186,7 +157,7 @@ public final class GraphEditor {
     private int[] freePosition() {
         for (int slot = 0; slot < GraphDefinition.MAX_NODES; slot++) {
             int x = 10 + slot % 4 * 75, y = 38 + slot / 4 * 29;
-            if (nodes.stream().noneMatch(node -> Math.abs(node.x() - x) < GraphPanel.CARD_WIDTH + 6
+            if (draft.nodes().stream().noneMatch(node -> Math.abs(node.x() - x) < GraphPanel.CARD_WIDTH + 6
                   && Math.abs(node.y() - y) < GraphPanel.CARD_HEIGHT + 3)) return new int[]{x, y};
         }
         return new int[]{10, 38};
@@ -219,7 +190,7 @@ public final class GraphEditor {
             return false;
         }
         if (!updated.equals(selectedWire)) {
-            links.set(links.indexOf(selectedWire), updated);
+            draft.replace(selectedWire, updated);
             selectedWire = updated;
         }
         status = Component.empty();
@@ -252,26 +223,18 @@ public final class GraphEditor {
         else if (recipeMode) portButton.setMessage(Component.translatable("mcpl.graph.auto_recipe"));
     }
 
-    public Node selectedNode() { return find(selected); }
+    public Node selectedNode() { return draft.find(selected); }
 
-    public List<Node> externalNodes() { return nodes.reversed().stream().filter(Node::external).toList(); }
-
-    private Node find(int id) { return nodes.stream().filter(node -> node.id() == id).findFirst().orElse(null); }
-
-    private void replace(Node node) {
-        int index = nodes.indexOf(find(node.id()));
-        if (index >= 0) nodes.set(index, node);
-    }
+    public List<Node> externalNodes() { return draft.nodes().reversed().stream().filter(Node::external).toList(); }
 
     public boolean click(double x, double y, int button) {
         if (!GraphPanel.inside(x, y)) return false;
         if (button == 1) {
-            var wire = GraphPanel.linkAt(nodes, links, x, y);
+            var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), x, y);
             if (wire != null) {
                 if (wire.equals(selectedWire)) select(null, null);
                 else if (!commitPriority()) return true;
-                links.remove(wire);
-                reconsiderDownstream(wire.to());
+                draft.disconnect(wire);
                 refreshPreview();
             }
             source = null;
@@ -280,8 +243,8 @@ public final class GraphEditor {
         }
         if (button != 0) return false;
         if (!commitPriority()) return true;
-        var pin = GraphPanel.portAt(nodes, x, y);
-        var wire = GraphPanel.linkAt(nodes, links, x, y);
+        var pin = GraphPanel.portAt(draft.nodes(), x, y);
+        var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), x, y);
         if (GraphPanel.preferPin(pin, wire, x, source != null)) {
             select(pin.node(), pin.port().id());
             if (!pin.port().input()) {
@@ -291,7 +254,7 @@ public final class GraphEditor {
             return true;
         }
         if (source != null) source = null;
-        var node = GraphPanel.hit(nodes, x, y);
+        var node = GraphPanel.hit(draft.nodes(), x, y);
         if (wire != null) {
             selectWire(wire);
             return true;
@@ -309,8 +272,8 @@ public final class GraphEditor {
         if (button != 0) return false;
         if (startingWire) return true;
         if (!dragging) return false;
-        var node = find(selected);
-        if (node != null) replace(node.withPosition(GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY)));
+        var node = draft.find(selected);
+        if (node != null) draft.replace(node.withPosition(GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY)));
         return true;
     }
 
@@ -322,7 +285,7 @@ public final class GraphEditor {
         }
         if (!startingWire) return false;
         startingWire = false;
-        var target = GraphPanel.portAt(nodes, x, y);
+        var target = GraphPanel.portAt(draft.nodes(), x, y);
         if (source != null && target != null && target.port().input()) {
             select(target.node(), target.port().id());
             connect(target);
@@ -349,19 +312,14 @@ public final class GraphEditor {
             return;
         }
         var link = new Link(source.node().id(), source.port().id(), target.node().id(), target.port().id());
-        if (links.stream().noneMatch(link::sameEndpoints)) {
-            if (links.size() >= GraphDefinition.MAX_LINKS) { message("mcpl.error.limit"); return; }
-            if (canReach(link.to(), link.from(), new java.util.HashSet<>())) { message("mcpl.graph.cycle"); return; }
-            links.add(link);
-            reconsiderDownstream(link.to());
+        var result = draft.connect(link);
+        if (result != GraphEditorDraft.LinkResult.CONNECTED) {
+            message(result == GraphEditorDraft.LinkResult.LIMIT ? "mcpl.error.limit" : "mcpl.graph.cycle");
+            return;
         }
         source = null;
         startingWire = false;
         refreshPreview();
-    }
-
-    private boolean canReach(int current, int target, java.util.Set<Integer> seen) {
-        return current == target || seen.add(current) && links.stream().anyMatch(link -> link.from() == current && canReach(link.to(), target, seen));
     }
 
     private void remove(boolean force) {
@@ -371,12 +329,7 @@ public final class GraphEditor {
         }
         if (selectedNode() == null) return;
         boolean forceRemoval = force && menu.graphDefinition().nodes().stream().anyMatch(node -> node.id() == selected);
-        if (forceRemoval) forcedRemovals.add(selected);
-        reconsiderDownstream(selected);
-        inferredPorts.remove(selected);
-        reconsider.remove(selected);
-        nodes.removeIf(node -> node.id() == selected);
-        links.removeIf(link -> link.from() == selected || link.to() == selected);
+        draft.remove(selected, forceRemoval);
         if (source != null && source.node().id() == selected) cancelWire();
         select(null, null);
         refreshPreview();
@@ -384,7 +337,7 @@ public final class GraphEditor {
     }
 
     private void configure() {
-        var node = find(selected);
+        var node = draft.find(selected);
         if (node == null) return;
         if (node.external()) {
             var choices = materialChoices(node.externalMedium());
@@ -434,47 +387,41 @@ public final class GraphEditor {
     }
 
     public void bindMaterial(int id, GraphMaterial material) {
-        var node = find(id);
+        var node = draft.find(id);
         if (node == null || !node.external() || material.medium() != node.externalMedium()) return;
         boolean output = node.kind() == Kind.OUTPUT;
         var port = new Port(output ? GraphDefinition.IN : GraphDefinition.OUT, output, material);
         var binding = node.withPorts(List.of(port), node.face());
         String face = !node.face().isEmpty() && freeFace(node.face(), binding) ? node.face() : nextFace(binding);
         if (face.isEmpty()) { message("mcpl.graph.port_limit"); return; }
-        inferredPorts.remove(id);
+        draft.fixMaterial(id);
         bind(binding.withPorts(binding.ports(), face));
         if (status.getString().isEmpty()) message("mcpl.graph.material_bound");
     }
 
     private void clearMaterial(Node node) {
-        inferredPorts.add(node.id());
-        replace(node.withPorts(List.of(), node.face()));
-        reconsiderDownstream(node.id());
+        draft.clearMaterial(node);
         select(node, null);
         refreshPreview();
-        if (node.kind() == Kind.OUTPUT && links.stream().noneMatch(link -> link.to() == node.id())) {
+        if (node.kind() == Kind.OUTPUT && draft.links().stream().noneMatch(link -> link.to() == node.id())) {
             message("mcpl.graph.outlet_cleared");
         } else if (status.getString().isEmpty()) {
             message(node.kind() == Kind.OUTPUT ? "mcpl.graph.outlet_inferred" : "mcpl.graph.binding_removed");
         }
     }
 
-    private void reconsiderDownstream(int start) {
-        reconsider.addAll(GraphDefinition.downstream(links, Set.of(start)));
-    }
-
     private boolean automaticPort(int id, Set<Integer> affected) {
-        var node = find(id);
-        return node != null && inferredPorts.contains(id) && (affected.contains(id) || pendingMaterial(node));
+        var node = draft.find(id);
+        return node != null && draft.inferredPorts().contains(id) && (affected.contains(id) || pendingMaterial(node));
     }
 
     boolean pendingMaterial(Node node) {
         var port = GraphPanel.displayPort(node);
-        return port != null && !knownMaterials.getOrDefault(node.id(), Map.of()).containsKey(port.id());
+        return port != null && draft.knownMaterial(node.id(), port.id()) == null;
     }
 
     public void bindRecipe(int id, Choice recipe) {
-        var node = find(id);
+        var node = draft.find(id);
         if (node == null || node.external() || node.machine() != recipe.machine()) return;
         if (node.rotaryMode() != null && !recipe.ports().getFirst().id().equals(node.rotaryMode().input)) return;
         var active = node.ports().stream().filter(port -> node.portEnabled(port.id()))
@@ -488,9 +435,7 @@ public final class GraphEditor {
     }
 
     private void bind(Node node) {
-        replace(node);
-        reconsider.remove(node.id());
-        reconsiderDownstream(node.id());
+        draft.bind(node);
         source = null;
         startingWire = false;
         select(node, null);
@@ -520,8 +465,8 @@ public final class GraphEditor {
             var byproduct = selectedByproduct(node);
             if (byproduct != null) toggleDiscard(node, byproduct);
             else if (!node.ports().isEmpty() && !node.recipe().isEmpty()) {
-                replace(node.withRecipe(""));
-                reconsiderDownstream(node.id());
+                draft.replace(node.withRecipe(""));
+                draft.reconsiderDownstream(node.id());
                 refreshPreview();
                 if (status.getString().isEmpty()) message("mcpl.graph.auto_recipe_enabled");
             }
@@ -537,14 +482,14 @@ public final class GraphEditor {
     }
 
     private void chooseFace(Node node) {
-        var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
-        screen.addWindow(new LineSideWindow(screen, node, energyFaces,
+        var automaticNodes = draft.automaticNodes();
+        screen.addWindow(new LineSideWindow(screen, node, draft.energyFaces(),
               id -> automaticPort(id, automaticNodes),
-              inferredPorts::contains,
+              draft.inferredPorts()::contains,
               side -> nodesOnFace(side.getSerializedName(), node.id()),
               side -> {
                   String face = side.getSerializedName();
-                  replace(node.withPorts(node.ports(), face));
+                  draft.replace(node.withPorts(node.ports(), face));
                   status = Component.translatable("mcpl.side.face_selected", Component.translatable("mcpl.side.face." + face));
               }));
     }
@@ -565,17 +510,17 @@ public final class GraphEditor {
 
     private boolean freeFace(String face, Node node) {
         return nodesOnFace(face, node.id()).stream()
-              .allMatch(binding -> GraphDefinition.canShareFace(node, false, binding, inferredPorts.contains(binding.id())));
+              .allMatch(binding -> GraphDefinition.canShareFace(node, false, binding, draft.inferredPorts().contains(binding.id())));
     }
 
     private List<Node> nodesOnFace(String face, int id) {
-        return nodes.stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)).toList();
+        return draft.nodes().stream().filter(node -> node.id() != id && node.external() && node.face().equals(face)).toList();
     }
 
     private void openEnergyFaces() {
         if (screen.getWindows().isEmpty()) {
             status = Component.empty();
-            screen.addWindow(new LineSideWindow(screen, energyFaces));
+            screen.addWindow(new LineSideWindow(screen, draft.energyFaces()));
         }
     }
 
@@ -599,7 +544,7 @@ public final class GraphEditor {
         }
         try {
             var ports = node.ports().stream().map(port -> port == byproduct ? new Port(port.id(), false, port.material(), discard, overflow) : port).toList();
-            replace(node.withPorts(ports, node.face()));
+            draft.replace(node.withPorts(ports, node.face()));
             refreshNodeButtons();
             message(discard ? "mcpl.graph.discard_byproduct" : overflow ? "mcpl.graph.overflow_byproduct" : "mcpl.graph.retain_byproduct");
         } catch (IllegalArgumentException error) {
@@ -607,43 +552,19 @@ public final class GraphEditor {
         }
     }
 
-    private GraphDefinition draft() {
-        return GraphDraft.compile(Minecraft.getInstance().level, name.trim(), nodes, links, energyFaces, inferredPorts, reconsider);
-    }
-
-    private void clearDisconnectedAutomaticInlets() {
-        nodes.replaceAll(node -> node.kind() == Kind.INPUT && inferredPorts.contains(node.id()) && !node.ports().isEmpty()
-              && links.stream().noneMatch(link -> link.from() == node.id()) ? node.withPorts(List.of(), node.face()) : node);
-    }
-
     private void refreshPreview() {
-        clearDisconnectedAutomaticInlets();
         status = Component.empty();
-        problems = Map.of();
-        previewAutoInputs = Set.of();
-        try {
-            var planned = draft();
-            nodes.clear();
-            nodes.addAll(planned.nodes());
-            previewAutoInputs = planned.automaticInputs();
-            reconsider.clear();
-        } catch (GraphDraft.Problem problem) {
-            var preview = GraphDraft.preview(Minecraft.getInstance().level, nodes, links, inferredPorts, reconsider);
-            nodes.clear();
-            nodes.addAll(preview.nodes());
-            previewAutoInputs = preview.automaticInputs();
-            problems = preview.problems().stream().collect(java.util.stream.Collectors.groupingBy(GraphDraft.Problem::node));
-        } catch (IllegalArgumentException error) {
-            status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(error.getMessage());
+        var invalid = draft.refreshPreview(Minecraft.getInstance().level);
+        if (invalid != null) {
+            status = Component.translatable("mcpl.graph.invalid_draft").append(" · ").append(invalid.getMessage());
         }
-        knownMaterials = GraphDraft.knownMaterials(nodes, links, inferredPorts);
         refreshNodeButtons();
     }
 
     private void apply() {
         if (!canSubmit() || !commitPriority()) return;
         try {
-            menu.requestGraph(draft(), revision, forcedRemovals);
+            menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals());
             submit();
         } catch (GraphDraft.Problem problem) {
             showProblem(problem);
@@ -655,7 +576,7 @@ public final class GraphEditor {
     private void copy() {
         if (!commitPriority()) return;
         try {
-            Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft()).encode());
+            Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft.compile(Minecraft.getInstance().level)).encode());
             message("mcpl.blueprint.copied");
         } catch (GraphDraft.Problem problem) {
             showProblem(problem);
@@ -665,15 +586,15 @@ public final class GraphEditor {
     }
 
     private void showProblem(GraphDraft.Problem problem) {
-        select(find(problem.node()), problem.port());
+        select(draft.find(problem.node()), problem.port());
         status = problemLabel(problem);
     }
 
-    GraphDraft.Problem nodeProblem(int node) { return primary(problems.getOrDefault(node, List.of())); }
+    GraphDraft.Problem nodeProblem(int node) { return primary(draft.problems(node)); }
 
     GraphDraft.Problem portProblem(int node, String port) {
         if (port == null) return null;
-        return primary(problems.getOrDefault(node, List.of()).stream().filter(problem -> port.equals(problem.port())).toList());
+        return primary(draft.problems(node).stream().filter(problem -> port.equals(problem.port())).toList());
     }
 
     private GraphDraft.Problem primary(List<GraphDraft.Problem> issues) {
@@ -682,18 +603,18 @@ public final class GraphEditor {
     }
 
     GraphDraft.Problem wireProblem(Link wire) {
-        return problems.getOrDefault(wire.to(), List.of()).stream()
+        return draft.problems(wire.to()).stream()
               .filter(problem -> problem.wire() != null && wire.sameEndpoints(problem.wire())).findFirst().orElse(null);
     }
 
     boolean waitingForFeed(Node node) {
-        return node.kind() == Kind.INPUT && previewAutoInputs.contains(node.id()) && nodeProblem(node.id()) == null;
+        return node.kind() == Kind.INPUT && draft.waitsForFeed(node.id()) && nodeProblem(node.id()) == null;
     }
 
     private GraphMaterial reportedMaterial(GraphDraft.Problem problem) {
         var wire = problem.wire();
         if (wire == null || problem.material() == null) return null;
-        var known = knownMaterials.getOrDefault(wire.from(), Map.of()).get(wire.fromPort());
+        var known = draft.knownMaterial(wire.from(), wire.fromPort());
         return problem.material().equals(known) ? known : null;
     }
 
@@ -717,14 +638,14 @@ public final class GraphEditor {
     }
 
     private Component nodeTitle(int id) {
-        var node = find(id);
+        var node = draft.find(id);
         if (node == null) return Component.literal("#" + id);
         return node.external() ? GraphPanel.externalTitle(node.kind(), node.externalMedium()) : machineTitle(node.machine());
     }
 
     private void openBlueprints() {
         if (screen.getWindows().isEmpty()) {
-            boolean canClear = !nodes.isEmpty() || !menu.graphDefinition().nodes().isEmpty();
+            boolean canClear = !draft.nodes().isEmpty() || !menu.graphDefinition().nodes().isEmpty();
             screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::paste, this::builtin, canClear, this::confirmClear));
         }
     }
@@ -796,16 +717,16 @@ public final class GraphEditor {
             }
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
-        GraphPanel.PortPin active = GraphPanel.pin(find(selected), portKey);
-        var automaticNodes = GraphDefinition.downstream(links, previewAutoInputs);
-        GraphPanel.drawEditor(graphics, screen.font(), nodes, links, left, top, mx - left, my - top, selected, source, active, selectedWire,
-              automaticNodes, inferredPorts, this);
+        GraphPanel.PortPin active = GraphPanel.pin(draft.find(selected), portKey);
+        var automaticNodes = draft.automaticNodes();
+        GraphPanel.drawEditor(graphics, screen.font(), draft.nodes(), draft.links(), left, top, mx - left, my - top, selected, source, active, selectedWire,
+              automaticNodes, draft.inferredPorts(), this);
         var font = screen.font();
         graphics.drawString(font, Component.translatable("mcpl.graph.canvas_help"), 8, 26, 0xff444444, false);
         if (selectedWire != null) {
             graphics.drawString(font, Component.translatable("mcpl.graph.priority_title"), 8, 222, 0xff333333, false);
         }
-        var selectedNode = find(selected);
+        var selectedNode = draft.find(selected);
         Component note = status;
         var issue = selectedNode == null ? selectedWire == null ? null : wireProblem(selectedWire)
               : portKey == null ? nodeProblem(selected) : portProblem(selected, portKey);
@@ -813,7 +734,7 @@ public final class GraphEditor {
         if (note.getString().isEmpty() && selectedNode != null) {
             note = automaticPort(selected, automaticNodes) ? Component.translatable("mcpl.graph.auto_item_selected")
                   : selectedNode.external() && !selectedNode.ports().isEmpty()
-                  ? Component.translatable(inferredPorts.contains(selected) ? "mcpl.graph.auto_material" : "mcpl.graph.fixed_material")
+                  ? Component.translatable(draft.inferredPorts().contains(selected) ? "mcpl.graph.auto_material" : "mcpl.graph.fixed_material")
                         .append(" · ").append(selectedNode.externalPort().material().name())
                         .append(" · ").append(Component.translatable("mcpl.side.face." + selectedNode.face()))
                   : selectedNode.external() ? Component.translatable("mcpl.graph.auto_material") : machineTitle(selectedNode.machine()).copy()
@@ -821,7 +742,7 @@ public final class GraphEditor {
                               ? "mcpl.graph.auto_recipe" : "mcpl.graph.locked_recipe"));
         }
         if (note.getString().isEmpty()) {
-            note = selectedWire == null ? Component.translatable("mcpl.graph.energy_selected", energyFaces.size(), RelativeSide.values().length)
+            note = selectedWire == null ? Component.translatable("mcpl.graph.energy_selected", draft.energyFaces().size(), RelativeSide.values().length)
                   : Component.translatable("mcpl.graph.link_help");
         }
         graphics.drawString(font, font.plainSubstrByWidth(note.getString(), screen.getXSize() - 16), 8, 238, 0xff333333, false);
@@ -830,8 +751,8 @@ public final class GraphEditor {
     public void tooltip(GuiGraphics graphics, int x, int y) {
         int localX = x - screen.getGuiLeft();
         int localY = y - screen.getGuiTop();
-        var pin = GraphPanel.portAt(nodes, localX, localY);
-        var wire = GraphPanel.linkAt(nodes, links, localX, localY);
+        var pin = GraphPanel.portAt(draft.nodes(), localX, localY);
+        var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), localX, localY);
         if (GraphPanel.preferPin(pin, wire, localX, source != null)) {
             graphics.renderComponentTooltip(screen.font(), pinTooltip(pin), x, y);
         } else if (wire != null) {
@@ -839,7 +760,7 @@ public final class GraphEditor {
             var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
             graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
         } else {
-            var node = GraphPanel.hit(nodes, localX, localY);
+            var node = GraphPanel.hit(draft.nodes(), localX, localY);
             var issue = node == null ? null : nodeProblem(node.id());
             if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
         }
@@ -848,7 +769,7 @@ public final class GraphEditor {
     List<Component> pinTooltip(GraphPanel.PortPin pin) {
         var node = pin.node();
         var port = node.port(pin.port().id());
-        var material = knownMaterials.getOrDefault(node.id(), Map.of()).get(pin.port().id());
+        var material = draft.knownMaterial(node.id(), pin.port().id());
         var issue = portProblem(node.id(), pin.port().id());
         String key = pin.port().input() ? "mcpl.graph.kind.INPUT" : "mcpl.graph.kind.OUTPUT";
         String role = switch (pin.port().id()) {
