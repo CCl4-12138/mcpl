@@ -340,24 +340,6 @@ final class LineMachinePanel {
         }, ProgressType.INSTALLING, screen, 39, 105));
     }
 
-    boolean installFromInventory(int slot) {
-        ItemStack stack = menu.slots.get(slot).getItem();
-        if (type().tierOf(stack) < 0) return false;
-        send(LineMenu.NODE_INSTALL, targetNode(), 0, slot);
-        return true;
-    }
-
-    boolean depositFromInventory(int slot) {
-        ItemStack stack = menu.slots.get(slot).getItem();
-        for (Upgrade upgrade : supportedUpgrades()) {
-            if (stack.is(MekDevices.upgradeItems().get(upgrade))) {
-                send(LineMenu.POOL_DEPOSIT, targetNode(), upgrade.ordinal(), slot);
-                return true;
-            }
-        }
-        return false;
-    }
-
     private void chooseUpgrade(Upgrade upgrade) {
         selectedUpgrade = upgrade;
         upgradePage = upgrade == null ? 0 : supportedUpgrades().indexOf(upgrade) / UPGRADES_PER_PAGE;

@@ -620,13 +620,17 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         return variant != null && containerSlots.conflictingNode(graph.definition, variant, Set.of()) == 0 && graph.canRetuneMaterials(variant) ? variant : null;
     }
 
-    int insertAutomaticItem(int id, ItemStack stack, boolean simulate) {
+    int insertAutomaticItem(int id, ItemStack stack, boolean reportMismatch) {
         return stack.isEmpty() || !stack.getComponentsPatch().isEmpty() ? 0
-              : (int) insertAutomaticMaterial(id, itemMaterial(stack), stack.getCount(), simulate);
+              : (int) insertAutomaticMaterial(id, itemMaterial(stack), stack.getCount(), false, reportMismatch);
     }
 
     private long insertAutomaticMaterial(int id, GraphMaterial material, long amount, boolean simulate) {
-        var target = matchAutomaticMaterial(id, material, !simulate);
+        return insertAutomaticMaterial(id, material, amount, simulate, !simulate);
+    }
+
+    private long insertAutomaticMaterial(int id, GraphMaterial material, long amount, boolean simulate, boolean report) {
+        var target = matchAutomaticMaterial(id, material, report);
         if (target == null) return 0;
         if (amount <= 0) return 0;
         GraphRuntime next;

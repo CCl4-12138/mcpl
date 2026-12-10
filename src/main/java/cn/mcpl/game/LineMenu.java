@@ -1,10 +1,13 @@
 package cn.mcpl.game;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.game.GraphDefinition.Kind;
+import cn.mcpl.game.GraphMaterial.Medium;
 import cn.mcpl.integration.MekDevices;
 import cn.mcpl.integration.MekDevices.Type;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Set;
 import mekanism.api.Upgrade;
 import mekanism.common.util.text.EnergyDisplay;
@@ -51,6 +54,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int GRAPH_CONTAINER = 38;
     public static final int DASHBOARD_MOVE = 39;
     public static final int TOGGLE_EJECT = 40;
+    public static final int NODE_MOVE = 41;
+    public static final int TANK_MOVE = 42;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     @Nullable final LineBlockEntity line;
@@ -219,42 +224,107 @@ public final class LineMenu extends AbstractContainerMenu {
         return previous;
     }
 
-    private void quickMoveDashboard(Player player, int index, long revision) {
+    private void quickMoveFromInventory(Player player, LinePackets.Command packet, int options) {
+        int index = packet.action() == DASHBOARD_MOVE ? packet.target() : options;
         if (!isPlayerSlot(index)) return;
-        Slot inventorySlot = slots.get(index);
-        if (!inventorySlot.hasItem()) return;
-        if (!line.frozen() && revision == line.graphRevision()) {
-            for (var runtime : line.graph.nodes.values()) {
-                var node = runtime.definition();
-                if (node.kind() != GraphDefinition.Kind.INPUT) continue;
-                var port = node.externalPort();
-                if (!TankContainerSlots.accepts(node, port)) continue;
-                String status = LineRecovery.graphContainer(line, node.portSelection(port), 0, inventorySlot.getItem(), inventorySlot::setByPlayer);
-                if (status.isEmpty()) {
-                    result = "";
-                    resultNode = "";
-                    updateDelay = 0;
-                    return;
-                }
+        Slot source = slots.get(index);
+        if (!source.hasItem()) return;
+        if (line.frozen() || packet.revision() != line.graphRevision()) {
+            quickMoveStack(player, index);
+            return;
+        }
+        int before = source.getItem().getCount();
+        result = "";
+        resultNode = "";
+        resultDetail = null;
+        switch (packet.action()) {
+            case DASHBOARD_MOVE -> quickMoveDashboard(source);
+            case NODE_MOVE -> quickMoveNode(source, packet.target(), packet.amount());
+            case TANK_MOVE -> LineRecovery.graphContainer(line, packet.target(), packet.amount(), source.getItem(), source::setByPlayer);
+            default -> throw new IllegalArgumentException("Not a line inventory move");
+        }
+        if (before == source.getItem().getCount() && result.isEmpty()) quickMoveStack(player, index);
+        updateDelay = 0;
+    }
+
+    private void quickMoveDashboard(Slot source) {
+        var ordered = line.graph.nodes.values().stream().map(GraphRuntime.NodeState::definition).filter(GraphDefinition.Node::external)
+              .sorted(Comparator.comparing((GraphDefinition.Node node) -> node.kind() == Kind.OUTPUT)
+                    .thenComparing(node -> line.isAutomaticInput(node.id()))
+                    .thenComparingInt(GraphDefinition.Node::id)).toList();
+        for (var entry : ordered) {
+            if (!source.hasItem()) break;
+            // An automatic inlet can update the runtime and the material bound to other ports.
+            var node = line.graph.nodes.get(entry.id());
+            quickMovePort(source, node, node.definition().externalPort());
+        }
+    }
+
+    private void quickMoveNode(Slot source, int target, int tower) {
+        var node = graphNode(target);
+        if (node == null || node.definition().kind() != Kind.MACHINE) return;
+        if (node.towers() != null) {
+            if (tower > 0 && source.getItem().is(Type.HEATER.item())) {
+                resultNode = nodeKey(target);
+                result = attachHeater(node.towers(), tower, source.index);
+                return;
+            }
+        } else if (quickMoveEquipment(source, target, node.definition().machine().device())) {
+            return;
+        }
+        for (var port : node.definition().ports().stream().sorted(Comparator.comparing(GraphDefinition.Port::input).reversed()).toList()) {
+            if (!source.hasItem()) break;
+            quickMovePort(source, node, port);
+        }
+    }
+
+    private boolean quickMoveEquipment(Slot source, int target, @Nullable Type type) {
+        if (type == null) return false;
+        var stack = source.getItem();
+        var upgrades = MekDevices.upgradeItems();
+        for (var upgrade : Upgrade.values()) {
+            var item = upgrades.get(upgrade);
+            if (item != null && stack.is(item) && type.supports(upgrade)) {
+                result = movePoolItem(owner, true, target, upgrade.ordinal(), source.index);
+                return true;
             }
         }
-        quickMoveStack(player, index);
+        if (type.installerSource(stack) >= 0) {
+            result = moveInstaller(owner, true, target, source.index);
+            return true;
+        }
+        if (type.tierOf(stack) < 0) return false;
+        result = installFromPlayer(target, 0, source.index);
+        return true;
+    }
+
+    private void quickMovePort(Slot source, GraphRuntime.NodeState state, GraphDefinition.Port port) {
+        var node = state.definition();
+        if (!node.portEnabled(port.id())) return;
+        if (port.material().medium() != Medium.ITEM) {
+            LineRecovery.graphContainer(line, node.portSelection(port), 0, source.getItem(), source::setByPlayer);
+        } else if (TankContainerSlots.input(node, port)) {
+            var stack = source.getItem();
+            int inserted = insertGraphItem(state, port, stack, false);
+            if (inserted > 0) source.setByPlayer(stack.copyWithCount(stack.getCount() - inserted));
+        }
     }
 
     void command(Player player, LinePackets.Command packet) {
         if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
-        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE) return;
+        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE
+              && packet.action() != NODE_MOVE && packet.action() != TANK_MOVE) return;
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
-              || packet.action() == GRAPH_CONTAINER)
+              || packet.action() == GRAPH_CONTAINER || packet.action() == TANK_MOVE)
               && packet.revision() != line.graphRevision()) return;
         int target = packet.target();
         int count = packet.amount();
         int settings = (int) packet.options();
         if (packet.action() != GRAPH_DUMP && settings != packet.options()) return;
         lastSequence = packet.sequence();
-        if (packet.action() == MOVE_PLAYER_ITEM || packet.action() == DASHBOARD_MOVE) {
-            if (packet.action() == DASHBOARD_MOVE) quickMoveDashboard(player, target, packet.revision());
-            else quickMoveStack(player, target);
+        if (packet.action() == MOVE_PLAYER_ITEM || packet.action() == DASHBOARD_MOVE || packet.action() == NODE_MOVE || packet.action() == TANK_MOVE) {
+            if (packet.action() == MOVE_PLAYER_ITEM) quickMoveStack(player, target);
+            else quickMoveFromInventory(player, packet, settings);
             broadcastChanges();
             return;
         }
@@ -441,24 +511,25 @@ public final class LineMenu extends AbstractContainerMenu {
             if (node.definition().kind() == GraphDefinition.Kind.INPUT) line.graph.checkPortStorage(line);
             line.graph.recordExtraction(id, count);
         } else {
-            if (node.definition().kind() == GraphDefinition.Kind.INPUT && line.isAutomaticInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
-                int count = line.insertAutomaticItem(id, carried, false);
-                if (count == 0) return "mcpl.error.automatic_item_change";
-                setCarried(carried.copyWithCount(carried.getCount() - count));
-                return "";
-            }
-            if (node.definition().kind() == GraphDefinition.Kind.OUTPUT || !port.input() && node.definition().kind() == GraphDefinition.Kind.MACHINE
-                  || !ItemStack.isSameItemSameComponents(prototype, carried)) return "mcpl.error.container";
-            int count = (int) tank.insert(carried.getCount(), false);
+            if (!TankContainerSlots.input(node.definition(), port)) return "mcpl.error.container";
+            boolean matches = ItemStack.isSameItemSameComponents(prototype, carried);
+            boolean automatic = line.isAutomaticInput(id);
+            if (!matches && !automatic) return "mcpl.error.container";
+            int count = insertGraphItem(node, port, carried, true);
+            if (count == 0 && !matches) return "mcpl.error.automatic_item_change";
             if (count == 0) return "mcpl.error.limit";
             setCarried(carried.copyWithCount(carried.getCount() - count));
-            if (node.definition().external()) {
-                line.graph.recordPortMovement(line, id, tank, count);
-                line.acceptedFeed(id);
-            }
         }
         line.setChanged();
         return "";
+    }
+
+    private int insertGraphItem(GraphRuntime.NodeState state, GraphDefinition.Port port, ItemStack source, boolean reportMismatch) {
+        var node = state.definition();
+        if (!ItemStack.isSameItemSameComponents(port.material().item(), source)) {
+            return node.kind() == Kind.INPUT ? line.insertAutomaticItem(node.id(), source, reportMismatch) : 0;
+        }
+        return (int) line.insertTankFeed(node, port, line.graph.visibleTank(state, port.id()), port.material(), source.getCount(), false);
     }
 
     private String moveInstaller(Player player, boolean deposit, int target, int options) {

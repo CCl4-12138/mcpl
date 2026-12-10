@@ -232,11 +232,7 @@ final class LineTowerPanel {
         next.active = firstRow < maxFirstRow();
     }
 
-    boolean installFromInventory(int slot) {
-        if (selectedId == 0 || !menu.slots.get(slot).getItem().is(Type.HEATER.item())) return false;
-        send(LineMenu.HEATER, selectedId, 0, slot);
-        return true;
-    }
+    int selectedTower() { return selectedId; }
 
     private boolean useHeaterSlot() {
         if (selectedId == 0) return false;

@@ -60,6 +60,13 @@ final class LineTankWindow extends GuiWindow {
         return isCurrent() ? port() : null;
     }
 
+    boolean quickMoveFromInventory(int slot) {
+        var port = containerPort();
+        if (port == null) return false;
+        screen.send(LineMenu.TANK_MOVE, node.portSelection(port), towerId, slot);
+        return true;
+    }
+
     private boolean isCurrent() {
         return graphRevision == screen.getMenu().view().getLong("graph_revision");
     }

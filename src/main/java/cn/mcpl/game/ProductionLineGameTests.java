@@ -1277,6 +1277,9 @@ public final class ProductionLineGameTests {
         menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && tower.heater == null
               && MekDevices.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, tower.id, 28));
+        helper.assertTrue(tower.heater != null && tower.power == 7_120 && backpack.getItem(1).isEmpty(),
+              "A quick move from the backpack should install the heater in the selected tower and preserve its power setting");
         helper.succeed();
     }
 
@@ -3382,6 +3385,95 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void dashboardQuickMoveFillsFixedInputsBeforeAutomaticInputs(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var gravel = material(Medium.ITEM, "minecraft:gravel");
+        var nodes = List.of(external(6, true, gravel, "right", 8, 100),
+              new GraphDefinition.Node(7, GraphDefinition.Kind.MACHINE, "minecraft:gravel", "minecraft:sand", "", "", 90, 100, GraphDefinition.Machine.CRUSHING),
+              external(1, true, material(Medium.ITEM, "minecraft:cobblestone"), "left", 8, 20),
+              new GraphDefinition.Node(2, GraphDefinition.Kind.MACHINE, "minecraft:cobblestone", "minecraft:gravel", "", "", 90, 20, GraphDefinition.Machine.CRUSHING),
+              external(4, true, gravel, "front", 8, 60),
+              new GraphDefinition.Node(5, GraphDefinition.Kind.MACHINE, "minecraft:gravel", "minecraft:sand", "", "", 90, 60, GraphDefinition.Machine.CRUSHING));
+        var links = List.of(new GraphDefinition.Link(6, 7), new GraphDefinition.Link(1, 2), new GraphDefinition.Link(4, 5));
+        placeGraph(helper, pos, new LineBlueprint(new GraphDefinition("Ordered input", nodes, links, Set.of(RelativeSide.BACK), Set.of(1))));
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        for (int id : new int[]{2, 5, 7}) installMachine(helper, line, id);
+        line.togglePause();
+        var first = line.graph.portTank(4);
+        var second = line.graph.portTank(6);
+        first.insert(first.space() - 1, false);
+        second.insert(second.space() - 2, false);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var backpack = player.getInventory();
+        var menu = line.createMenu(1, backpack, player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        backpack.setItem(9, new ItemStack(Items.GRAVEL, 2));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(first.space() == 0 && second.space() == 1 && backpack.getItem(9).isEmpty()
+              && line.graph.nodes.get(1).definition().externalPort().material().item().is(Items.COBBLESTONE),
+              "Fixed inputs must be filled in ID order ahead of the lower-ID automatic inlet");
+        backpack.setItem(9, new ItemStack(Items.GRAVEL, 4));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(backpack.getItem(9).isEmpty() && menu.getCarried().isEmpty() && line.graph.portTank(6).space() == 0
+              && line.graph.portTank(1).amount() == 3 && line.graph.nodes.get(1).definition().externalPort().material().item().is(Items.GRAVEL),
+              "Remaining gravel should switch the automatic inlet and fill its buffer");
+        menu.acceptView(menu.buildView());
+        backpack.setItem(9, new ItemStack(Items.GRAVEL, 64));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(line.graph.portTank(1).space() == 0 && backpack.getItem(9).getCount() == 3 && backpack.getItem(0).isEmpty(),
+              "A partial quick move must leave its remainder in the original backpack slot");
+        backpack.setItem(9, new ItemStack(Items.BEDROCK));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(backpack.getItem(9).isEmpty() && backpack.getItem(0).is(Items.BEDROCK) && line.feedProblem() == null,
+              "Unrelated items should use the normal backpack move without reporting a failed production feed");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void dashboardAndTankQuickMoveKeepContainerDestinationsIndependent(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var water = material(Medium.FLUID, "minecraft:water");
+        var supply = external(3, true, water, "left", 8, 30);
+        var first = external(2, false, water, "front", 100, 30);
+        var second = external(5, false, water, "right", 200, 30);
+        placeGraph(helper, pos, new LineBlueprint(new GraphDefinition("Container order", List.of(second, supply, first), List.of())));
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var supplySlot = new TankContainerSlots.Slot(supply.portSelection(supply.externalPort()), 0);
+        var firstSlot = new TankContainerSlots.Slot(first.portSelection(first.externalPort()), 0);
+        var secondSlot = new TankContainerSlots.Slot(second.portSelection(second.externalPort()), 0);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var backpack = player.getInventory();
+        var menu = line.createMenu(1, backpack, player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        backpack.setItem(9, new ItemStack(Items.WATER_BUCKET));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        backpack.setItem(9, new ItemStack(Items.BUCKET));
+        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        helper.assertTrue(line.containerSlots.stack(supplySlot).is(Items.WATER_BUCKET) && line.containerSlots.stack(firstSlot).is(Items.BUCKET)
+              && line.containerSlots.stack(secondSlot).isEmpty(), "The lower-ID output should get the bucket, independent of list order");
+        backpack.setItem(9, new ItemStack(Items.BUCKET, 2));
+        menu.command(player, menu.request(LineMenu.TANK_MOVE, firstSlot.selection(), 0, 0));
+        helper.assertTrue(line.containerSlots.stack(secondSlot).isEmpty() && backpack.getItem(0).getCount() == 2,
+              "An occupied tank popup must not redirect the stack to a different line slot");
+        var stale = menu.request(LineMenu.TANK_MOVE, secondSlot.selection(), 0, 27);
+        line.portStorageChanged();
+        menu.command(player, stale);
+        helper.assertTrue(line.containerSlots.stack(secondSlot).isEmpty() && backpack.getItem(0).getCount() == 2,
+              "An outdated tank revision must leave both the shown slot and the backpack untouched");
+        menu.acceptView(menu.buildView());
+        menu.command(player, menu.request(LineMenu.TANK_MOVE, secondSlot.selection(), 0, 27));
+        helper.assertTrue(line.containerSlots.stack(firstSlot).is(Items.BUCKET) && line.containerSlots.stack(secondSlot).is(Items.BUCKET)
+              && backpack.getItem(0).getCount() == 1 && menu.getCarried().isEmpty(), "The selected popup should receive one bucket from the hotbar");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void installedStockQuickMovesOnlyWhatFits(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "ethene");
@@ -3422,6 +3514,28 @@ public final class ProductionLineGameTests {
         helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(installer) == 64 && node.installers().stock() == 3
               && backpack.countItem(speed) == 64 && bay.withdrawable(type, Upgrade.SPEED) == 3,
               "Installer and pending upgrade quick moves should both transfer the one item that fits");
+        backpack.setItem(9, new ItemStack(machine, 2));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        backpack.setItem(9, new ItemStack(installer));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        backpack.setItem(9, new ItemStack(speed));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        backpack.setItem(9, new ItemStack(Items.BAMBOO, 3));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        helper.assertTrue(menu.getCarried().isEmpty() && backpack.getItem(9).isEmpty() && bay.count() == 3 && node.installers().stock() == 4
+              && bay.withdrawable(type, Upgrade.SPEED) == 4 && node.input().amount() == 3 && node.output().amount() == 0,
+              "The node quick move should route devices, installers, upgrades and ingredients to separate stores");
+        var reactor = line.graph.nodes.get(5).definition();
+        int reactorTarget = LineMenu.GRAPH_TARGET + reactor.id();
+        backpack.setItem(9, new ItemStack(Items.WATER_BUCKET));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
+        var chemicalTank = MekanismBlocks.BASIC_CHEMICAL_TANK.asItem();
+        backpack.setItem(9, new ItemStack(chemicalTank));
+        menu.command(player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
+        var fluidSupply = new TankContainerSlots.Slot(reactor.portSelection(reactor.port("fluid_input")), 0);
+        var chemicalOutput = new TankContainerSlots.Slot(reactor.portSelection(reactor.port(GraphRecipes.SECONDARY)), 0);
+        helper.assertTrue(backpack.getItem(9).isEmpty() && line.containerSlots.stack(fluidSupply).is(Items.WATER_BUCKET)
+              && line.containerSlots.stack(chemicalOutput).is(chemicalTank), "Filled and empty containers should reach the matching node slots");
         helper.succeed();
     }
 

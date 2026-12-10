@@ -373,27 +373,25 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override protected void slotClicked(Slot slot, int slotId, int mouseButton, ClickType type) {
-        if (page == Page.CONTROLLER && type == ClickType.QUICK_MOVE) {
-            send(getWindows().isEmpty() ? LineMenu.DASHBOARD_MOVE : LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
-            return;
-        }
-        if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
-            if (getWindows().isEmpty()) {
-                if (machine.depositFromInventory(slotId)) return;
-                if (machine.type().installerSource(slot.getItem()) >= 0) {
-                    send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
-                    return;
-                }
-                if (machine.installFromInventory(slotId)) return;
-            }
-            send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
-            return;
-        }
-        if (page == Page.TOWER && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
-            if (!getWindows().isEmpty() || !towers.installFromInventory(slotId)) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
+        if (type == ClickType.QUICK_MOVE && mouseButton == GLFW.GLFW_MOUSE_BUTTON_LEFT && LineMenu.isPlayerSlot(slotId)) {
+            quickMoveFromInventory(slotId);
             return;
         }
         super.slotClicked(slot, slotId, mouseButton, type);
+    }
+
+    private void quickMoveFromInventory(int slot) {
+        if (getWindows().isEmpty()) {
+            switch (page) {
+                case CONTROLLER -> send(LineMenu.DASHBOARD_MOVE, slot, 0, 0);
+                case MACHINE -> send(LineMenu.NODE_MOVE, machine.targetNode(), 0, slot);
+                case TOWER -> send(LineMenu.NODE_MOVE, LineMenu.GRAPH_TARGET + selectedGraphTower.id(), towers.selectedTower(), slot);
+                default -> send(LineMenu.MOVE_PLAYER_ITEM, slot, 0, 0);
+            }
+            return;
+        }
+        if (getWindows().size() == 1 && getWindows().iterator().next() instanceof LineTankWindow tank && tank.quickMoveFromInventory(slot)) return;
+        send(LineMenu.MOVE_PLAYER_ITEM, slot, 0, 0);
     }
 
     @Override protected void renderBg(GuiGraphics graphics, float delta, int x, int y) {
