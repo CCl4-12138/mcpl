@@ -47,7 +47,7 @@ final class LineTankWindow extends GuiWindow {
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
         var button = new MekanismButton(screen, relativeX + x, relativeY + y, width, 16, label,
-              (source, mx, my) -> { action.run(); return true; });
+              (source, mx, my) -> { action.run(); return true; }, null);
         addChild(button);
         return button;
     }

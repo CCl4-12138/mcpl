@@ -331,7 +331,8 @@ final class LineMachinePanel {
               .setRenderHover(true)
               .click((element, mx, my) -> {
                   boolean empty = menu.getCarried().isEmpty();
-                  send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, empty ? (Screen.hasShiftDown() ? 1 : 0) : -1);
+                  int sourceOrDestination = empty ? (Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0) : -1;
+                  send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, sourceOrDestination);
                   return true;
               }));
         addWidget.accept(new GuiProgress(() -> {
@@ -382,7 +383,7 @@ final class LineMachinePanel {
         }
         if (menu.getCarried().isEmpty()) {
             if (balance(upgrade).getInt("free") > 0) {
-                send(LineMenu.POOL_WITHDRAW, targetNode(), upgrade.ordinal(), Screen.hasShiftDown() ? 1 : 0);
+                send(LineMenu.POOL_WITHDRAW, targetNode(), upgrade.ordinal(), Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0);
             }
         } else {
             send(LineMenu.POOL_DEPOSIT, targetNode(), upgrade.ordinal(), -1);
@@ -599,7 +600,7 @@ final class LineMachinePanel {
         var button = new MekanismButton(screen, x, y, width, 12, label, (element, mx, my) -> {
             action.run();
             return true;
-        });
+        }, null);
         addWidget.accept(button);
         return button;
     }

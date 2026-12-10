@@ -70,7 +70,7 @@ final class GraphPickerWindow<T> extends GuiWindow {
 
     private MekanismButton button(int x, int y, int width, Component text, Runnable click) {
         var button = new MekanismButton(screen, relativeX + x, relativeY + y, width, 15, text,
-              (element, mx, my) -> { click.run(); return true; });
+              (element, mx, my) -> { click.run(); return true; }, null);
         addChild(button);
         return button;
     }

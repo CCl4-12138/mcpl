@@ -146,7 +146,7 @@ final class GraphEditor {
 
     private MekanismButton button(int x, int y, int width, String title, Runnable action) {
         return new MekanismButton(screen, x, y, width, 14, Component.translatable(title),
-              (element, mx, my) -> { action.run(); return true; });
+              (element, mx, my) -> { action.run(); return true; }, null);
     }
 
     private void chooseExternal(Kind kind) {

@@ -51,7 +51,7 @@ final class LineDebugWindow extends GuiWindow {
                       preferLarge = !preferLarge;
                       element.setMessage(largeLabel());
                       return true;
-                  });
+                  }, null);
             large.setTooltip(Tooltip.create(Component.translatable("mcpl.debug.large_hint")));
             addChild(large);
             nextY += 21;
@@ -102,7 +102,7 @@ final class LineDebugWindow extends GuiWindow {
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
         var button = new MekanismButton(screen, relativeX + x, relativeY + y, width, 16, label,
-              (element, mouseX, mouseY) -> { action.run(); return true; });
+              (element, mouseX, mouseY) -> { action.run(); return true; }, null);
         addChild(button);
         return button;
     }

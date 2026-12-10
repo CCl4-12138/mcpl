@@ -37,6 +37,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 
 final class LineSideWindow extends GuiWindow {
     private static final int WIDTH = 150;
@@ -89,7 +90,11 @@ final class LineSideWindow extends GuiWindow {
               (element, x, mouseY) -> {
                   screen.send(LineMenu.TOGGLE_EJECT, 0, 0, LineSideWindow.this.medium.ordinal());
                   return true;
-              })).setTooltip(MekanismLang.AUTO_EJECT);
+              }) {
+            @Override public boolean isValidClickButton(int button) {
+                return button == GLFW.GLFW_MOUSE_BUTTON_LEFT;
+            }
+        }).setTooltip(MekanismLang.AUTO_EJECT);
     }
 
     LineSideWindow(LineScreen screen, Node node, Set<RelativeSide> energyFaces, IntPredicate automaticPort, IntPredicate inferredPort,

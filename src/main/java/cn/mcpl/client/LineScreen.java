@@ -183,18 +183,19 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
+            var shortcut = Component.translatable("mcpl.buffer.item_shortcut");
             if (node.external()) {
                 var title = automatic ? Component.translatable(node.kind() == GraphDefinition.Kind.INPUT
                       ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet") : GraphPanel.materialLabel(menu, node, port);
                 var face = LineDashboard.faceLabel(node.face());
                 var labels = automatic && !GraphPanel.materialPending(menu, node, port)
-                      ? List.of(title, item.getHoverName(), amount, face) : List.of(title, amount, face);
+                      ? List.of(title, item.getHoverName(), amount, face, shortcut) : List.of(title, amount, face, shortcut);
                 return LineDashboard.withStorageSource(menu, Integer.toString(node.id()), labels);
             }
-            return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
+            return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port), shortcut);
         })
           .setRenderHover(true).click((element, mx, my) -> {
-              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, 0);
+              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0);
               return true;
           }));
     }
@@ -373,12 +374,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.MACHINE && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {
-            if (machine.depositFromInventory(slotId)) return;
-            if (machine.type().installerSource(slot.getItem()) >= 0) {
-                send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
-                return;
+            if (getWindows().isEmpty()) {
+                if (machine.depositFromInventory(slotId)) return;
+                if (machine.type().installerSource(slot.getItem()) >= 0) {
+                    send(LineMenu.FACTORY_DEPOSIT, machine.targetNode(), 0, slotId);
+                    return;
+                }
+                if (machine.installFromInventory(slotId)) return;
             }
-            if (!getWindows().isEmpty() || !machine.installFromInventory(slotId)) send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
+            send(LineMenu.MOVE_PLAYER_ITEM, slotId, 0, 0);
             return;
         }
         if (page == Page.TOWER && type == ClickType.QUICK_MOVE && LineMenu.isPlayerSlot(slotId)) {

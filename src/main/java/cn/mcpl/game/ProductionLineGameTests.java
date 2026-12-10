@@ -3292,6 +3292,57 @@ public final class ProductionLineGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void graphItemQuickMovePreservesCursorAndOverflow(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(2);
+        var definition = node.definition();
+        var type = definition.machine().device();
+        helper.assertTrue(node.devices().installShared(new ItemStack(type.item(), 3), 3, type).equals("mcpl.ok.installed"),
+              "Three machines should provide room for multiple stacks");
+        line.togglePause();
+        var input = node.input();
+        var output = node.output();
+        helper.assertTrue(input.insert(130, false) == 130 && output.insert(65, false) == 65, "Could not stock the node");
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var inventory = player.getInventory();
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) inventory.setItem(slot, new ItemStack(Items.DIRT, 64));
+        inventory.setItem(0, new ItemStack(Items.RAW_IRON, 60));
+        inventory.setItem(1, ItemStack.EMPTY);
+        var menu = line.createMenu(1, inventory, player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int machineInput = definition.portSelection(definition.port(GraphDefinition.IN));
+        int machineOutput = definition.portSelection(definition.port(GraphDefinition.OUT));
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && inventory.countItem(Items.RAW_IRON) == 128 && input.amount() == 62,
+              "Shift-click should merge a partial stack and fill a free slot");
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(input.amount() == 62 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+              "A full inventory should leave the buffer untouched and report the reason");
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, 0));
+        helper.assertTrue(menu.getCarried().is(Items.RAW_IRON) && menu.getCarried().getCount() == 62 && input.amount() == 0,
+              "An ordinary click should still put a stack on the cursor");
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineOutput, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().getCount() == 62 && output.amount() == 65,
+              "A Shift-click with an occupied cursor should keep both stacks intact");
+
+        inventory.clearContent();
+        menu.setCarried(ItemStack.EMPTY);
+        var outlet = line.graph.nodes.get(3).definition();
+        helper.assertTrue(line.graph.portTank(outlet.id()) == output, "The controller outlet should share the machine buffer");
+        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, outlet.portSelection(outlet.externalPort()), 0, LineMenu.TO_BACKPACK));
+        var dust = outlet.externalPort().material().item().getItem();
+        helper.assertTrue(menu.getCarried().isEmpty() && output.amount() == 0 && inventory.countItem(dust) == 65,
+              "Shift-clicking a controller outlet should move the shared stock to inventory once");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void combinerKeepsBothItemInputsIndependent(GameTestHelper helper) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);

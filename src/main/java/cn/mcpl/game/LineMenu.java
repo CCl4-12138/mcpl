@@ -42,6 +42,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_WITHDRAW = 27;
     public static final int STACK_REMOVE = 31;
     public static final int REMOVE_HALF = 16;
+    public static final int TO_BACKPACK = 1;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;
@@ -300,7 +301,7 @@ public final class LineMenu extends AbstractContainerMenu {
                     default -> bay.power(id, settings);
                 };
             }
-            case GRAPH_ITEM -> moveGraphItem(target);
+            case GRAPH_ITEM -> moveGraphItem(player, target, settings);
             case GRAPH_CONTAINER -> {
                 resultNode = Integer.toString(target >>> 4);
                 yield LineRecovery.graphContainer(line, target, count, getCarried(), this::setCarried);
@@ -403,7 +404,8 @@ public final class LineMenu extends AbstractContainerMenu {
         return node == null ? null : node.installers();
     }
 
-    private String moveGraphItem(int selection) {
+    private String moveGraphItem(Player player, int selection, int options) {
+        if (options != 0 && options != TO_BACKPACK) return "mcpl.error.selection";
         int id = selection >>> 4;
         int index = selection & 15;
         var node = line.graph.nodes.get(id);
@@ -414,13 +416,23 @@ public final class LineMenu extends AbstractContainerMenu {
         var tank = line.graph.visibleTank(node, port.id());
         var prototype = port.material().item();
         var carried = getCarried();
+        if (options == TO_BACKPACK && !carried.isEmpty()) return "mcpl.error.selection";
         if (carried.isEmpty()) {
-            int count = (int) tank.extract(prototype.getMaxStackSize(), false);
-            if (count == 0) return "mcpl.error.empty";
+            long count = tank.amount();
+            if (count == 0 || prototype.isEmpty()) return "mcpl.error.empty";
+            if (options == TO_BACKPACK) {
+                var plan = ItemPlan.backpack(player.getInventory());
+                count -= plan.giveAvailable(prototype, count);
+                if (count == 0) return "mcpl.error.backpack";
+                tank.extract(count, false);
+                plan.commit();
+            } else {
+                count = tank.extract(prototype.getMaxStackSize(), false);
+                setCarried(prototype.copyWithCount((int) count));
+            }
             if (node.definition().kind() == GraphDefinition.Kind.OUTPUT) line.graph.recordPortMovement(line, id, tank, count);
             if (node.definition().kind() == GraphDefinition.Kind.INPUT) line.graph.checkPortStorage(line);
             line.graph.recordExtraction(id, count);
-            setCarried(prototype.copyWithCount(count));
         } else {
             if (node.definition().kind() == GraphDefinition.Kind.INPUT && line.isAutomaticInput(id) && !ItemStack.isSameItemSameComponents(prototype, carried)) {
                 int count = line.insertAutomaticItem(id, carried, false);
@@ -456,10 +468,10 @@ public final class LineMenu extends AbstractContainerMenu {
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
         } else {
-            if (!getCarried().isEmpty() || options < 0 || options > 1) return "mcpl.error.selection";
+            if (!getCarried().isEmpty() || options != 0 && options != TO_BACKPACK) return "mcpl.error.selection";
             var stack = bay.withdrawalStack();
             if (stack.isEmpty()) return "mcpl.error.pool_empty";
-            if (options == 1) {
+            if (options == TO_BACKPACK) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
                 if (!plan.give(stack, stack.getCount())) return "mcpl.error.backpack";
                 plan.commit();
@@ -488,10 +500,10 @@ public final class LineMenu extends AbstractContainerMenu {
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
         } else {
-            if (!getCarried().isEmpty() || options < 0 || options > 1) return "mcpl.error.selection";
+            if (!getCarried().isEmpty() || options != 0 && options != TO_BACKPACK) return "mcpl.error.selection";
             int count = Math.min(item.getMaxStackSize(), bay.withdrawable(type, upgrade));
             if (count == 0) return "mcpl.error.pool_empty";
-            if (options == 1) {
+            if (options == TO_BACKPACK) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
                 if (!plan.give(item, count)) return "mcpl.error.backpack";
                 plan.commit();
