@@ -10,6 +10,8 @@ import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.persistence.ControllerSaves;
+import cn.mcpl.persistence.PackedControllerItem;
 import cn.mcpl.storage.ChemicalDisposal;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,16 +27,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.Nameable;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -48,12 +47,11 @@ import org.jetbrains.annotations.Nullable;
 public final class LineBlockEntity extends BlockEntity implements MenuProvider, Nameable {
     public static final long BASE_CAPACITY = 1_000_000;
     public static final int INPUT_FE_LIMIT = Integer.MAX_VALUE;
-    private static final int STATE_VERSION = 12;
     final Battery battery = new Battery(BASE_CAPACITY);
     final TankContainerSlots containerSlots = new TankContainerSlots();
     final LineEjector ejector = new LineEjector();
     private final LineCapabilities capabilities = new LineCapabilities(this);
-    GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, (GraphRuntime) null);
+    GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
@@ -285,10 +283,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        if (!tag.contains("mcpl_state")) return;
-        CompoundTag state = tag.getCompound("mcpl_state");
+        var state = ControllerSaves.payload(tag);
+        if (state == null) return;
         try {
-            restore(state, registries);
+            restore(ControllerSaves.read(state), registries);
             frozenState = null;
         } catch (IllegalArgumentException | ArithmeticException error) {
             // 恢复失败时冻结控制器并保留原始数据，避免下次保存覆盖故障存档。
@@ -298,64 +296,45 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (level != null && !level.isClientSide) level.invalidateCapabilities(worldPosition);
     }
 
-    private void restore(CompoundTag state, HolderLookup.Provider registries) {
-        if (state.getInt("version") != STATE_VERSION || !state.contains("graph", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
-            throw new IllegalArgumentException("Unsupported controller state format");
-        }
-        long stored = state.getLong(LinePort.ENERGY.key());
-        if (stored < 0) throw new IllegalArgumentException("Negative controller energy");
-        var fraction = new BigDecimal(state.getString("energy_fraction"));
-        if (fraction.signum() < 0 || fraction.compareTo(BigDecimal.ONE) >= 0) throw new IllegalArgumentException("Invalid fractional energy");
-
-        var data = state.getCompound("graph");
-        var definition = GraphDefinition.CODEC.parse(NbtOps.INSTANCE, data.getCompound("definition"))
-              .getOrThrow(IllegalArgumentException::new);
-        var restored = new GraphRuntime(this, definition, data);
-        restored.load(data);
+    private void restore(ControllerSaves.State state, HolderLookup.Provider registries) {
+        var restored = GraphRuntime.restore(this, state.graph());
         if (restored.deviceBays().stream().mapToInt(DeviceBay::deviceSlotsUsed).sum() > McplConfig.HARD_CONTROLLER_DEVICE_LIMIT) {
             throw new IllegalArgumentException("Too many installed devices");
         }
         long capacity = deviceCapacity(restored);
 
         graph = restored;
-        graphRevision = Math.max(0, state.getLong("graph_revision"));
+        graphRevision = state.graphRevision();
         // 充电上限取当前设备容量，存档里的超额电量仍可继续消耗。
         battery.restore(0);
         battery.setCapacity(capacity);
-        battery.restore(stored);
-        jouleRemainder = fraction;
-        paused = state.getBoolean("paused");
-        redstoneControl = state.getBoolean("redstone");
-        ejector.load(state.getCompound("auto_eject"));
-        containerSlots.load(state.getCompound("feed_containers"), restored, registries);
+        battery.restore(state.storedEnergy());
+        jouleRemainder = state.energyFraction();
+        paused = state.paused();
+        redstoneControl = state.redstoneControl();
+        ejector.load(state.autoEject());
+        containerSlots.load(state.containers(), restored, registries);
     }
 
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         if (frozen()) {
-            tag.put("mcpl_state", frozenState.copy());
+            ControllerSaves.writeFrozen(tag, frozenState);
             return;
         }
-        CompoundTag state = new CompoundTag();
-        state.putInt("version", STATE_VERSION);
-        state.putLong(LinePort.ENERGY.key(), battery.stored());
-        state.putString("energy_fraction", jouleRemainder.toPlainString());
-        state.putBoolean("paused", paused);
-        state.putBoolean("redstone", redstoneControl);
-        state.put("auto_eject", ejector.save());
-        state.put("graph", graph.save());
-        if (!containerSlots.isEmpty()) state.put("feed_containers", containerSlots.save(registries));
-        state.putLong("graph_revision", graphRevision);
-        tag.put("mcpl_state", state);
+        ControllerSaves.write(tag, new ControllerSaves.State(battery.stored(), jouleRemainder, paused, redstoneControl,
+              graphRevision, ejector.save(), graph.save(), containerSlots.save(registries)));
     }
 
+    /** 主动打包保留完整状态，由放置流程恢复。 */
     ItemStack packed(HolderLookup.Provider registries) {
-        return packed(saveCustomOnly(registries));
+        return PackedControllerItem.create(saveCustomOnly(registries), graph.definition.name());
     }
 
+    /** 掉落计算只清理快照中将释放的化学品，实际辐射由方块移除时释放。 */
     ItemStack brokenDrop(HolderLookup.Provider registries) {
-        return packed(brokenSnapshot(registries, ignored -> {}));
+        return PackedControllerItem.create(brokenSnapshot(registries, ignored -> {}), graph.definition.name());
     }
 
     void releaseOnBreak() {
@@ -367,19 +346,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     private CompoundTag brokenSnapshot(HolderLookup.Provider registries, DoubleConsumer release) {
         CompoundTag saved = saveCustomOnly(registries);
         if (frozen() || !ChemicalDisposal.releasesRadiation()) return saved;
-        CompoundTag state = saved.getCompound("mcpl_state");
-        graph.spillChemicals(state.getCompound("graph"), release);
+        graph.spillChemicals(ControllerSaves.graphPayload(saved), release);
         return saved;
-    }
-
-    private ItemStack packed(CompoundTag snapshot) {
-        ItemStack stack = new ItemStack(McplMod.CONTROLLER_ITEM.get());
-        stack.set(DataComponents.MAX_STACK_SIZE, 1);
-        if (!graph.definition.name().isBlank()) {
-            stack.set(DataComponents.ITEM_NAME, Component.translatable("mcpl.item.configured", Component.literal(graph.definition.name())));
-        }
-        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(snapshot));
-        return stack;
     }
 
     boolean matchesPortMaterial(LinePort port, GraphMaterial material) {

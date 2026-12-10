@@ -1,10 +1,10 @@
 package cn.mcpl.line;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.persistence.PackedControllerItem;
 import com.mojang.serialization.MapCodec;
 import java.util.List;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
@@ -68,9 +68,10 @@ public final class LineBlock extends BaseEntityBlock {
     @Override
     public void setPlacedBy(Level level, BlockPos pos, BlockState state, LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        var data = stack.get(DataComponents.CUSTOM_DATA);
-        if (!level.isClientSide && data != null && level.getBlockEntity(pos) instanceof LineBlockEntity line) {
-            line.loadWithComponents(data.copyTag(), level.registryAccess());
+        if (level.isClientSide || !(level.getBlockEntity(pos) instanceof LineBlockEntity line)) return;
+        var snapshot = PackedControllerItem.read(stack);
+        if (snapshot != null) {
+            line.loadWithComponents(snapshot, level.registryAccess());
             line.setChanged();
         }
     }

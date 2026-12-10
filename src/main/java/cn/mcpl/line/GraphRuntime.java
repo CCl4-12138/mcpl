@@ -75,8 +75,13 @@ final class GraphRuntime {
         long average;
     }
 
-    GraphRuntime(LineBlockEntity host, GraphDefinition definition, CompoundTag saved) {
-        this(host, definition, null, false, saved, Set.of());
+    /** 用保存时解析出的配方重建运行图，再恢复库存、设备和调度状态。 */
+    static GraphRuntime restore(LineBlockEntity host, CompoundTag saved) {
+        var definition = GraphDefinition.CODEC.parse(NbtOps.INSTANCE, saved.getCompound("definition"))
+              .getOrThrow(IllegalArgumentException::new);
+        var runtime = new GraphRuntime(host, definition, null, false, saved, Set.of());
+        runtime.load(saved);
+        return runtime;
     }
 
     GraphRuntime(LineBlockEntity host, GraphDefinition definition, GraphRuntime previous) {
@@ -384,7 +389,7 @@ final class GraphRuntime {
         });
     }
 
-    void load(CompoundTag tag) {
+    private void load(CompoundTag tag) {
         var state = tag.getCompound("nodes");
         nodes.forEach((id, node) -> {
             var entry = state.getCompound(Integer.toString(id));
