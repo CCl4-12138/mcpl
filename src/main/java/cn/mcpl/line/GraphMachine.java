@@ -1,11 +1,9 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Batch;
+import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
-import cn.mcpl.core.TankDistributor;
-import cn.mcpl.core.TowerHeat;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Machine;
@@ -19,8 +17,6 @@ import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import java.util.HashMap;
 import java.util.Map;
-import mekanism.api.heat.HeatAPI;
-import mekanism.common.config.MekanismConfig;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
 import mekanism.common.tile.machine.TileEntityCombiner;
@@ -35,39 +31,43 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.level.Level;
+import org.jetbrains.annotations.Nullable;
 
+/** 调度气液转换、化学加工和蒸馏等节点，协调批次推进、供电请求和设备维护。 */
 final class GraphMachine {
     private final LineBlockEntity host;
     final DeviceBay devices;
-    final TowerBay towers;
+    private final @Nullable TowerRuntime towerRuntime;
     final FactoryInstallers installers;
-    private final TankDistributor towerFeed = new TankDistributor();
     private String reason = "machine";
 
     GraphMachine(LineBlockEntity host, Node node) {
         this.host = host;
         Type device = node.machine().device();
         devices = device == null ? null : new DeviceBay(host, device);
-        towers = device == null ? new TowerBay(host, node.id()) : null;
+        towerRuntime = device == null ? new TowerRuntime(host, node.id()) : null;
         installers = device != null && device.supportsFactories() ? new FactoryInstallers(host, devices, device) : null;
     }
 
     boolean acceptsInput(Node node) {
-        if (towers != null) return !towers.towers.isEmpty();
+        if (towerRuntime != null) return !towerRuntime.bay().towers.isEmpty();
         return devices.groups().stream().anyMatch(group -> node.machine() != Machine.PUMP || GraphRecipes.eligiblePump(node, group.spec()));
     }
 
     String reason() { return reason; }
 
+    @Nullable TowerBay towerBay() { return towerRuntime == null ? null : towerRuntime.bay(); }
+
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
         if (reason.equals("ready") && !acceptsInput(node)) {
-            reason = towers != null ? "tower" : node.machine() != Machine.PUMP ? "machine"
+            reason = towerRuntime != null ? "tower" : node.machine() != Machine.PUMP ? "machine"
                   : GraphRecipes.usesMembrane(node) ? "membrane" : "filter";
         }
-        if (towers != null) {
-            collectTowers(node, tanks, operation, power);
+        if (towerRuntime != null) {
+            towerRuntime.collect(node.id(), (TowerInputs) tanks.get(GraphDefinition.IN), operation, power);
+            if (reason.equals("ready") && !towerRuntime.hasWorkingTemperature()) reason = "heat";
             return;
         }
         devices.finishMaintenance();
@@ -249,76 +249,23 @@ final class GraphMachine {
         return new Process(inputs, outputs);
     }
 
-    private void collectTowers(Node node, Map<String, Tank> tanks, GraphRecipes.Operation operation, LinePower power) {
-        var general = MekanismConfig.general;
-        var inlet = ((TowerInputs) tanks.get(GraphDefinition.IN)).pending();
-        if (host.canRun() && operation != null && towerFeed.distribute(inlet,
-              towers.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
-        for (var tower : towers.towers.values()) {
-            tower.supplied = 0;
-            tower.produced = 0;
-            tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
-            if (!host.canRun()) continue;
-            long before = tower.output.amount();
-            runTower(tower, operation);
-            tower.produced = tower.output.amount() - before;
-            if (tower.heater != null && tower.power > 0) {
-                power.request(node.id(), tower.id, 1, (int) tower.power, grant -> {
-                    if (host.battery.spend(grant)) tower.supplied = grant;
-                });
-            }
-        }
-        if (reason.equals("ready") && towers.towers.values().stream().noneMatch(tower -> tower.rate > 0)) reason = "heat";
-    }
-
-    private void runTower(TowerBay.Tower tower, GraphRecipes.Operation operation) {
-        if (tower.rate <= 0) return;
-        if (tower.batch != null) {
-            tower.batch.advance(1, Work.ticks(tower.rate));
-            if (tower.batch.finished()) tower.batch = null;
-            host.setChanged();
-        } else if (operation != null) {
-            Process process = Work.pair(tower.input, operation.inputs().get(GraphDefinition.IN),
-                  tower.output, operation.outputs().get(GraphDefinition.OUT));
-            if (tower.rate >= 1) {
-                execute(process, Work.operations(tower.rate, 1), 0);
-            } else if (process.limit(1) > 0) {
-                int period = Work.ticks(tower.rate);
-                tower.batch = Batch.start(process, 1, period, 0);
-                tower.batch.advance(1, period);
-                host.setChanged();
-            }
-        }
-    }
-
     void finish(Level level) {
-        if (towers == null) return;
-        var general = MekanismConfig.general;
-        double ambient = HeatAPI.getAmbientTemp(level, host.getBlockPos());
-        for (var tower : towers.towers.values()) {
-            double oldTower = tower.heat, oldHeater = tower.heaterHeat;
-            tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
-            if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
-        }
+        if (towerRuntime != null) towerRuntime.finish(level);
     }
 
     CompoundTag save(Map<String, Tank> tanks) {
+        if (towerRuntime != null) return towerRuntime.save();
         var state = new CompoundTag();
-        if (towers != null) {
-            state.put("towers", towers.save());
-            state.putInt("tower_feed", towerFeed.cursor());
-        } else {
-            state.put("devices", devices.save());
-            if (installers != null) state.put("installers", installers.save());
-            ListTag batches = new ListTag();
-            for (var group : devices.groups()) {
-                if (group.batch == null) continue;
-                var batch = BatchSaves.save(group.batch, tanks);
-                batch.putInt("group", group.id());
-                batches.add(batch);
-            }
-            state.put("batches", batches);
+        state.put("devices", devices.save());
+        if (installers != null) state.put("installers", installers.save());
+        ListTag batches = new ListTag();
+        for (var group : devices.groups()) {
+            if (group.batch == null) continue;
+            var batch = BatchSaves.save(group.batch, tanks);
+            batch.putInt("group", group.id());
+            batches.add(batch);
         }
+        state.put("batches", batches);
         return state;
     }
 
@@ -334,21 +281,20 @@ final class GraphMachine {
     }
 
     void load(Node node, Map<String, Tank> tanks, CompoundTag state) {
-        if (towers != null) {
-            towers.load(state.getCompound("towers"));
-            towerFeed.restore(state.getInt("tower_feed"));
-        } else {
-            devices.load(state.getCompound("devices"));
-            for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
-                var entry = (CompoundTag) raw;
-                var group = devices.groups.get(entry.getInt("group"));
-                if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
-                int lanes = group.operationsFor(group.count());
-                group.batch = BatchSaves.load(entry, node, tanks, lanes);
-            }
-            var savedInstallers = state.getCompound("installers");
-            if (installers != null) installers.load(savedInstallers);
-            else if (savedInstallers.getInt("stock") > 0) throw new IllegalArgumentException("Unavailable factory installers");
+        if (towerRuntime != null) {
+            towerRuntime.load(state);
+            return;
         }
+        devices.load(state.getCompound("devices"));
+        for (Tag raw : state.getList("batches", Tag.TAG_COMPOUND)) {
+            var entry = (CompoundTag) raw;
+            var group = devices.groups.get(entry.getInt("group"));
+            if (group == null || group.batch != null) throw new IllegalArgumentException("Invalid graph batch group");
+            int lanes = group.operationsFor(group.count());
+            group.batch = BatchSaves.load(entry, node, tanks, lanes);
+        }
+        var savedInstallers = state.getCompound("installers");
+        if (installers != null) installers.load(savedInstallers);
+        else if (savedInstallers.getInt("stock") > 0) throw new IllegalArgumentException("Unavailable factory installers");
     }
 }

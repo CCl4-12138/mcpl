@@ -29,13 +29,15 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
+/** 持有已应用产线的节点状态，并调度物流、加工和供电结算。 */
 final class GraphRuntime {
+    /** 将节点定义和实际配方关联到当前库存、设备和加工状态。 */
     record NodeState(Node definition, Node execution, Map<String, Tank> tanks, NodeStorage storage,
                      ItemMachineRuntime machine, GraphMachine processor) {
         Tank input() { return tanks.get(definition.processingInput()); }
         Tank output() { return tanks.get(definition.processingOutput()); }
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
-        TowerBay towers() { return processor == null ? null : processor.towers; }
+        TowerBay towers() { return processor == null ? null : processor.towerBay(); }
         FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
         boolean acceptsInput() {
             if (machine != null) return !machine.devices.groups().isEmpty();
@@ -115,7 +117,7 @@ final class GraphRuntime {
             var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
             var devices = itemMachine ? retain ? old.devices() : new DeviceBay(host, node.machine().device())
                   : processor == null ? null : processor.devices;
-            var towers = processor == null ? null : processor.towers;
+            var towers = processor == null ? null : processor.towerBay();
             var storage = devices == null ? null : new NodeStorage(host, execution, devices);
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {

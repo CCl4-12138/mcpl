@@ -31,7 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
-/** Owns a node's installed machines and commits changes to its upgrade inventory and the controller battery. */
+/** 管理节点已安装的设备，统一结算设备变更、升级库存和控制器电量。 */
 final class DeviceBay {
     static final int MAX_GROUPS = 32;
     static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
@@ -45,7 +45,7 @@ final class DeviceBay {
     private boolean returningUpgrades;
     private long upgradeEnergyShortfall;
 
-    /** Groups identical machines and tracks the batch occupying their processing channels. */
+    /** 将相同配置的设备合为一组，并跟踪占用加工通道的批次。 */
     static final class Group {
         final DeviceGroup device;
         Batch batch;
@@ -232,7 +232,7 @@ final class DeviceBay {
                 return "mcpl.error.energy";
             }
             if (!plan.ready()) return "mcpl.ok.queued";
-            // Apply the pool changes and group moves together once the machines being reassigned are idle.
+            // 等需要调整的设备空闲后，再一起结算升级库存和设备组变更。
             if (apply) {
                 for (Upgrade upgrade : Upgrade.values()) {
                     if (!nodeDevice.supports(upgrade)) continue;
@@ -348,7 +348,7 @@ final class DeviceBay {
         long capacity = capacity();
         var removals = new LinkedHashMap<Group, Integer>();
         int remaining = take;
-        // Take idle equipment first and keep active lanes that still fit.
+        // 优先取走空闲设备，让缩容后仍能容纳的在制批次继续加工。
         for (Group group : candidates) {
             int removed = Math.min(remaining, group.idle());
             if (removed > 0) removals.put(group, removed);

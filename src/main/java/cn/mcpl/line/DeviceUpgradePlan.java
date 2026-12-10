@@ -17,12 +17,12 @@ import java.util.Map;
 import mekanism.api.Upgrade;
 import org.jetbrains.annotations.Nullable;
 
-/** Calculates upgrade changes before the device bay commits inventory and energy changes. */
+/** 计算升级调整方案，供设备仓校验并结算库存和电量。 */
 final class DeviceUpgradePlan {
-    /** Counts machines moving from an installed group into a proposed configuration. */
+    /** 记录从现有设备组调整为目标配置的台数。 */
     record Move(Group source, Spec destination, int count) {}
 
-    /** Predicts the battery capacity, resulting group count, and number of new group IDs needed. */
+    /** 记录调整后的电池容量、设备组数量和需要分配的新组 ID 数量。 */
     record Projection(long capacity, int groupCount, int newGroups) {}
 
     private final List<Move> moves = new ArrayList<>();
@@ -40,7 +40,7 @@ final class DeviceUpgradePlan {
     static @Nullable DeviceUpgradePlan allocate(Type type, Collection<Group> groups, Collection<UpgradeTarget> targets) {
         var assignments = new ArrayList<Move>();
         for (Group group : groups) assignments.add(new Move(group, group.spec(), group.count()));
-        // Assign ordinary upgrades first so empowered upgrades see their proposed prerequisites.
+        // 先分配普通升级，再按计划中的普通升级等级检查强化升级的前置条件。
         var orderedTargets = targets.stream()
               .sorted(Comparator.comparing(target -> MekDevices.empoweredPrerequisite(target.upgrade()) != null)).toList();
         for (UpgradeTarget target : orderedTargets) {
@@ -107,7 +107,7 @@ final class DeviceUpgradePlan {
         return true;
     }
 
-    /** Returns a positive amount for refunds and a negative amount for parts consumed from the pool. */
+    /** 计算升级池的库存变化，正数表示退回，负数表示消耗。 */
     int poolDelta(Upgrade upgrade) {
         int delta = 0;
         for (Move move : moves) delta -= UpgradePool.delta(move.source().spec(), move.destination(), upgrade, move.count());

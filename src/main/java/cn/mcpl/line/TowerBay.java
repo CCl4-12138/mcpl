@@ -22,6 +22,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+/** 管理一个蒸馏节点内各座塔的装配、拆卸、加热器和存档。 */
 final class TowerBay {
     private final LineBlockEntity host;
     private final int node;
@@ -33,6 +34,7 @@ final class TowerBay {
         this.node = node;
     }
 
+    /** 保存单座蒸馏塔的储罐、热量和在制批次。 */
     static final class Tower {
         final int id;
         final int height;
