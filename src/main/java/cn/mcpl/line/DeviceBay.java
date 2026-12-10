@@ -4,7 +4,6 @@ import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
-import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -13,13 +12,11 @@ import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
-import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ItemPlan;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -332,6 +329,7 @@ final class DeviceBay {
         return forceStack(type, tier, count, half, receive, explain, null);
     }
 
+    /** 先预演物品接收和节点缩容，全部可行时才结算；失败时背包、光标及节点状态不变。 */
     String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
           @Nullable ItemPlan backpack) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
@@ -346,51 +344,27 @@ final class DeviceBay {
             take = backpack.giveUpTo(stack, count);
             if (take == 0) return "mcpl.error.backpack";
         }
-        long capacity = capacity();
-        var removals = new LinkedHashMap<Group, Integer>();
-        int remaining = take;
-        // 优先取走空闲设备，让缩容后仍能容纳的在制批次继续加工。
-        for (Group group : candidates) {
-            int removed = Math.min(remaining, group.idle());
-            if (removed > 0) removals.put(group, removed);
-            remaining -= removed;
-        }
-        for (Group group : candidates) {
-            if (remaining == 0) break;
-            int removed = Math.min(remaining, group.count() - removals.getOrDefault(group, 0));
-            if (removed > 0) removals.merge(group, removed, Integer::sum);
-            remaining -= removed;
-        }
-        for (var removal : removals.entrySet()) capacity -= type.capacity(removal.getKey().spec()) * removal.getValue();
-        if (removals.entrySet().stream().anyMatch(removal -> removal.getValue() > removal.getKey().idle()
-              && !ChemicalDisposal.canDiscard(removal.getKey().batch))) {
-            return "mcpl.error.protected_material";
-        }
-        var capacities = host.graph.deviceTankCapacities(this, removals);
-        var refunds = new LinkedHashMap<Tank, Long>();
-        var released = new LinkedHashMap<Tank, Long>();
-        // 先按缩容后的通道数推算取消量，把要退回的原料和要释放的产物预留一起纳入容量校验。
-        removals.forEach((group, removed) -> {
-            if (group.batch == null) return;
-            int cancelled = group.batch.unfinishedBeyond(group.operationsFor(group.count() - removed));
-            if (cancelled == 0) return;
-            group.batch.process().inputs().forEach((tank, units) -> refunds.merge(tank, units * cancelled, Long::sum));
-            group.batch.process().outputs().forEach((tank, units) -> released.merge(tank, units * cancelled, Long::sum));
-        });
-        refunds.keySet().forEach(tank -> capacities.putIfAbsent(tank, tank.capacity()));
-        for (var entry : capacities.entrySet()) {
-            var tank = entry.getKey();
-            long refund = refunds.getOrDefault(tank, 0L);
-            long next = entry.getValue();
-            long excess = tank.amount() + tank.reserved() - released.getOrDefault(tank, 0L) + refund - next;
-            if (excess > 0 && (refund > 0 || next < tank.capacity())) {
-                explain.accept(host.graph.bufferShortfall(tank, excess));
-                return "mcpl.error.remove_buffer";
+        var plan = DeviceRemovalPlan.prepare(host, this, type, candidates, take);
+        return switch (plan) {
+            case DeviceRemovalPlan.Blocked blocked -> {
+                if (blocked.detail() != null) explain.accept(blocked.detail());
+                yield blocked.status();
             }
-        }
-        host.discardEnergyAbove(capacity);
-        host.battery.setCapacity(capacity);
-        removals.forEach((group, removed) -> {
+            case DeviceRemovalPlan.Ready ready -> {
+                applyRemoval(type, ready);
+                if (backpack == null) receive.accept(stack.copyWithCount(take));
+                else backpack.commit();
+                host.setChanged();
+                yield "mcpl.ok.force_removed";
+            }
+        };
+    }
+
+    /** 按已通过校验的方案缩容、收回升级并退料，保持仍能由剩余通道继续加工的批次。 */
+    private void applyRemoval(Type type, DeviceRemovalPlan.Ready plan) {
+        host.discardEnergyAbove(plan.energyCapacity());
+        host.battery.setCapacity(plan.energyCapacity());
+        plan.removals().forEach((group, removed) -> {
             if (group.batch != null) {
                 group.batch.limitParticipants(group.operationsFor(group.count() - removed));
                 if (group.batch.finished()) group.batch = null;
@@ -399,11 +373,7 @@ final class DeviceBay {
             decrease(group, removed);
         });
         if (allocations.values().stream().anyMatch(target -> !validAllocation(target))) cancelAllocations();
-        refunds.forEach((tank, amount) -> tank.insert(amount, false));
-        if (backpack == null) receive.accept(stack.copyWithCount(take));
-        else backpack.commit();
-        host.setChanged();
-        return "mcpl.ok.force_removed";
+        plan.refunds().forEach((tank, amount) -> tank.insert(amount, false));
     }
 
     private boolean pendingFactoryConversion() {

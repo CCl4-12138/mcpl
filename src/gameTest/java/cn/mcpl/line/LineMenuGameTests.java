@@ -33,6 +33,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证菜单操作、库存交互和客户端请求在服务端的处理。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineMenuGameTests {
@@ -237,6 +238,14 @@ public final class LineMenuGameTests {
         backpack.setItem(1, new ItemStack(installer, 63));
         backpack.setItem(2, new ItemStack(speed, 63));
         int target = LineMenu.GRAPH_TARGET + node.definition().id();
+        long fullInput = node.input().capacity();
+        helper.assertTrue(fullInput > 0 && node.input().insert(fullInput, false) == fullInput,
+              "Could not fill the buffer before checking rollback");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(menu.buildView().getString("result").equals("mcpl.error.remove_buffer") && menu.getCarried().isEmpty()
+              && backpack.getItem(0).getCount() == 62 && bay.count() == 5 && node.input().amount() == fullInput,
+              "A buffer refusal must leave the backpack and node unchanged even if two machines fit in the backpack");
+        node.input().extract(fullInput, false);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(machine) == 64 && bay.count() == 3,
               "Shift-click should move two machines into the existing stack and leave three installed");
