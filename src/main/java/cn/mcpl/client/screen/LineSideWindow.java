@@ -5,7 +5,7 @@ import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.graph.LinePort;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;

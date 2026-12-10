@@ -3,6 +3,7 @@ package cn.mcpl.line;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证生产诊断、功耗统计和菜单同步的负载。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineDiagnosticsGameTests {
@@ -68,7 +70,7 @@ public final class LineDiagnosticsGameTests {
         helper.assertTrue(line.deviceCount() == McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, "Fixture does not reach the hard device limit");
         var world = helper.getLevel();
         var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
-        var menu = new LineMenu(1, player.getInventory(), line);
+        var menu = LineTestFixtures.openMenu(line, player);
         var workTimes = new long[200];
         var menuTimes = new long[40];
         int viewBytes = 0;
@@ -88,7 +90,7 @@ public final class LineDiagnosticsGameTests {
                 workTimes[tick] = System.nanoTime() - start;
                 if (tick % 5 == 0) {
                     start = System.nanoTime();
-                    var view = menu.buildView();
+                    var view = buildView(menu);
                     bytes.clear();
                     var update = LinePackets.View.update(1, previous, view);
                     LinePackets.View.CODEC.encode(bytes, update);
@@ -210,12 +212,12 @@ public final class LineDiagnosticsGameTests {
               && towers.power(first.id, 1_000).equals("mcpl.ok.power") && towers.power(second.id, 2_000).equals("mcpl.ok.power"),
               "Could not set up both tower heaters");
 
-        var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), line);
-        var previous = menu.buildView();
+        var menu = LineTestFixtures.openMenu(line, helper.makeMockPlayer(GameType.SURVIVAL));
+        var previous = buildView(menu);
         line.battery.add(1_000_000, false);
         long before = line.battery.stored();
         graph.tick(line, helper.getLevel());
-        var view = menu.buildView();
+        var view = buildView(menu);
         var meters = view.getCompound("graph_nodes");
         long heaterUsage = first.supplied + second.supplied;
         helper.assertTrue(heaterUsage == 3_000 && meters.getCompound("5").getLong("energy_used") == heaterUsage
@@ -226,7 +228,7 @@ public final class LineDiagnosticsGameTests {
               "The menu update must synchronize both power readings");
 
         line.togglePause();
-        var paused = menu.buildView();
+        var paused = buildView(menu);
         helper.assertTrue(paused.getLong("energy_used") == 0 && paused.getCompound("graph_nodes").getCompound("2").getLong("energy_used") == 0,
               "Pausing must immediately clear the displayed draw");
         graph.tick(line, helper.getLevel());

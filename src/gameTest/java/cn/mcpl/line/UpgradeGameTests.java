@@ -2,7 +2,13 @@ package cn.mcpl.line;
 
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.applyUpgrades;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
+import static cn.mcpl.line.menu.LineMenuTestAccess.upgradeRequest;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Work;
@@ -124,7 +130,7 @@ public final class UpgradeGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = restored.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         var pool = menu.view().getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
         var pending = pool.getCompound("speed").getCompound("target");
         helper.assertTrue(pending.getInt("count") == 3
@@ -145,7 +151,7 @@ public final class UpgradeGameTests {
               "Reducing node-wide coverage did not refund the unassigned upgrades");
         helper.assertTrue(bay.planNodeAllocation(type, 3, Upgrade.SPEED, 3).equals("mcpl.error.pool_shortage"),
               "The return test must start with a pending change");
-        menu.command(player, menu.request(LineMenu.POOL_RETURN, LineMenu.GRAPH_TARGET + 2, 0, 0));
+        command(menu, player, menu.request(LineMenu.POOL_RETURN, LineMenu.GRAPH_TARGET + 2, 0, 0));
         helper.assertTrue(!bay.upgradeMaintenancePending() && bay.allocated(type, Upgrade.SPEED) == 0
               && bay.withdrawable(type, Upgrade.SPEED) == 6 && menu.getCarried().isEmpty(),
               "Returning upgrades must clear the obsolete plan and refund the active stock to the node");
@@ -179,9 +185,9 @@ public final class UpgradeGameTests {
         player.setPos(position.x, position.y, position.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = LineMenu.GRAPH_TARGET + 2;
-        var request = menu.upgradeRequest(target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 2),
+        var request = upgradeRequest(menu, target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 2),
               new UpgradeTarget(Upgrade.ENERGY, 3, 2), new UpgradeTarget(Upgrade.FILTER, 2, 1)));
         var registries = helper.getLevel().registryAccess();
         var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries);
@@ -189,17 +195,17 @@ public final class UpgradeGameTests {
             LinePackets.UpgradePlan.CODEC.encode(buf, request);
             var decoded = LinePackets.UpgradePlan.CODEC.decode(buf);
             helper.assertTrue(decoded.equals(request), "The packet did not preserve every edit");
-            menu.applyUpgrades(player, decoded);
+            applyUpgrades(menu, player, decoded);
         } finally {
             buf.release();
         }
-        var pool = menu.buildView().getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
+        var pool = buildView(menu).getCompound("graph_nodes").getCompound("2").getCompound("upgrade_pools").getCompound(type.key());
         helper.assertTrue(pool.getCompound("speed").getCompound("target").getInt("missing") == 2
               && pool.getCompound("energy").getCompound("target").getInt("missing") == 5
               && pool.getCompound("filter").getCompound("target").getInt("missing") == 0
               && bay.allocated(type, Upgrade.FILTER) == 4 && bay.withdrawable(type, Upgrade.FILTER) == 0,
               "The menu must report both shortages while leaving the funded refund untouched");
-        menu.applyUpgrades(player, menu.upgradeRequest(target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 1))));
+        applyUpgrades(menu, player, upgradeRequest(menu, target, List.of(new UpgradeTarget(Upgrade.SPEED, 4, 1))));
         bay.deposit(type, Upgrade.ENERGY, new ItemStack(energy, 5));
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var reloaded = restored.graph.nodes.get(2);
@@ -241,16 +247,16 @@ public final class UpgradeGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = LineMenu.GRAPH_TARGET + 2;
         menu.setCarried(basic.copy());
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(menu.getCarried().getCount() == 2 && bay.count() == 1
               && bay.held(type, Upgrade.SPEED) == 2 && line.battery.capacity() == before
-              && menu.buildView().getString("result").equals("mcpl.error.install_upgrade_shortage"),
+              && buildView(menu).getString("result").equals("mcpl.error.install_upgrade_shortage"),
               "The shortfall consumed the player's stack or changed the node");
         bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 2));
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(menu.getCarried().isEmpty() && bay.count() == 3
               && bay.allocated(type, Upgrade.SPEED) == 6 && bay.withdrawable(type, Upgrade.SPEED) == 0
               && bay.groups().stream().anyMatch(group -> group.spec().tier() == 1 && group.count() == 2),

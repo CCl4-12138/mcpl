@@ -4,6 +4,9 @@ import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.applyDebugFill;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.DeviceGroup;
@@ -31,6 +34,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证调试权限、一键装机和菜单反馈。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineDebugGameTests {
@@ -126,21 +130,21 @@ public final class LineDebugGameTests {
         var menu = line.createMenu(1, player.getInventory(), player);
         helper.assertTrue(menu != null, "Could not open the debug test menu");
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         helper.assertTrue(!menu.view().getBoolean("debug_enabled"), "The initial menu exposed debug controls");
         var plain = new LineDebugCommands.Loadout(2, 1, 1);
-        menu.applyDebugFill(player, menu.debugFillRequest(plain));
+        applyDebugFill(menu, player, menu.debugFillRequest(plain));
         helper.assertTrue(line.deviceCount() == 0 && line.graph.towerCount() == 0, "The menu filled without debug mode");
 
         var source = player.createCommandSourceStack().withSuppressedOutput();
         var commands = level.getServer().getCommands().getDispatcher();
         commands.execute("mcpl debug on", source);
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         helper.assertTrue(menu.view().getBoolean("debug_enabled")
               && menu.view().getInt("debug_speed_limit") == MekDevices.upgradeLimit(Upgrade.SPEED),
               "The menu did not sync debug mode and its upgrade limit");
         var stale = menu.debugFillRequest(plain);
-        menu.applyDebugFill(player, new LinePackets.DebugFill(stale.menu(), stale.session(), stale.sequence(), stale.revision() - 1, stale.loadout()));
+        applyDebugFill(menu, player, new LinePackets.DebugFill(stale.menu(), stale.session(), stale.sequence(), stale.revision() - 1, stale.loadout()));
         helper.assertTrue(line.deviceCount() == 0, "A stale debug request changed the controller");
 
         int factory = Type.ENRICHER.tierCount() - 1;
@@ -154,7 +158,7 @@ public final class LineDebugGameTests {
               && (menu.view().getInt("debug_empowered_energy_limit") > 0) == (empoweredEnergy != null),
               "The menu did not report the equipment or upgrade options for this profile");
         var unavailable = new LineDebugCommands.Loadout(2, factory, large, 1, 1, menu.view().getInt("debug_empowered_speed_limit") + 1, 0);
-        menu.applyDebugFill(player, menu.debugFillRequest(unavailable));
+        applyDebugFill(menu, player, menu.debugFillRequest(unavailable));
         helper.assertTrue(line.deviceCount() == 0, "An unavailable empowered upgrade changed the controller");
 
         var request = menu.debugFillRequest(new LineDebugCommands.Loadout(2, factory, large, 1, 1, reinforcedSpeed, reinforcedEnergy));
@@ -163,11 +167,11 @@ public final class LineDebugGameTests {
             LinePackets.DebugFill.CODEC.encode(buffer, request);
             var decoded = LinePackets.DebugFill.CODEC.decode(buffer);
             helper.assertTrue(decoded.equals(request) && !buffer.isReadable(), "The debug packet lost options during encoding");
-            menu.applyDebugFill(player, decoded);
+            applyDebugFill(menu, player, decoded);
         } finally {
             buffer.release();
         }
-        var view = menu.buildView();
+        var view = buildView(menu);
         var reply = view.getCompound("debug_reply");
         var feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();
         var pump = line.graph.nodes.get(2).devices().groups().iterator().next().spec();
@@ -189,8 +193,8 @@ public final class LineDebugGameTests {
 
         commands.execute("mcpl debug off", source);
         var blocked = menu.debugFillRequest(new LineDebugCommands.Loadout(6, 2, 2));
-        menu.applyDebugFill(player, blocked);
-        view = menu.buildView();
+        applyDebugFill(menu, player, blocked);
+        view = buildView(menu);
         reply = view.getCompound("debug_reply");
         feedback = ComponentSerialization.CODEC.listOf().parse(NbtOps.INSTANCE, reply.get("messages")).getOrThrow();
         helper.assertTrue(!view.getBoolean("debug_enabled") && reply.getInt("sequence") == blocked.sequence()

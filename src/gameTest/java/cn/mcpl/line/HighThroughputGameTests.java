@@ -3,7 +3,11 @@ package cn.mcpl.line;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.Work;
@@ -366,11 +370,11 @@ public final class HighThroughputGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         menu.setCarried(new ItemStack(type.item(large), 3));
         int target = LineMenu.GRAPH_TARGET + 3;
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
-        var view = menu.buildView();
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        var view = buildView(menu);
         helper.assertTrue(bay.count() == 3 && menu.getCarried().getCount() == 1 && view.getInt("device_count") == 3
               && view.getInt("device_slots_used") == 9 && view.getInt("device_limit") == 10
               && node.input().capacity() == 48_024_000, "Mixed devices must expose actual count, weighted slots and combined tank capacity");
@@ -393,7 +397,7 @@ public final class HighThroughputGameTests {
         helper.assertTrue(!restored.frozen() && restored.deviceCount() == 4 && restored.deviceSlotsUsed() == 10
               && restored.graph.nodes.get(3).input().amount() == 182, "The large variant and weighted limits must survive reloading");
         menu.setCarried(ItemStack.EMPTY);
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 2, large | LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 2, large | LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
               && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 24_024_000,
               "Taking half the large stack must return a large block and release exactly four controller slots");

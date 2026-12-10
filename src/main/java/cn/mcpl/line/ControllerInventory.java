@@ -1,20 +1,21 @@
 package cn.mcpl.line;
 
-import static cn.mcpl.line.LineMenu.DASHBOARD_MOVE;
-import static cn.mcpl.line.LineMenu.GRAPH_TARGET;
-import static cn.mcpl.line.LineMenu.NODE_MOVE;
-import static cn.mcpl.line.LineMenu.REMOVE_HALF;
-import static cn.mcpl.line.LineMenu.REMOVE_TO_BACKPACK;
-import static cn.mcpl.line.LineMenu.TANK_MOVE;
-import static cn.mcpl.line.LineMenu.TO_BACKPACK;
-import static cn.mcpl.line.LineMenu.isPlayerSlot;
+import static cn.mcpl.line.menu.LineMenu.DASHBOARD_MOVE;
+import static cn.mcpl.line.menu.LineMenu.GRAPH_TARGET;
+import static cn.mcpl.line.menu.LineMenu.NODE_MOVE;
+import static cn.mcpl.line.menu.LineMenu.REMOVE_HALF;
+import static cn.mcpl.line.menu.LineMenu.REMOVE_TO_BACKPACK;
+import static cn.mcpl.line.menu.LineMenu.TANK_MOVE;
+import static cn.mcpl.line.menu.LineMenu.TO_BACKPACK;
+import static cn.mcpl.line.menu.LineMenu.isPlayerSlot;
 
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.line.LineMenu.Feedback;
+import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.line.menu.LineMenu.Feedback;
 import cn.mcpl.network.LinePackets;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.storage.ItemPlan;
@@ -30,30 +31,21 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-/** 执行玩家背包、设备槽、升级槽和物料槽之间的服务端存取操作。 */
-final class LineMenuSlots {
+/** 执行控制器的设备、升级和物料存取，在服务端结算后更新菜单槽位。 */
+final class ControllerInventory {
     private static final Feedback INVALID_SLOT = Feedback.message("mcpl.error.selection");
 
     private final LineBlockEntity line;
     private final AbstractContainerMenu menu;
 
-    LineMenuSlots(LineBlockEntity line, AbstractContainerMenu menu) {
+    ControllerInventory(LineBlockEntity line, AbstractContainerMenu menu) {
         this.line = line;
         this.menu = menu;
     }
 
-    // 仅在背包内移动时返回 null，让菜单保留上一条操作提示。
-    @Nullable Feedback quickMove(Player player, LinePackets.Command packet, int options) {
-        int index = packet.action() == DASHBOARD_MOVE ? packet.target() : options;
-        if (!isPlayerSlot(index)) return null;
-        Slot source = menu.slots.get(index);
-        if (!source.hasItem()) return null;
-        if (line.frozen() || packet.revision() != line.graphRevision()) {
-            menu.quickMoveStack(player, index);
-            return null;
-        }
-        int before = source.getItem().getCount();
-        Feedback feedback = switch (packet.action()) {
+    /** 执行已通过菜单校验的控制器存取；背包内的回退移动由菜单决定。 */
+    Feedback quickMove(Player player, LinePackets.Command packet, Slot source) {
+        return switch (packet.action()) {
             case DASHBOARD_MOVE -> {
                 quickMoveDashboard(source);
                 yield Feedback.EMPTY;
@@ -65,8 +57,40 @@ final class LineMenuSlots {
             }
             default -> throw new IllegalArgumentException("Not a line inventory move");
         };
-        if (before == source.getItem().getCount() && feedback.key().isEmpty()) menu.quickMoveStack(player, index);
-        return feedback;
+    }
+
+    /** 根据已验证的菜单请求修改控制器状态，并返回关联节点的操作结果。 */
+    Feedback command(Player player, LinePackets.Command packet, int settings) {
+        int target = packet.target();
+        int count = packet.amount();
+        return switch (packet.action()) {
+            case LineMenu.PAUSE -> { line.togglePause(); yield Feedback.EMPTY; }
+            case LineMenu.REDSTONE -> { line.toggleRedstone(); yield Feedback.EMPTY; }
+            case LineMenu.TOGGLE_EJECT -> Feedback.message(line.toggleEjector(settings));
+            case LineMenu.NODE_INSTALL -> installMachine(target, count, settings);
+            case LineMenu.STACK_REMOVE -> removeMachine(player, target, count, settings);
+            case LineMenu.POOL_DEPOSIT, LineMenu.POOL_WITHDRAW ->
+                  movePoolItem(player, packet.action() == LineMenu.POOL_DEPOSIT, target, count, settings);
+            case LineMenu.FACTORY_DEPOSIT, LineMenu.FACTORY_WITHDRAW ->
+                  moveInstaller(player, packet.action() == LineMenu.FACTORY_DEPOSIT, target, settings);
+            case LineMenu.POOL_RETURN -> returnUpgrades(target, settings);
+            case LineMenu.ASSEMBLE -> assembleTower(player, target, count, settings);
+            case LineMenu.DISMANTLE, LineMenu.FORCE_DISMANTLE ->
+                  dismantleTower(player, target, count, packet.action() == LineMenu.FORCE_DISMANTLE);
+            case LineMenu.HEATER -> attachHeater(target, count, settings);
+            case LineMenu.DETACH -> detachHeater(player, target, count, settings);
+            case LineMenu.POWER -> {
+                var tower = towerBay(target);
+                yield tower == null ? INVALID_SLOT : Feedback.atNode(tower.power(count, settings), target - GRAPH_TARGET);
+            }
+            case LineMenu.GRAPH_ITEM -> moveGraphItem(player, target, settings);
+            case LineMenu.GRAPH_CONTAINER -> moveContainer(player, target, count, settings);
+            case LineMenu.GRAPH_DRAIN -> drain(target, count);
+            case LineMenu.GRAPH_DUMP -> Feedback.atNode(LineRecovery.graphDump(line, target, count, packet.options()), target >>> 4);
+            case LineMenu.ROTARY_MODE -> Feedback.atNode(line.setRotaryMode(target - GRAPH_TARGET, settings), target - GRAPH_TARGET);
+            case LineMenu.PACK -> Feedback.message(line.pack(player));
+            default -> INVALID_SLOT;
+        };
     }
 
     private void quickMoveDashboard(Slot source) {
@@ -356,7 +380,7 @@ final class LineMenuSlots {
         return target < GRAPH_TARGET ? null : line.graph.nodes.get(target - GRAPH_TARGET);
     }
 
-    @Nullable TowerBay towerBay(int target) {
+    private @Nullable TowerBay towerBay(int target) {
         var node = nodeAt(target);
         return node == null ? null : node.towers();
     }

@@ -5,7 +5,7 @@ import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Machine;
 import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.graph.GraphDefinition.Port;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import mekanism.client.gui.element.GuiTexturedElement;
 import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import mekanism.common.util.MekanismUtils;

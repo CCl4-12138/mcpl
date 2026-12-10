@@ -1,7 +1,7 @@
 package cn.mcpl.client.screen;
 
 import cn.mcpl.integration.mekanism.MekDevices;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;

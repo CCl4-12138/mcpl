@@ -9,7 +9,7 @@ import cn.mcpl.graph.GraphDefinition.Port;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;

@@ -4,7 +4,7 @@ import cn.mcpl.McplMod;
 import cn.mcpl.client.graph.GraphEditor;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.function.Consumer;
 import java.util.List;
 import java.util.function.Supplier;

@@ -5,6 +5,7 @@ import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
@@ -172,8 +173,8 @@ public final class ThermalMachineGameTests {
         helper.assertTrue(stored.getCompound("1").getLong("amount") == 0 && stored.getCompound("3").getLong("amount") == 0,
               "A direct port must never save a copy of the machine stock");
         restored.loadWithComponents(saved, helper.getLevel().registryAccess());
-        var menu = new LineMenu(1, helper.makeMockPlayer(GameType.SURVIVAL).getInventory(), restored);
-        var view = menu.buildView().getCompound("graph_nodes");
+        var menu = LineTestFixtures.openMenu(restored, helper.makeMockPlayer(GameType.SURVIVAL));
+        var view = buildView(menu).getCompound("graph_nodes");
         helper.assertTrue(!restored.frozen() && view.getCompound("1").getLong(GraphDefinition.OUT) == 18_000
               && view.getCompound("3").getLong(GraphDefinition.IN) == 4_000
               && view.getCompound("3").getInt("direct_machine") == 2, "Reloaded dashboard and node stock disagree");

@@ -8,7 +8,7 @@ import cn.mcpl.graph.GraphDefinition.Port;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.GraphMaterial.Medium;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;

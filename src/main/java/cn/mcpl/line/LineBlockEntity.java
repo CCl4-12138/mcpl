@@ -10,11 +10,15 @@ import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.network.LinePackets;
 import cn.mcpl.persistence.ControllerSaves;
 import cn.mcpl.persistence.PackedControllerItem;
 import cn.mcpl.storage.ChemicalDisposal;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.DoubleConsumer;
@@ -28,11 +32,13 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.Nameable;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -235,15 +241,57 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             player.displayClientMessage(Component.translatable("mcpl.error.controller_in_use"), true);
             return null;
         }
-        activeMenu = new LineMenu(id, inventory, this);
+        activeMenu = new LineMenu(id, inventory, new MenuAccess());
         return activeMenu;
     }
 
-    boolean ownsMenu(LineMenu menu) { return activeMenu == menu; }
     boolean hasOpenMenu() { return activeMenu != null && activeMenu.isOpen(); }
 
     void closeMenu(LineMenu menu) {
-        if (ownsMenu(menu)) activeMenu = null;
+        if (activeMenu == menu) activeMenu = null;
+    }
+
+    /** 连接当前控制器和菜单会话，保留设备仓、运行图和储罐的包内访问。 */
+    private final class MenuAccess implements LineMenu.ServerAccess {
+        @Override public boolean owns(LineMenu menu, Player player) { return activeMenu == menu && contains(player); }
+        @Override public void close(LineMenu menu) { closeMenu(menu); }
+        @Override public boolean frozen() { return LineBlockEntity.this.frozen(); }
+        @Override public long revision() { return graphRevision(); }
+
+        @Override public void replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player) {
+            LineBlockEntity.this.replaceGraph(graph, forcedRemovals, player);
+        }
+
+        @Override public void importBlueprint(LineBlueprint blueprint) {
+            LineBlockEntity.this.importBlueprint(blueprint);
+        }
+
+        @Override public LineMenu.Feedback command(LineMenu menu, Player player, LinePackets.Command packet, int options) {
+            return new ControllerInventory(LineBlockEntity.this, menu).command(player, packet, options);
+        }
+
+        @Override public LineMenu.Feedback quickMove(LineMenu menu, Player player, LinePackets.Command packet, Slot source) {
+            return new ControllerInventory(LineBlockEntity.this, menu).quickMove(player, packet, source);
+        }
+
+        @Override public LineMenu.Feedback applyUpgrades(LineMenu menu, LinePackets.UpgradePlan request) {
+            return new ControllerInventory(LineBlockEntity.this, menu).planUpgrades(request.node(), request.targets());
+        }
+
+        @Override public List<Component> debugFill(Player player, LinePackets.DebugFill packet) {
+            if (!LineDebugCommands.enabled(player)) return List.of(Component.translatable("mcpl.debug.required"));
+            if (packet.revision() != graphRevision()) return List.of(Component.translatable("mcpl.graph.stale"));
+            var messages = new ArrayList<Component>();
+            try {
+                var result = LineDebugCommands.fillController(LineBlockEntity.this, packet.loadout(), messages::add);
+                messages.addFirst(result.summary());
+            } catch (CommandSyntaxException error) {
+                messages.add(ComponentUtils.fromMessage(error.getRawMessage()));
+            }
+            return messages;
+        }
+
+        @Override public CompoundTag snapshot(Player owner) { return ControllerMenuSnapshot.capture(LineBlockEntity.this, owner); }
     }
 
     Direction facing() { return getBlockState().getValue(BlockStateProperties.HORIZONTAL_FACING); }

@@ -8,7 +8,11 @@ import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.runInstallerBatch;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
@@ -236,16 +240,16 @@ public final class MachineRecipeGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         var mainSlot = state.definition().port(GraphDefinition.IN);
         var extraSlot = state.definition().port(GraphRecipes.SECOND_IN);
         var mainStore = state.tanks().get(mainSlot.id());
         var extraStore = state.tanks().get(extraSlot.id());
         menu.setCarried(new ItemStack(Items.FLINT, 3));
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(extraSlot), 0, 0));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(extraSlot), 0, 0));
         helper.assertTrue(menu.getCarried().getCount() == 3 && extraStore.amount() == 0,
               "The extra slot must reject the main slot's item");
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(mainSlot), 0, 0));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, state.definition().portSelection(mainSlot), 0, 0));
         helper.assertTrue(menu.getCarried().isEmpty() && mainStore.amount() == 3 && extraStore.amount() == 0,
               "The main slot must fill only its own buffer");
         line.battery.add(line.battery.capacity(), false);

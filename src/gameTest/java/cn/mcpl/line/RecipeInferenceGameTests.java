@@ -6,7 +6,9 @@ import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.leftItemInput;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
@@ -36,6 +38,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证从入口向下游推断配方和物料的过程。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class RecipeInferenceGameTests {
@@ -538,7 +541,7 @@ public final class RecipeInferenceGameTests {
         LineBlockEntity line = helper.getBlockEntity(pos);
         var level = helper.getLevel();
         var inventory = helper.makeMockPlayer(GameType.SURVIVAL).getInventory();
-        var menu = new LineMenu(1, inventory, line);
+        var menu = LineTestFixtures.openMenu(line, inventory.player);
         for (var type : GraphDefinition.Machine.values()) {
             var choices = GraphRecipes.choices(level, type);
             verifyMachinePortLabels(helper, line, menu, draftNode(1, GraphDefinition.Kind.MACHINE, type), choices);
@@ -574,7 +577,7 @@ public final class RecipeInferenceGameTests {
         automatic.add(outlet);
         String name = machine.machine().name();
         line.replaceGraph(new GraphDefinition(name, nodes, links, GraphDefinition.EMPTY.energyFaces(), automatic));
-        var state = menu.buildView().getCompound("graph_nodes");
+        var state = buildView(menu).getCompound("graph_nodes");
         helper.assertTrue(state.getCompound("1").getInt("pending_materials") == (1 << configured.ports().size()) - 1
               && state.getCompound(Integer.toString(outlet)).getInt("pending_materials") == 1,
               name + " must hide all sample ports before feeding");
@@ -584,7 +587,7 @@ public final class RecipeInferenceGameTests {
             known |= 1 << configured.ports().indexOf(inputs.get(i));
             boolean complete = i == inputs.size() - 1;
             int pending = complete ? 0 : ((1 << configured.ports().size()) - 1) & ~known;
-            state = menu.buildView().getCompound("graph_nodes");
+            state = buildView(menu).getCompound("graph_nodes");
             helper.assertTrue(state.getCompound("1").getInt("pending_materials") == pending
                   && state.getCompound(Integer.toString(outlet)).getInt("pending_materials") == (complete ? 0 : 1),
                   name + " exposed an unfed input or hid a known material after feeding " + inputs.get(i).id());

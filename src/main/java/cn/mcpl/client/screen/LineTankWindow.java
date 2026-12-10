@@ -3,7 +3,7 @@ package cn.mcpl.client.screen;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.List;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.slot.GuiSlot;

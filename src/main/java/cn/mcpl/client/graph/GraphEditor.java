@@ -16,7 +16,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.GraphRecipes.Choice;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;

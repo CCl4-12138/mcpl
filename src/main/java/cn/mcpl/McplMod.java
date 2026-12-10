@@ -4,7 +4,7 @@ import cn.mcpl.config.McplConfig;
 import cn.mcpl.line.LineBlock;
 import cn.mcpl.line.LineBlockEntity;
 import cn.mcpl.line.LineDebugCommands;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.MenuType;

@@ -1,19 +1,17 @@
-package cn.mcpl.line;
+package cn.mcpl.line.menu;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.LineDebugCommands;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import java.util.ArrayList;
 import java.util.Set;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -57,8 +55,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int TANK_MOVE = 42;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
-    private final @Nullable LineBlockEntity line;
-    private final @Nullable LineMenuSlots slotActions;
+    private final @Nullable ServerAccess server;
     private CompoundTag view = new CompoundTag();
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private Feedback feedback = Feedback.EMPTY;
@@ -72,20 +69,38 @@ public final class LineMenu extends AbstractContainerMenu {
     private final long session;
 
     /** 携带操作结果的翻译键、关联节点和可选的详细说明。 */
-    record Feedback(String key, String node, @Nullable Component detail) {
-        static final Feedback EMPTY = new Feedback("", "", null);
+    public record Feedback(String key, String node, @Nullable Component detail) {
+        public static final Feedback EMPTY = new Feedback("", "", null);
 
-        static Feedback message(String key) {
+        public static Feedback message(String key) {
             return key.isEmpty() ? EMPTY : new Feedback(key, "", null);
         }
 
-        static Feedback atNode(String key, int node) {
+        public static Feedback atNode(String key, int node) {
             return atNode(key, node, null);
         }
 
-        static Feedback atNode(String key, int node, @Nullable Component detail) {
+        public static Feedback atNode(String key, int node, @Nullable Component detail) {
             return new Feedback(key, Integer.toString(node), detail);
         }
+    }
+
+    /**
+     * 菜单所需的控制器操作和同步数据。实现由控制器提供，菜单在调用前验证会话、权限和图版本。
+     * 快照可以交给网络层处理，存取操作只由服务端实现直接访问设备和库存。
+     */
+    public interface ServerAccess {
+        boolean owns(LineMenu menu, Player player);
+        void close(LineMenu menu);
+        boolean frozen();
+        long revision();
+        void replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player);
+        void importBlueprint(LineBlueprint blueprint);
+        Feedback command(LineMenu menu, Player player, LinePackets.Command packet, int options);
+        Feedback quickMove(LineMenu menu, Player player, LinePackets.Command packet, Slot source);
+        Feedback applyUpgrades(LineMenu menu, LinePackets.UpgradePlan request);
+        java.util.List<Component> debugFill(Player player, LinePackets.DebugFill packet);
+        CompoundTag snapshot(Player owner);
     }
 
     public static void registerPackets(RegisterPayloadHandlersEvent event) {
@@ -121,24 +136,12 @@ public final class LineMenu extends AbstractContainerMenu {
         return new LineMenu(id, inventory, null);
     }
 
-    public LineMenu(int id, Inventory inventory, @Nullable LineBlockEntity line) {
+    public LineMenu(int id, Inventory inventory, @Nullable ServerAccess server) {
         super(McplMod.LINE_MENU.get(), id);
-        this.line = line;
-        slotActions = line == null ? null : new LineMenuSlots(line, this);
+        this.server = server;
         owner = inventory.player;
-        session = line == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
-        for (int row = 0; row < 3; row++) {
-            for (int column = 0; column < 9; column++) {
-                addPlayerSlot(inventory, 9 + row * 9 + column, 9 + column * 18, 149 + row * 18);
-            }
-        }
-        for (int column = 0; column < 9; column++) addPlayerSlot(inventory, column, 9 + column * 18, 207);
-    }
-
-    private void addPlayerSlot(Inventory inventory, int index, int x, int y) {
-        addSlot(new Slot(inventory, index, x, y) {
-            @Override public boolean isActive() { return playerSlotsVisible; }
-        });
+        session = server == null ? 0 : java.util.concurrent.ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
+        LineMenuSlots.addPlayerSlots(inventory, this::addSlot, () -> playerSlotsVisible);
     }
 
     public void setPlayerSlotsVisible(boolean playerSlots) {
@@ -179,10 +182,10 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     void applyUpgrades(Player player, LinePackets.UpgradePlan request) {
-        if (line == null || line.frozen() || !stillValid(player) || request.session() != session
-              || request.sequence() <= lastSequence || request.revision() != line.graphRevision()) return;
+        if (server == null || server.frozen() || !stillValid(player) || request.session() != session
+              || request.sequence() <= lastSequence || request.revision() != server.revision()) return;
         lastSequence = request.sequence();
-        feedback = slotActions.planUpgrades(request.node(), request.targets());
+        feedback = server.applyUpgrades(this, request);
         updateDelay = 0;
         broadcastChanges();
     }
@@ -200,21 +203,21 @@ public final class LineMenu extends AbstractContainerMenu {
 
     /** 按客户端打开草稿时的图版本提交编辑，并立即同步结果供界面更新。 */
     void applyGraph(Player player, LinePackets.Edit request) {
-        if (line == null || !stillValid(player) || request.session() != session) return;
+        if (server == null || !stillValid(player) || request.session() != session) return;
         editError = "";
-        if (line.frozen()) feedback = Feedback.message("mcpl.graph.frozen");
-        else if (request.revision() != line.graphRevision()) feedback = Feedback.message("mcpl.graph.stale");
+        if (server.frozen()) feedback = Feedback.message("mcpl.graph.frozen");
+        else if (request.revision() != server.revision()) feedback = Feedback.message("mcpl.graph.stale");
         else {
             try {
                 switch (request.kind()) {
                     case 0 -> {
                         var json = com.google.gson.JsonParser.parseString(request.graph());
                         var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
-                        line.replaceGraph(graph, request.forcedRemovals(), player);
+                        server.replaceGraph(graph, request.forcedRemovals(), player);
                     }
                     case 1 -> {
                         if (!request.forcedRemovals().isEmpty()) throw new IllegalArgumentException("Blueprint imports cannot remove equipment");
-                        line.importBlueprint(LineBlueprint.decode(request.graph()));
+                        server.importBlueprint(LineBlueprint.decode(request.graph()));
                     }
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
@@ -231,19 +234,19 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
-    boolean isOpen() { return stillValid(owner); }
+    public boolean isOpen() { return stillValid(owner); }
 
     @Override
     public boolean stillValid(Player player) {
-        return line == null || player == owner && player.containerMenu == this && player.isAlive()
+        return server == null || player == owner && player.containerMenu == this && player.isAlive()
               && !(player instanceof ServerPlayer server && server.hasDisconnected())
-              && line.ownsMenu(this) && line.contains(player);
+              && server.owns(this, player);
     }
 
     @Override
     public void removed(Player player) {
         super.removed(player);
-        if (line != null && player == owner) line.closeMenu(this);
+        if (server != null && player == owner) server.close(this);
     }
 
     @Override
@@ -264,22 +267,21 @@ public final class LineMenu extends AbstractContainerMenu {
 
     /** 处理本菜单会话里尚未消费的槽位和控制请求。 */
     void command(Player player, LinePackets.Command packet) {
-        if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
-        if (line.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE
+        if (server == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
+        if (server.frozen() && packet.action() != PACK && packet.action() != MOVE_PLAYER_ITEM && packet.action() != DASHBOARD_MOVE
               && packet.action() != NODE_MOVE && packet.action() != TANK_MOVE) return;
         // 节点和端口编号依赖图版本；旧界面的请求可能指向换图后的其他库存。
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
               || packet.action() == GRAPH_CONTAINER || packet.action() == TANK_MOVE)
-              && packet.revision() != line.graphRevision()) return;
+              && packet.revision() != server.revision()) return;
         int target = packet.target();
-        int count = packet.amount();
         int settings = (int) packet.options();
         if (packet.action() != GRAPH_DUMP && settings != packet.options()) return;
         lastSequence = packet.sequence();
         if (packet.action() == MOVE_PLAYER_ITEM || packet.action() == DASHBOARD_MOVE || packet.action() == NODE_MOVE || packet.action() == TANK_MOVE) {
             if (packet.action() == MOVE_PLAYER_ITEM) quickMoveStack(player, target);
             else {
-                var reply = slotActions.quickMove(player, packet, settings);
+                var reply = LineMenuSlots.quickMove(this, server, player, packet, settings);
                 if (reply != null) {
                     feedback = reply;
                     updateDelay = 0;
@@ -288,59 +290,22 @@ public final class LineMenu extends AbstractContainerMenu {
             broadcastChanges();
             return;
         }
-        feedback = switch (packet.action()) {
-            case PAUSE -> { line.togglePause(); yield Feedback.EMPTY; }
-            case REDSTONE -> { line.toggleRedstone(); yield Feedback.EMPTY; }
-            case TOGGLE_EJECT -> Feedback.message(line.toggleEjector(settings));
-            case NODE_INSTALL -> slotActions.installMachine(target, count, settings);
-            case STACK_REMOVE -> slotActions.removeMachine(player, target, count, settings);
-            case POOL_DEPOSIT, POOL_WITHDRAW -> slotActions.movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
-            case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> slotActions.moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
-            case POOL_RETURN -> slotActions.returnUpgrades(target, settings);
-            case ASSEMBLE -> slotActions.assembleTower(player, target, count, settings);
-            case DISMANTLE, FORCE_DISMANTLE -> slotActions.dismantleTower(player, target, count, packet.action() == FORCE_DISMANTLE);
-            case HEATER -> slotActions.attachHeater(target, count, settings);
-            case DETACH -> slotActions.detachHeater(player, target, count, settings);
-            case POWER -> {
-                var tower = slotActions.towerBay(target);
-                yield tower == null ? Feedback.message("mcpl.error.selection") : Feedback.atNode(tower.power(count, settings), target - GRAPH_TARGET);
-            }
-            case GRAPH_ITEM -> slotActions.moveGraphItem(player, target, settings);
-            case GRAPH_CONTAINER -> slotActions.moveContainer(player, target, count, settings);
-            case GRAPH_DRAIN -> slotActions.drain(target, count);
-            case GRAPH_DUMP -> Feedback.atNode(LineRecovery.graphDump(line, target, count, packet.options()), target >>> 4);
-            case ROTARY_MODE -> Feedback.atNode(line.setRotaryMode(target - GRAPH_TARGET, settings), target - GRAPH_TARGET);
-            case PACK -> Feedback.message(line.pack(player));
-            default -> Feedback.message("mcpl.error.selection");
-        };
+        feedback = server.command(this, player, packet, settings);
         updateDelay = 0;
         broadcastChanges();
     }
 
     void applyDebugFill(Player player, LinePackets.DebugFill packet) {
-        if (line == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
+        if (server == null || !stillValid(player) || packet.session() != session || packet.sequence() <= lastSequence) return;
         lastSequence = packet.sequence();
-        var messages = new ArrayList<Component>();
-        if (!LineDebugCommands.enabled(player)) {
-            messages.add(Component.translatable("mcpl.debug.required"));
-        } else if (packet.revision() != line.graphRevision()) {
-            messages.add(Component.translatable("mcpl.graph.stale"));
-        } else {
-            try {
-                var result = LineDebugCommands.fillController(line, packet.loadout(), messages::add);
-                messages.addFirst(result.summary());
-            } catch (CommandSyntaxException error) {
-                messages.add(ComponentUtils.fromMessage(error.getRawMessage()));
-            }
-        }
-        debugReply = LineMenuView.debugReply(packet.sequence(), messages);
+        debugReply = LineMenuView.debugReply(packet.sequence(), server.debugFill(player, packet));
         updateDelay = 0;
         broadcastChanges();
     }
 
     @Override public void broadcastChanges() {
         super.broadcastChanges();
-        if (line == null || --updateDelay > 0) return;
+        if (server == null || --updateDelay > 0) return;
         if (!(owner instanceof ServerPlayer player)) return;
         updateDelay = 5;
         var data = buildView();
@@ -352,6 +317,6 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     CompoundTag buildView() {
-        return LineMenuView.build(line, owner, session, feedback, editError, debugReply);
+        return LineMenuView.build(server.snapshot(owner), session, feedback, editError, debugReply);
     }
 }

@@ -6,7 +6,11 @@ import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
@@ -86,13 +90,13 @@ public final class TankContainerGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         player.getInventory().setItem(9, cursor.get());
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(player.getInventory().getItem(9).isEmpty() && menu.getCarried().isEmpty()
               && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "The main menu did not quick-install the bucket");
         player.getInventory().setItem(9, new ItemStack(Items.LAVA_BUCKET));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(player.getInventory().getItem(9).isEmpty() && player.getInventory().getItem(0).is(Items.LAVA_BUCKET)
               && line.containerSlots.stack(waterSlot).is(Items.WATER_BUCKET), "Quick move replaced the occupied slot or lost the lava bucket");
         LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
@@ -179,9 +183,9 @@ public final class TankContainerGameTests {
             player.setPos(center.x, center.y, center.z);
             var menu = line.createMenu(1, player.getInventory(), player);
             player.containerMenu = menu;
-            menu.acceptView(menu.buildView());
+            acceptView(menu, buildView(menu));
             player.getInventory().setItem(9, new ItemStack(sink, 2));
-            menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+            command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
             var mainSlot = new TankContainerSlots.Slot(inlet.portSelection(inlet.externalPort()), 0);
             helper.assertTrue(player.getInventory().getItem(9).getCount() == 1 && line.containerSlots.stack(mainSlot).is(sink)
                   && menu.getCarried().isEmpty(), "Shift-click did not deposit exactly one sink: " + sinkId);
@@ -250,21 +254,21 @@ public final class TankContainerGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = LineMenu.GRAPH_TARGET + node.definition().id();
         var backpack = player.getInventory();
         for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) backpack.setItem(i, new ItemStack(Items.DIRT, 64));
-        menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
-        helper.assertTrue(tower.heater != null && tower.power == 7_120 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
+        helper.assertTrue(tower.heater != null && tower.power == 7_120 && buildView(menu).getString("result").equals("mcpl.error.backpack"),
               "A full backpack should leave the tower heater and its configuration attached");
         backpack.clearContent();
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, selection, tower.id, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, selection, tower.id, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(slot).isEmpty()
               && backpack.countItem(Items.WATER_BUCKET) == 1, "Shift-click should recover the individual tower's supply container");
-        menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && tower.heater == null
               && MekMachineItems.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, tower.id, 28));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, tower.id, 28));
         helper.assertTrue(tower.heater != null && tower.power == 7_120 && backpack.getItem(1).isEmpty(),
               "A quick move from the backpack should install the heater in the selected tower and preserve its power setting");
         helper.succeed();
@@ -289,9 +293,9 @@ public final class TankContainerGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         menu.setCarried(new ItemStack(Items.BUCKET, 2));
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, 0));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, 0));
         helper.assertTrue(menu.getCarried().getCount() == 1 && line.containerSlots.stack(bucketSlot).is(Items.BUCKET),
               "The outlet did not hold one empty bucket before producing water");
         tank.restore(999);
@@ -347,17 +351,17 @@ public final class TankContainerGameTests {
         menu.setCarried(ItemStack.EMPTY);
         var backpack = player.getInventory();
         for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) backpack.setItem(slot, new ItemStack(Items.DIRT, 64));
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
         helper.assertTrue(line.containerSlots.stack(bucketSlot).is(Items.WATER_BUCKET)
-              && menu.buildView().getString("result").equals("mcpl.error.backpack"), "A full backpack should leave the filled output bucket in its slot");
+              && buildView(menu).getString("result").equals("mcpl.error.backpack"), "A full backpack should leave the filled output bucket in its slot");
         backpack.clearContent();
         menu.setCarried(new ItemStack(Items.STICK));
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().is(Items.STICK) && line.containerSlots.stack(bucketSlot).is(Items.WATER_BUCKET),
               "Shift-click with an occupied cursor should not insert or withdraw a container");
         menu.setCarried(ItemStack.EMPTY);
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
-        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, chemicalSelection, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_CONTAINER, chemicalSelection, 0, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(bucketSlot).isEmpty() && line.containerSlots.stack(chemicalSlot).isEmpty()
               && backpack.getItem(0).is(Items.WATER_BUCKET) && backpack.getItem(1).getCapability(capability).getChemicalInTank(0).getAmount() == capacity,
               "Both filled output containers should reach the backpack with their original contents");
@@ -477,18 +481,18 @@ public final class TankContainerGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = towerNode.portSelection(towerNode.port(GraphDefinition.OUT));
-        menu.command(player, menu.request(LineMenu.GRAPH_DUMP, target, 1, 55));
+        command(menu, player, menu.request(LineMenu.GRAPH_DUMP, target, 1, 55));
         helper.assertTrue(first.output.amount() == 0 && second.output.amount() == 80 && first.input.amount() == 21,
               "Single tower dump affected other tanks");
 
         var chemistry = menu.request(LineMenu.GRAPH_DUMP, outlet.portSelection(outlet.externalPort()), 0, 450);
-        menu.command(player, new LinePackets.Command(chemistry.menu(), chemistry.session(), chemistry.sequence(),
+        command(menu, player, new LinePackets.Command(chemistry.menu(), chemistry.session(), chemistry.sequence(),
               chemistry.action(), chemistry.target(), chemistry.amount(), chemistry.options(), chemistry.revision() - 1));
         helper.assertTrue(oxygenTank.amount() == 450, "A stale graph revision could dump a chemical outlet");
-        menu.command(player, chemistry);
-        menu.command(player, menu.request(LineMenu.GRAPH_DUMP, protectedOutlet.portSelection(protectedOutlet.externalPort()), 0, 99));
+        command(menu, player, chemistry);
+        command(menu, player, menu.request(LineMenu.GRAPH_DUMP, protectedOutlet.portSelection(protectedOutlet.externalPort()), 0, 99));
         helper.assertTrue(oxygenTank.amount() == 0 && wasteTank.amount() == 99 && oxygen.canDump() && !waste.canDump(),
               "Chemical dump or waste protection did not match the UI");
 
@@ -502,7 +506,7 @@ public final class TankContainerGameTests {
             LinePackets.Command.CODEC.encode(buf, request);
             var decoded = LinePackets.Command.CODEC.decode(buf);
             helper.assertTrue(decoded.equals(request), "Large dump confirmation did not survive packet encoding");
-            menu.command(player, decoded);
+            command(menu, player, decoded);
         } finally {
             buf.release();
         }
@@ -568,24 +572,24 @@ public final class TankContainerGameTests {
         var backpack = player.getInventory();
         var menu = line.createMenu(1, backpack, player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         backpack.setItem(9, new ItemStack(Items.WATER_BUCKET));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         backpack.setItem(9, new ItemStack(Items.BUCKET));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(line.containerSlots.stack(supplySlot).is(Items.WATER_BUCKET) && line.containerSlots.stack(firstSlot).is(Items.BUCKET)
               && line.containerSlots.stack(secondSlot).isEmpty(), "The lower-ID output should get the bucket, independent of list order");
         backpack.setItem(9, new ItemStack(Items.BUCKET, 2));
-        menu.command(player, menu.request(LineMenu.TANK_MOVE, firstSlot.selection(), 0, 0));
+        command(menu, player, menu.request(LineMenu.TANK_MOVE, firstSlot.selection(), 0, 0));
         helper.assertTrue(line.containerSlots.stack(secondSlot).isEmpty() && backpack.getItem(0).getCount() == 2,
               "An occupied tank popup must not redirect the stack to a different line slot");
         var stale = menu.request(LineMenu.TANK_MOVE, secondSlot.selection(), 0, 27);
         line.portStorageChanged();
-        menu.command(player, stale);
+        command(menu, player, stale);
         helper.assertTrue(line.containerSlots.stack(secondSlot).isEmpty() && backpack.getItem(0).getCount() == 2,
               "An outdated tank revision must leave both the shown slot and the backpack untouched");
-        menu.acceptView(menu.buildView());
-        menu.command(player, menu.request(LineMenu.TANK_MOVE, secondSlot.selection(), 0, 27));
+        acceptView(menu, buildView(menu));
+        command(menu, player, menu.request(LineMenu.TANK_MOVE, secondSlot.selection(), 0, 27));
         helper.assertTrue(line.containerSlots.stack(firstSlot).is(Items.BUCKET) && line.containerSlots.stack(secondSlot).is(Items.BUCKET)
               && backpack.getItem(0).getCount() == 1 && menu.getCarried().isEmpty(), "The selected popup should receive one bucket from the hotbar");
         helper.succeed();

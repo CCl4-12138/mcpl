@@ -5,7 +5,11 @@ import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
@@ -30,6 +34,7 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+/** 验证节点间物料转运、分流和连线优先级。 */
 @GameTestHolder(McplMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class LineTransportGameTests {
@@ -260,9 +265,9 @@ public final class LineTransportGameTests {
             player.setPos(center.x, center.y, center.z);
             var menu = line.createMenu(1, player.getInventory(), player);
             player.containerMenu = menu;
-            menu.acceptView(menu.buildView());
-            menu.command(player, menu.request(LineMenu.TOGGLE_EJECT, 0, 0, TransmissionType.ITEM.ordinal()));
-            helper.assertTrue(menu.buildView().getCompound("auto_eject").getBoolean(TransmissionType.ITEM.getTransmission()),
+            acceptView(menu, buildView(menu));
+            command(menu, player, menu.request(LineMenu.TOGGLE_EJECT, 0, 0, TransmissionType.ITEM.ordinal()));
+            helper.assertTrue(buildView(menu).getCompound("auto_eject").getBoolean(TransmissionType.ITEM.getTransmission()),
                   "The side-window toggle did not synchronize");
             menu.removed(player);
             LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);

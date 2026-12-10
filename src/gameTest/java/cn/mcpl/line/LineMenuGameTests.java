@@ -5,7 +5,11 @@ import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
@@ -46,7 +50,7 @@ public final class LineMenuGameTests {
         LineBlockEntity line = helper.getBlockEntity(pos);
         var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
         var inventory = player.getInventory();
-        var menu = new LineMenu(1, inventory, line);
+        var menu = LineTestFixtures.openMenu(line, inventory.player);
         helper.assertTrue(menu.slots.size() == net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE
               && menu.slots.stream().allMatch(slot -> slot.container == inventory), "Controller still exposes hidden inventory slots");
         inventory.setItem(9, new ItemStack(Items.RAW_IRON, 4));
@@ -137,19 +141,19 @@ public final class LineMenuGameTests {
         inventory.setItem(1, ItemStack.EMPTY);
         var menu = line.createMenu(1, inventory, player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int machineInput = definition.portSelection(definition.port(GraphDefinition.IN));
         int machineOutput = definition.portSelection(definition.port(GraphDefinition.OUT));
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && inventory.countItem(Items.RAW_IRON) == 128 && input.amount() == 62,
               "Shift-click should merge a partial stack and fill a free slot");
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
-        helper.assertTrue(input.amount() == 62 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(input.amount() == 62 && buildView(menu).getString("result").equals("mcpl.error.backpack"),
               "A full inventory should leave the buffer untouched and report the reason");
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, 0));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, machineInput, 0, 0));
         helper.assertTrue(menu.getCarried().is(Items.RAW_IRON) && menu.getCarried().getCount() == 62 && input.amount() == 0,
               "An ordinary click should still put a stack on the cursor");
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, machineOutput, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, machineOutput, 0, LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().getCount() == 62 && output.amount() == 65,
               "A Shift-click with an occupied cursor should keep both stacks intact");
 
@@ -157,7 +161,7 @@ public final class LineMenuGameTests {
         menu.setCarried(ItemStack.EMPTY);
         var outlet = line.graph.nodes.get(3).definition();
         helper.assertTrue(line.graph.portTank(outlet.id()) == output, "The controller outlet should share the machine buffer");
-        menu.command(player, menu.request(LineMenu.GRAPH_ITEM, outlet.portSelection(outlet.externalPort()), 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, outlet.portSelection(outlet.externalPort()), 0, LineMenu.TO_BACKPACK));
         var dust = outlet.externalPort().material().item().getItem();
         helper.assertTrue(menu.getCarried().isEmpty() && output.amount() == 0 && inventory.countItem(dust) == 65,
               "Shift-clicking a controller outlet should move the shared stock to inventory once");
@@ -189,24 +193,24 @@ public final class LineMenuGameTests {
         var backpack = player.getInventory();
         var menu = line.createMenu(1, backpack, player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         backpack.setItem(9, new ItemStack(Items.GRAVEL, 2));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(first.space() == 0 && second.space() == 1 && backpack.getItem(9).isEmpty()
               && line.graph.nodes.get(1).definition().externalPort().material().item().is(Items.COBBLESTONE),
               "Fixed inputs must be filled in ID order ahead of the lower-ID automatic inlet");
         backpack.setItem(9, new ItemStack(Items.GRAVEL, 4));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(backpack.getItem(9).isEmpty() && menu.getCarried().isEmpty() && line.graph.portTank(6).space() == 0
               && line.graph.portTank(1).amount() == 3 && line.graph.nodes.get(1).definition().externalPort().material().item().is(Items.GRAVEL),
               "Remaining gravel should switch the automatic inlet and fill its buffer");
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         backpack.setItem(9, new ItemStack(Items.GRAVEL, 64));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(line.graph.portTank(1).space() == 0 && backpack.getItem(9).getCount() == 3 && backpack.getItem(0).isEmpty(),
               "A partial quick move must leave its remainder in the original backpack slot");
         backpack.setItem(9, new ItemStack(Items.BEDROCK));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
         helper.assertTrue(backpack.getItem(9).isEmpty() && backpack.getItem(0).is(Items.BEDROCK) && line.feedProblem() == null,
               "Unrelated items should use the normal backpack move without reporting a failed production feed");
         helper.succeed();
@@ -232,7 +236,7 @@ public final class LineMenuGameTests {
         var backpack = player.getInventory();
         var menu = line.createMenu(1, backpack, player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) backpack.setItem(i, new ItemStack(Items.DIRT, 64));
         backpack.setItem(0, new ItemStack(machine, 62));
         backpack.setItem(1, new ItemStack(installer, 63));
@@ -241,44 +245,44 @@ public final class LineMenuGameTests {
         long fullInput = node.input().capacity();
         helper.assertTrue(fullInput > 0 && node.input().insert(fullInput, false) == fullInput,
               "Could not fill the buffer before checking rollback");
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
-        helper.assertTrue(menu.buildView().getString("result").equals("mcpl.error.remove_buffer") && menu.getCarried().isEmpty()
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(buildView(menu).getString("result").equals("mcpl.error.remove_buffer") && menu.getCarried().isEmpty()
               && backpack.getItem(0).getCount() == 62 && bay.count() == 5 && node.input().amount() == fullInput,
               "A buffer refusal must leave the backpack and node unchanged even if two machines fit in the backpack");
         node.input().extract(fullInput, false);
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(machine) == 64 && bay.count() == 3,
               "Shift-click should move two machines into the existing stack and leave three installed");
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_TO_BACKPACK));
-        helper.assertTrue(bay.count() == 3 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(bay.count() == 3 && buildView(menu).getString("result").equals("mcpl.error.backpack"),
               "A full backpack must not remove machines");
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(machine) && menu.getCarried().getCount() == 2 && bay.count() == 1,
               "Right-click should still take the rounded-up half to the cursor");
         menu.setCarried(ItemStack.EMPTY);
-        menu.command(player, menu.request(LineMenu.FACTORY_WITHDRAW, target, 0, LineMenu.TO_BACKPACK));
-        menu.command(player, menu.request(LineMenu.POOL_WITHDRAW, target, Upgrade.SPEED.ordinal(), LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.FACTORY_WITHDRAW, target, 0, LineMenu.TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.POOL_WITHDRAW, target, Upgrade.SPEED.ordinal(), LineMenu.TO_BACKPACK));
         helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(installer) == 64 && node.installers().stock() == 3
               && backpack.countItem(speed) == 64 && bay.withdrawable(type, Upgrade.SPEED) == 3,
               "Installer and pending upgrade quick moves should both transfer the one item that fits");
         backpack.setItem(9, new ItemStack(machine, 2));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
         backpack.setItem(9, new ItemStack(installer));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
         backpack.setItem(9, new ItemStack(speed));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
         backpack.setItem(9, new ItemStack(Items.BAMBOO, 3));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, target, 0, 0));
         helper.assertTrue(menu.getCarried().isEmpty() && backpack.getItem(9).isEmpty() && bay.count() == 3 && node.installers().stock() == 4
               && bay.withdrawable(type, Upgrade.SPEED) == 4 && node.input().amount() == 3 && node.output().amount() == 0,
               "The node quick move should route devices, installers, upgrades and ingredients to separate stores");
         var reactor = line.graph.nodes.get(5).definition();
         int reactorTarget = LineMenu.GRAPH_TARGET + reactor.id();
         backpack.setItem(9, new ItemStack(Items.WATER_BUCKET));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
         var chemicalTank = MekanismBlocks.BASIC_CHEMICAL_TANK.asItem();
         backpack.setItem(9, new ItemStack(chemicalTank));
-        menu.command(player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
+        command(menu, player, menu.request(LineMenu.NODE_MOVE, reactorTarget, 0, 0));
         var fluidSupply = new TankContainerSlots.Slot(reactor.portSelection(reactor.port("fluid_input")), 0);
         var chemicalOutput = new TankContainerSlots.Slot(reactor.portSelection(reactor.port(GraphRecipes.SECONDARY)), 0);
         helper.assertTrue(backpack.getItem(9).isEmpty() && line.containerSlots.stack(fluidSupply).is(Items.WATER_BUCKET)

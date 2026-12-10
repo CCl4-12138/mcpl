@@ -4,29 +4,18 @@ import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
-import java.util.List;
 import mekanism.api.Upgrade;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.world.entity.player.Player;
 
-/** 组装供客户端显示的菜单快照，包含控制器状态、节点库存和流程图诊断。 */
-final class LineMenuView {
-    private LineMenuView() {}
+/** 采集控制器状态、节点库存和流程图诊断，供菜单同步。 */
+final class ControllerMenuSnapshot {
+    private ControllerMenuSnapshot() {}
 
-    static CompoundTag debugReply(int sequence, List<Component> messages) {
-        var reply = new CompoundTag();
-        reply.putInt("sequence", sequence);
-        reply.put("messages", ComponentSerialization.CODEC.listOf().encodeStart(NbtOps.INSTANCE, messages).getOrThrow());
-        return reply;
-    }
-
-    static CompoundTag build(LineBlockEntity line, Player owner, long session, LineMenu.Feedback feedback, String editError, CompoundTag debugReply) {
+    /** 读取一次控制器状态，返回菜单可以独立处理的快照。 */
+    static CompoundTag capture(LineBlockEntity line, Player owner) {
         CompoundTag data = new CompoundTag();
-        data.putLong("session", session);
         data.putBoolean("frozen", line.frozen());
         line.writePortView(data);
         data.putLong("position", line.getBlockPos().asLong());
@@ -35,11 +24,7 @@ final class LineMenuView {
         data.putBoolean("redstone", line.redstoneControl());
         data.put("auto_eject", line.ejector.save());
         data.putBoolean("enabled", line.canRun());
-        data.putString("result", feedback.key());
-        data.putString("result_node", feedback.node());
-        if (feedback.detail() != null) data.put("result_detail", ComponentSerialization.CODEC.encodeStart(NbtOps.INSTANCE, feedback.detail()).getOrThrow());
         data.putLong("graph_revision", line.graphRevision());
-        data.putString("graph_error", editError);
         if (LineDebugCommands.enabled(owner) && !line.frozen()) {
             var options = LineDebugCommands.options(line);
             data.putBoolean("debug_enabled", true);
@@ -50,7 +35,6 @@ final class LineMenuView {
             data.putInt("debug_empowered_speed_limit", options.empoweredSpeedLimit());
             data.putInt("debug_empowered_energy_limit", options.empoweredEnergyLimit());
         }
-        if (!debugReply.isEmpty()) data.put("debug_reply", debugReply);
         if (!line.frozen()) putGraph(line, data);
         return data;
     }

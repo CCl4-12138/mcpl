@@ -4,7 +4,11 @@ import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
@@ -245,25 +249,25 @@ public final class EquipmentMaintenanceGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = LineMenu.GRAPH_TARGET + 7;
         var stack = new ItemStack(Type.ROTARY.item(), 8);
         var slot = menu.slots.get(0);
         slot.setByPlayer(stack.copy());
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, 0));
-        var view = menu.buildView();
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, 0));
+        var view = buildView(menu);
         helper.assertTrue(rotary.count() == remaining && slot.getItem().getCount() == 5
               && view.getInt("device_count") == 67 && view.getInt("device_limit") == 67 && view.getInt("node_device_limit") == 64,
               "Shift-install must fill the available device slots and preserve the remainder");
 
         menu.setCarried(stack.copy());
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 8
-              && menu.buildView().getString("result").equals("mcpl.error.device_limit"),
+              && buildView(menu).getString("result").equals("mcpl.error.device_limit"),
               "A full controller must reject installation with the specific device limit message");
         helper.assertTrue(rotary.forceStack(Type.ROTARY, 0, remaining, ignored -> {}).equals("mcpl.ok.force_removed"),
               "Could not reopen three device slots for the cursor test");
-        menu.command(player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 5
               && slot.getItem().getCount() == 5, "Cursor installation must consume only the installed machines");
         helper.succeed();
@@ -291,13 +295,13 @@ public final class EquipmentMaintenanceGameTests {
         player.setPos(center.x, center.y, center.z);
         var menu = line.createMenu(1, player.getInventory(), player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         int target = LineMenu.GRAPH_TARGET + 2;
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 8, LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 8, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9 && water.amount() == full,
               "A stale device count must leave every tank and device unchanged");
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
-        var details = menu.buildView();
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        var details = buildView(menu);
         helper.assertTrue(menu.getCarried().isEmpty() && pump.devices().count() == 9
               && details.getString("result").equals("mcpl.error.remove_buffer") && details.getString("result_node").equals("2")
               && details.contains("result_detail")
@@ -307,39 +311,39 @@ public final class EquipmentMaintenanceGameTests {
         backpack.setItem(9, new ItemStack(Items.STICK));
         var staleMove = menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0);
         line.portStorageChanged();
-        menu.command(player, staleMove);
-        var staleReply = menu.buildView();
+        command(menu, player, staleMove);
+        var staleReply = buildView(menu);
         helper.assertTrue(backpack.getItem(9).isEmpty() && backpack.getItem(0).is(Items.STICK)
               && staleReply.getString("result").equals(details.getString("result"))
               && staleReply.getString("result_node").equals(details.getString("result_node"))
               && details.get("result_detail").equals(staleReply.get("result_detail")),
               "A stale dashboard quick move must stay in the backpack and preserve the previous feedback");
-        menu.acceptView(staleReply);
+        acceptView(menu, staleReply);
         backpack.setItem(9, new ItemStack(Items.STICK));
-        menu.command(player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
-        var nextReply = menu.buildView();
+        command(menu, player, menu.request(LineMenu.DASHBOARD_MOVE, 0, 0, 0));
+        var nextReply = buildView(menu);
         helper.assertTrue(backpack.getItem(0).getCount() == 2 && nextReply.getString("result").isEmpty()
               && nextReply.getString("result_node").isEmpty() && !nextReply.contains("result_detail"),
               "A current quick move must clear the previous slot feedback, even when it only moves items within the backpack");
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_TO_BACKPACK));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_TO_BACKPACK));
         helper.assertTrue(pump.devices().count() == 9 && pump.input().amount() == 9_000 && player.getInventory().countItem(Type.PUMP.item()) == 0
-              && menu.buildView().getString("result").equals("mcpl.error.remove_buffer"),
+              && buildView(menu).getString("result").equals("mcpl.error.remove_buffer"),
               "A failed shrink check must leave both installed machines and the prepared backpack unchanged");
         pump.input().extract(5_000, false);
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
-        var shared = menu.buildView();
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        var shared = buildView(menu);
         helper.assertTrue(menu.getCarried().isEmpty() && shared.getString("result").equals("mcpl.error.remove_buffer")
               && shared.contains("result_detail") && !shared.get("result_detail").equals(details.get("result_detail"))
               && water.amount() == full,
               "A full shared port must still block removal when the pump tank already fits");
         water.extract(5_000, false);
-        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(Type.PUMP.item()) && menu.getCarried().getCount() == 5 && pump.devices().count() == 4,
               "Right-click with nine pumps should return five and keep four installed");
         helper.assertTrue(water.amount() == full - 5_000 && water.capacity() == full - 5_000
               && pump.input().amount() == 4_000 && pump.input().capacity() == 4_000
               && downstream.amount() == 15_000, "Removing pumps must preserve the remaining water and downstream stock");
-        var view = menu.buildView().getCompound("graph_nodes").getCompound("1");
+        var view = buildView(menu).getCompound("graph_nodes").getCompound("1");
         helper.assertTrue(view.getLong(GraphDefinition.OUT) == full - 5_000 && view.getLong(GraphDefinition.OUT + "_capacity") == full - 5_000,
               "The dashboard did not receive the new capacity and unchanged balance");
         helper.succeed();

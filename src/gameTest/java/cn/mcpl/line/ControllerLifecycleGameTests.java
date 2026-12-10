@@ -5,6 +5,9 @@ import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
+import static cn.mcpl.line.menu.LineMenuTestAccess.applyGraph;
+import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
@@ -77,10 +80,10 @@ public final class ControllerLifecycleGameTests {
         var menu = restored.createMenu(1, player.getInventory(), player);
         helper.assertTrue(menu != null, "Could not open the unreadable controller");
         player.containerMenu = menu;
-        long session = menu.buildView().getLong("session");
+        long session = buildView(menu).getLong("session");
         String blueprint = LineBlueprint.builtin("fusion_fuel").encode();
-        menu.applyGraph(player, new LinePackets.Edit(1, session, restored.graphRevision(), 1, blueprint, Set.of()));
-        helper.assertTrue(menu.buildView().getString("result").equals("mcpl.graph.frozen")
+        applyGraph(menu, player, new LinePackets.Edit(1, session, restored.graphRevision(), 1, blueprint, Set.of()));
+        helper.assertTrue(buildView(menu).getString("result").equals("mcpl.graph.frozen")
               && outdated.equals(restored.saveCustomOnly(registries)),
               "A blueprint request on an unreadable controller must return an error and preserve the snapshot");
         menu.removed(player);
@@ -267,13 +270,13 @@ public final class ControllerLifecycleGameTests {
         backpack.setItem(1, new ItemStack(speed, 61));
         var menu = line.createMenu(2, backpack, player);
         player.containerMenu = menu;
-        menu.acceptView(menu.buildView());
+        acceptView(menu, buildView(menu));
         long session = menu.view().getLong("session");
         long revision = line.graphRevision();
         var withoutInlet = new GraphDefinition("Without inlet", nodes.stream().filter(node -> node.id() != 1).toList(),
               List.of(new GraphDefinition.Link(2, 3)));
         var inletJson = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, withoutInlet).getOrThrow().toString();
-        menu.applyGraph(player, new LinePackets.Edit(2, session, revision, 0, inletJson, Set.of(1)));
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 0, inletJson, Set.of(1)));
         helper.assertTrue(line.graphRevision() > revision && line.graph.nodes.get(2).input() == machine.input() && machine.input().amount() == 4,
               "Removing a mapped inlet removed its surviving machine's stock");
         revision = line.graphRevision();
@@ -283,7 +286,7 @@ public final class ControllerLifecycleGameTests {
         var retained = new GraphDefinition("After recovery", List.of(enrichment.nodes().getLast()), List.of());
         var json = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, retained).getOrThrow().toString();
         var beforeEdit = line.saveCustomOnly(level.registryAccess());
-        menu.applyGraph(player, new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 6)));
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 6)));
         helper.assertTrue(line.saveCustomOnly(level.registryAccess()).equals(beforeEdit) && level.getEntitiesOfClass(ItemEntity.class, drops).isEmpty()
               && manager.getRadiationLevel(level, pos) == before && backpack.getItem(0).getCount() == 63,
               "A rejected edit returned or destroyed assets");
@@ -293,7 +296,7 @@ public final class ControllerLifecycleGameTests {
             LinePackets.Edit.CODEC.encode(buffer, edit);
             var decoded = LinePackets.Edit.CODEC.decode(buffer);
             helper.assertTrue(decoded.equals(edit) && !buffer.isReadable(), "The packet lost the chosen removal IDs");
-            menu.applyGraph(player, decoded);
+            applyGraph(menu, player, decoded);
         } finally {
             buffer.release();
         }
@@ -315,7 +318,7 @@ public final class ControllerLifecycleGameTests {
         }
         double released = manager.getRadiationLevel(level, pos);
         helper.assertTrue(manager.isRadiationEnabled() ? released > before : released == before, "Spent nuclear waste did not respect Mek's radiation setting");
-        menu.applyGraph(player, edit);
+        applyGraph(menu, player, edit);
         helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, drops).size() == dropped.size() && manager.getRadiationLevel(level, pos) == released,
               "Replaying the original edit duplicated recovered items or radiation");
         manager.removeRadiationSource(level, pos);

@@ -3,7 +3,7 @@ package cn.mcpl.client.screen;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.machine.TowerAssembly;
 import net.minecraft.world.level.material.Fluid;
 import java.util.ArrayList;

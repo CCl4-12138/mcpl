@@ -7,7 +7,7 @@ import static cn.mcpl.client.screen.MachineNodeView.ALL_TIERS;
 
 import cn.mcpl.client.screen.MachineNodeView.StackInfo;
 import cn.mcpl.integration.mekanism.MekDevices;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.ArrayList;
 import java.util.EnumMap;

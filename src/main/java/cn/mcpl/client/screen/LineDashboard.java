@@ -4,7 +4,7 @@ import cn.mcpl.client.graph.GraphEditor;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.LinePort;
-import cn.mcpl.line.LineMenu;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;

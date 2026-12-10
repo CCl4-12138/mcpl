@@ -7,7 +7,9 @@ import cn.mcpl.graph.GraphDefinition.RotaryMode;
 import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.List;
+import java.util.Objects;
 import mekanism.api.RelativeSide;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.registries.MekanismBlocks;
@@ -16,9 +18,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+/** 提供产线 GameTest 共用的方块、配方、装机和菜单准备方法。 */
 final class LineTestFixtures {
     private LineTestFixtures() {}
 
@@ -27,6 +31,15 @@ final class LineTestFixtures {
     static final ModConfigSpec.IntValue NODE_DEVICES = McplConfig.SPEC.getValues().get(List.of("devices", "maxDevicesPerNode"));
 
     static final ModConfigSpec.IntValue CONTROLLER_DEVICES = McplConfig.SPEC.getValues().get(List.of("devices", "maxDevicesPerController"));
+
+    /** 用控制器的正常入口打开服务端菜单，并让测试玩家持有该会话。 */
+    static LineMenu openMenu(LineBlockEntity line, Player player) {
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = Objects.requireNonNull(line.createMenu(1, player.getInventory(), player));
+        player.containerMenu = menu;
+        return menu;
+    }
 
     static void placeGraph(GameTestHelper helper, BlockPos position, String blueprint) {
         placeGraph(helper, position, LineBlueprint.builtin(blueprint));
