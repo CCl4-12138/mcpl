@@ -48,13 +48,21 @@ final class LineRecovery {
     }
 
     static String graphContainer(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive) {
+        return graphContainer(host, selection, towerId, carried, receive, null);
+    }
+
+    static String graphContainer(LineBlockEntity host, int selection, int towerId, ItemStack carried, Consumer<ItemStack> receive,
+          @Nullable ItemPlan backpack) {
         var access = graphAccess(host, selection, towerId);
         if (access == null || !TankContainerSlots.accepts(access.definition(), access.port())) return "mcpl.error.selection";
         var slot = new TankContainerSlots.Slot(selection, towerId);
         if (carried.isEmpty()) {
-            var source = host.containerSlots.remove(slot);
+            var source = host.containerSlots.stack(slot);
             if (source.isEmpty()) return "";
-            receive.accept(source);
+            if (backpack != null && !backpack.give(source, source.getCount())) return "mcpl.error.backpack";
+            host.containerSlots.remove(slot);
+            if (backpack == null) receive.accept(source);
+            else backpack.commit();
             host.setChanged();
             return "";
         }

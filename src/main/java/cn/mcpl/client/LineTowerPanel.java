@@ -83,7 +83,8 @@ final class LineTowerPanel {
         addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.OUT), 132, 91));
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
-              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), Component.translatable("mcpl.tower.heater_help")))
+              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), Component.translatable("mcpl.tower.heater_help"),
+                    Component.translatable("mcpl.buffer.item_shortcut")))
               .setRenderHover(true).click((element, x, y) -> useHeaterSlot()));
         powerField = new GuiTextField(screen, 47, 103, 56, 15);
         powerField.setMaxLength(6);
@@ -239,9 +240,10 @@ final class LineTowerPanel {
 
     private boolean useHeaterSlot() {
         if (selectedId == 0) return false;
-        if (menu.getCarried().isEmpty()) {
+        int take = LineScreen.slotTakeOptions();
+        if (take != 0 || menu.getCarried().isEmpty()) {
             if (!current.getBoolean("heater")) return false;
-            send(LineMenu.DETACH, selectedId, 0, 0);
+            send(LineMenu.DETACH, selectedId, 0, take);
         } else {
             send(LineMenu.HEATER, selectedId, 0, -1);
         }

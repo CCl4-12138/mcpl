@@ -1255,6 +1255,28 @@ public final class ProductionLineGameTests {
         var slot = new TankContainerSlots.Slot(selection, 1);
         helper.assertTrue(restoredNode.input().amount() == 1_000 && restoredNode.towers().towers.get(1).input.amount() == 1_000
               && restored.containerSlots.stack(slot).is(Items.BUCKET), "Packed tower feed did not go to its own tank or keep the drained bucket");
+        var tower = node.towers().towers.get(1);
+        helper.assertTrue(node.towers().attach(tower.id, new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && node.towers().power(tower.id, 7_120).equals("mcpl.ok.power"), "Could not prepare a configured heater");
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var menu = line.createMenu(1, player.getInventory(), player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        int target = LineMenu.GRAPH_TARGET + node.definition().id();
+        var backpack = player.getInventory();
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) backpack.setItem(i, new ItemStack(Items.DIRT, 64));
+        menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
+        helper.assertTrue(tower.heater != null && tower.power == 7_120 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+              "A full backpack should leave the tower heater and its configuration attached");
+        backpack.clearContent();
+        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, selection, tower.id, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(slot).isEmpty()
+              && backpack.countItem(Items.WATER_BUCKET) == 1, "Shift-click should recover the individual tower's supply container");
+        menu.command(player, menu.request(LineMenu.DETACH, target, tower.id, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && tower.heater == null
+              && MekDevices.read(backpack.getItem(1)).power() == 7_120, "Shift-click did not recover the configured heater into the backpack");
         helper.succeed();
     }
 
@@ -1332,6 +1354,23 @@ public final class ProductionLineGameTests {
         var collected = restored.containerSlots.stack(bucketSlot).getCapability(Capabilities.FluidHandler.ITEM).getFluidInTank(0);
         helper.assertTrue(collected.is(Fluids.WATER) && collected.getAmount() == 500 && restored.graph.portTank(1).amount() == 0,
               "A fluid tank did not collect the 500 mB left by the bucket");
+        menu.setCarried(ItemStack.EMPTY);
+        var backpack = player.getInventory();
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) backpack.setItem(slot, new ItemStack(Items.DIRT, 64));
+        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(line.containerSlots.stack(bucketSlot).is(Items.WATER_BUCKET)
+              && menu.buildView().getString("result").equals("mcpl.error.backpack"), "A full backpack should leave the filled output bucket in its slot");
+        backpack.clearContent();
+        menu.setCarried(new ItemStack(Items.STICK));
+        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().is(Items.STICK) && line.containerSlots.stack(bucketSlot).is(Items.WATER_BUCKET),
+              "Shift-click with an occupied cursor should not insert or withdraw a container");
+        menu.setCarried(ItemStack.EMPTY);
+        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, water, 0, LineMenu.TO_BACKPACK));
+        menu.command(player, menu.request(LineMenu.GRAPH_CONTAINER, chemicalSelection, 0, LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && line.containerSlots.stack(bucketSlot).isEmpty() && line.containerSlots.stack(chemicalSlot).isEmpty()
+              && backpack.getItem(0).is(Items.WATER_BUCKET) && backpack.getItem(1).getCapability(capability).getChemicalInTank(0).getAmount() == capacity,
+              "Both filled output containers should reach the backpack with their original contents");
         helper.succeed();
     }
 
@@ -3339,6 +3378,50 @@ public final class ProductionLineGameTests {
         var dust = outlet.externalPort().material().item().getItem();
         helper.assertTrue(menu.getCarried().isEmpty() && output.amount() == 0 && inventory.countItem(dust) == 65,
               "Shift-clicking a controller outlet should move the shared stock to inventory once");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void installedStockQuickMovesOnlyWhatFits(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(4);
+        var type = node.definition().machine().device();
+        var bay = node.devices();
+        var machine = type.item();
+        var installer = MekDevices.factoryInstaller(2);
+        var speed = MekDevices.upgradeItems().get(Upgrade.SPEED);
+        helper.assertTrue(bay.installShared(new ItemStack(machine, 5), 5, type).equals("mcpl.ok.installed")
+              && bay.deposit(type, Upgrade.SPEED, new ItemStack(speed, 4)) == 4
+              && node.installers().deposit(new ItemStack(installer, 4)) == 4, "Could not prepare equipment and loose upgrades");
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = line.getBlockPos().getCenter();
+        player.setPos(center.x, center.y, center.z);
+        var backpack = player.getInventory();
+        var menu = line.createMenu(1, backpack, player);
+        player.containerMenu = menu;
+        menu.acceptView(menu.buildView());
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) backpack.setItem(i, new ItemStack(Items.DIRT, 64));
+        backpack.setItem(0, new ItemStack(machine, 62));
+        backpack.setItem(1, new ItemStack(installer, 63));
+        backpack.setItem(2, new ItemStack(speed, 63));
+        int target = LineMenu.GRAPH_TARGET + node.definition().id();
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 5, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(machine) == 64 && bay.count() == 3,
+              "Shift-click should move two machines into the existing stack and leave three installed");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(bay.count() == 3 && menu.buildView().getString("result").equals("mcpl.error.backpack"),
+              "A full backpack must not remove machines");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 3, LineMenu.REMOVE_HALF));
+        helper.assertTrue(menu.getCarried().is(machine) && menu.getCarried().getCount() == 2 && bay.count() == 1,
+              "Right-click should still take the rounded-up half to the cursor");
+        menu.setCarried(ItemStack.EMPTY);
+        menu.command(player, menu.request(LineMenu.FACTORY_WITHDRAW, target, 0, LineMenu.TO_BACKPACK));
+        menu.command(player, menu.request(LineMenu.POOL_WITHDRAW, target, Upgrade.SPEED.ordinal(), LineMenu.TO_BACKPACK));
+        helper.assertTrue(menu.getCarried().isEmpty() && backpack.countItem(installer) == 64 && node.installers().stock() == 3
+              && backpack.countItem(speed) == 64 && bay.withdrawable(type, Upgrade.SPEED) == 3,
+              "Installer and pending upgrade quick moves should both transfer the one item that fits");
         helper.succeed();
     }
 
@@ -5962,6 +6045,10 @@ public final class ProductionLineGameTests {
               && details.getString("result").equals("mcpl.error.remove_buffer") && details.contains("result_detail")
               && water.amount() == full && pump.input().amount() == 9_000,
               "A full pump tank must block removal and explain how much water needs to be drained");
+        menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_TO_BACKPACK));
+        helper.assertTrue(pump.devices().count() == 9 && pump.input().amount() == 9_000 && player.getInventory().countItem(Type.PUMP.item()) == 0
+              && menu.buildView().getString("result").equals("mcpl.error.remove_buffer"),
+              "A failed shrink check must leave both installed machines and the prepared backpack unchanged");
         pump.input().extract(5_000, false);
         menu.command(player, menu.request(LineMenu.STACK_REMOVE, target, 9, LineMenu.REMOVE_HALF));
         var shared = menu.buildView();

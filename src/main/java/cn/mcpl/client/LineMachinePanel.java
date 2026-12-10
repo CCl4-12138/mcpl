@@ -33,7 +33,6 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -144,7 +143,7 @@ final class LineMachinePanel {
                     if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && menu.getCarried().isEmpty()
                           && mouseX >= getX() + borderSize() && mouseY >= getY() + borderSize()
                           && mouseX < getRight() - borderSize() && mouseY < getBottom() - borderSize()) {
-                        useMachineSlot(selected, true);
+                        useMachineSlot(selected, LineMenu.REMOVE_HALF);
                         return true;
                     }
                     return super.mouseClicked(mouseX, mouseY, button);
@@ -157,7 +156,7 @@ final class LineMachinePanel {
                 }
             }
                   .hover(slot -> machineTooltip(selected)).setRenderHover(true)
-                  .click((element, mx, my) -> useMachineSlot(selected, false)));
+                  .click((element, mx, my) -> useMachineSlot(selected, LineScreen.slotTakeOptions() == 0 ? 0 : LineMenu.REMOVE_TO_BACKPACK)));
         }
         if (type().supportsFactories()) addInstaller(screen, addWidget);
     }
@@ -330,9 +329,9 @@ final class LineMachinePanel {
                     Component.translatable("mcpl.factory.installer_stock", installer().getInt("stock"), installer().getInt("reserved"))))
               .setRenderHover(true)
               .click((element, mx, my) -> {
-                  boolean empty = menu.getCarried().isEmpty();
-                  int sourceOrDestination = empty ? (Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0) : -1;
-                  send(empty ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, sourceOrDestination);
+                  int take = LineScreen.slotTakeOptions();
+                  boolean withdraw = take != 0 || menu.getCarried().isEmpty();
+                  send(withdraw ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, withdraw ? take : -1);
                   return true;
               }));
         addWidget.accept(new GuiProgress(() -> {
@@ -365,14 +364,14 @@ final class LineMachinePanel {
         coverageExpanded = false;
     }
 
-    private boolean useMachineSlot(int rank, boolean half) {
-        if (!menu.getCarried().isEmpty()) {
+    private boolean useMachineSlot(int rank, int options) {
+        if (options == 0 && !menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
             send(LineMenu.NODE_INSTALL, targetNode(), 0, -1);
             return true;
         }
         int count = stackInfo(rank).count();
-        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, half ? rank | LineMenu.REMOVE_HALF : rank);
+        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, rank | options);
         return true;
     }
 
@@ -381,9 +380,10 @@ final class LineMachinePanel {
             chooseUpgrade(upgrade);
             screen.refreshMachinePanel();
         }
-        if (menu.getCarried().isEmpty()) {
+        int take = LineScreen.slotTakeOptions();
+        if (take != 0 || menu.getCarried().isEmpty()) {
             if (balance(upgrade).getInt("free") > 0) {
-                send(LineMenu.POOL_WITHDRAW, targetNode(), upgrade.ordinal(), Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0);
+                send(LineMenu.POOL_WITHDRAW, targetNode(), upgrade.ordinal(), take);
             }
         } else {
             send(LineMenu.POOL_DEPOSIT, targetNode(), upgrade.ordinal(), -1);
@@ -550,7 +550,8 @@ final class LineMachinePanel {
         var tooltip = new ArrayList<>(List.of(new ItemStack(type().item(rank)).getHoverName(),
               Component.translatable("mcpl.machine.stack_summary", tierLabel(rank), stack.count(), stack.idle(), stack.count() * type().channels(rank)),
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
-              Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.machine.slot_energy_loss")));
+              Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.buffer.item_shortcut"),
+              Component.translatable("mcpl.machine.slot_energy_loss")));
         if (rank == DeviceGroup.LARGE_VARIANT) {
             tooltip.add(2, Component.translatable("mcpl.machine.large_weight", MekDevices.deviceWeight(rank)));
         }

@@ -39,6 +39,10 @@ final class ItemPlan {
         return giveAvailable(prototype, count) == 0;
     }
 
+    int giveUpTo(ItemStack prototype, int count) {
+        return count - (int) giveAvailable(prototype, count);
+    }
+
     long giveAvailable(ItemStack prototype, long count) {
         for (int pass = 0; pass < 2 && count > 0; pass++) {
             for (int slot = 0; slot < stacks.length && count > 0; slot++) {

@@ -44,6 +44,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         return (Screen.hasShiftDown() ? 8 : 1) * (Screen.hasControlDown() ? 5 : 1);
     }
 
+    static int slotTakeOptions() {
+        return Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0;
+    }
+
     static Tooltip adjustmentTooltip() {
         return Tooltip.create(Component.translatable("mcpl.control.adjustment_step"));
     }
@@ -195,7 +199,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port), shortcut);
         })
           .setRenderHover(true).click((element, mx, my) -> {
-              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, Screen.hasShiftDown() ? LineMenu.TO_BACKPACK : 0);
+              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, slotTakeOptions());
               return true;
           }));
     }
@@ -239,14 +243,14 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             if (!stack.isEmpty()) {
                 boolean infinite = tankView(node, tower).getBoolean("infinite_" + port.id());
                 String help = input ? infinite ? "mcpl.buffer.infinite_water" : "mcpl.buffer.remove_feed" : "mcpl.buffer.remove_output_container";
-                return List.of(stack.getHoverName(), Component.translatable(help));
+                return List.of(stack.getHoverName(), Component.translatable(help), Component.translatable("mcpl.buffer.item_shortcut"));
             }
             return input ? List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"))
                   : List.of(Component.translatable("mcpl.buffer.output_container"), Component.translatable("mcpl.buffer.output_container_help"));
         }).setRenderHover(true).click((element, mx, my) -> {
             var port = selectedPort.get();
             if (port == null) return false;
-            send(LineMenu.GRAPH_CONTAINER, node.portSelection(port), tower, 0);
+            send(LineMenu.GRAPH_CONTAINER, node.portSelection(port), tower, slotTakeOptions());
             return true;
         });
     }

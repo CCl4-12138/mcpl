@@ -149,12 +149,19 @@ final class TowerBay {
     }
 
     String detach(int id, Consumer<ItemStack> receiver) {
+        return detach(id, receiver, null);
+    }
+
+    String detach(int id, Consumer<ItemStack> receiver, @Nullable ItemPlan backpack) {
         Tower tower = towers.get(id);
         if (tower == null || tower.heater == null) return "mcpl.error.selection";
-        receiver.accept(heaterStack(tower));
+        var stack = heaterStack(tower);
+        if (backpack != null && !backpack.give(stack, 1)) return "mcpl.error.backpack";
         tower.heater = null;
         tower.heaterHeat = 0;
         tower.supplied = 0;
+        if (backpack == null) receiver.accept(stack);
+        else backpack.commit();
         host.setChanged();
         return "mcpl.ok.removed";
     }

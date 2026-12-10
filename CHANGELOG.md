@@ -6,7 +6,7 @@
 
 - Fixed an invisible wire priority field intercepting clicks on **Delete Node**. The editor now confirms draft deletion and explains when a pending apply operation delays it.
 - Tank windows disable storage actions and explain how to reopen them when a line update makes the displayed tank stale.
-- Shift-click item buffers in the controller or a machine node to move items to your inventory. Excess items stay in the buffer when your inventory fills up.
+- With an empty cursor, Shift-click any removable stack to move it to your inventory. This includes item buffers, equipment, tank supply and output containers, tier installers, pending upgrades, and tower heaters. Anything that does not fit stays in its original slot.
 - Shift-clicks in the player inventory while a machine popup is open no longer install equipment, tier installers, or upgrades behind the popup.
 - Action buttons use left-click. Right-click still removes a wire in the editor or picks up half a machine stack in the equipment tab.
 
@@ -14,7 +14,7 @@
 
 - 修复隐藏的连线优先级输入框拦截「删除节点」点击的问题。编辑器现在会确认节点已从草稿移除，并在草稿正在应用时提示等待。
 - 产线更新导致储罐弹窗过期时，禁用储罐操作并提示重新打开窗口。
-- 主界面和机器节点的物品缓存支持 Shift + 左键转入背包。背包装不下的物品留在缓存中。
+- 可取回的槽位统一支持空光标时 Shift + 左键转入背包，包括物品缓存、设备、供料和输出容器、等级安装器、待生效升级以及蒸馏塔加热器。放不下的物品留在原槽。
 - 机器弹窗打开时，背包里的 Shift 点击只在背包内移动物品，避免把设备、等级安装器或升级件装进弹窗后面的节点。
 - 操作按钮统一用左键触发。流程图右键删连线、设备页右键取半组机器仍可使用。
 

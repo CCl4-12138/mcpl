@@ -42,6 +42,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int FACTORY_WITHDRAW = 27;
     public static final int STACK_REMOVE = 31;
     public static final int REMOVE_HALF = 16;
+    public static final int REMOVE_TO_BACKPACK = 32;
     public static final int TO_BACKPACK = 1;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
@@ -266,12 +267,15 @@ public final class LineMenu extends AbstractContainerMenu {
             case NODE_INSTALL -> installFromPlayer(target, count, settings);
             case STACK_REMOVE -> {
                 Type type = nodeType(target);
-                int tier = settings & ~REMOVE_HALF;
-                if (type == null || !type.available(tier) || !getCarried().isEmpty()) {
+                int tier = settings & ~(REMOVE_HALF | REMOVE_TO_BACKPACK);
+                boolean half = (settings & REMOVE_HALF) != 0;
+                boolean toBackpack = (settings & REMOVE_TO_BACKPACK) != 0;
+                if (type == null || !type.available(tier) || !getCarried().isEmpty() || half && toBackpack) {
                     yield "mcpl.error.selection";
                 }
                 resultNode = nodeKey(target);
-                yield nodeBay(target).forceStack(type, tier, count, (settings & REMOVE_HALF) != 0, this::setCarried, detail -> resultDetail = detail);
+                yield nodeBay(target).forceStack(type, tier, count, half, this::setCarried, detail -> resultDetail = detail,
+                      toBackpack ? ItemPlan.backpack(player.getInventory()) : null);
             }
             case POOL_DEPOSIT, POOL_WITHDRAW -> movePoolItem(player, packet.action() == POOL_DEPOSIT, target, count, settings);
             case FACTORY_DEPOSIT, FACTORY_WITHDRAW -> moveInstaller(player, packet.action() == FACTORY_DEPOSIT, target, settings);
@@ -297,14 +301,17 @@ public final class LineMenu extends AbstractContainerMenu {
                 yield switch (packet.action()) {
                     case DISMANTLE, FORCE_DISMANTLE -> bay.dismantle(id, ItemPlan.backpack(player.getInventory()), packet.action() == FORCE_DISMANTLE);
                     case HEATER -> attachHeater(bay, id, settings);
-                    case DETACH -> getCarried().isEmpty() ? bay.detach(id, this::setCarried) : "mcpl.error.selection";
+                    case DETACH -> !validWithdrawal(settings) ? "mcpl.error.selection"
+                          : bay.detach(id, this::setCarried, settings == TO_BACKPACK ? ItemPlan.backpack(player.getInventory()) : null);
                     default -> bay.power(id, settings);
                 };
             }
             case GRAPH_ITEM -> moveGraphItem(player, target, settings);
             case GRAPH_CONTAINER -> {
                 resultNode = Integer.toString(target >>> 4);
-                yield LineRecovery.graphContainer(line, target, count, getCarried(), this::setCarried);
+                if (settings == 0) yield LineRecovery.graphContainer(line, target, count, getCarried(), this::setCarried);
+                if (!validWithdrawal(settings)) yield "mcpl.error.selection";
+                yield LineRecovery.graphContainer(line, target, count, ItemStack.EMPTY, this::setCarried, ItemPlan.backpack(player.getInventory()));
             }
             case ROTARY_MODE -> {
                 resultNode = nodeKey(target);
@@ -468,15 +475,20 @@ public final class LineMenu extends AbstractContainerMenu {
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
         } else {
-            if (!getCarried().isEmpty() || options != 0 && options != TO_BACKPACK) return "mcpl.error.selection";
+            if (!validWithdrawal(options)) return "mcpl.error.selection";
             var stack = bay.withdrawalStack();
             if (stack.isEmpty()) return "mcpl.error.pool_empty";
+            int count = stack.getCount();
             if (options == TO_BACKPACK) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
-                if (!plan.give(stack, stack.getCount())) return "mcpl.error.backpack";
+                count = plan.giveUpTo(stack, count);
+                if (count == 0) return "mcpl.error.backpack";
+                bay.withdraw(count);
                 plan.commit();
-            } else setCarried(stack);
-            bay.withdraw(stack.getCount());
+            } else {
+                bay.withdraw(count);
+                setCarried(stack);
+            }
         }
         return "";
     }
@@ -500,19 +512,26 @@ public final class LineMenu extends AbstractContainerMenu {
             if (slot == null) setCarried(remainder);
             else slot.setByPlayer(remainder);
         } else {
-            if (!getCarried().isEmpty() || options != 0 && options != TO_BACKPACK) return "mcpl.error.selection";
-            int count = Math.min(item.getMaxStackSize(), bay.withdrawable(type, upgrade));
+            if (!validWithdrawal(options)) return "mcpl.error.selection";
+            int count = bay.withdrawable(type, upgrade);
             if (count == 0) return "mcpl.error.pool_empty";
             if (options == TO_BACKPACK) {
                 ItemPlan plan = ItemPlan.backpack(player.getInventory());
-                if (!plan.give(item, count)) return "mcpl.error.backpack";
+                count = plan.giveUpTo(item, count);
+                if (count == 0) return "mcpl.error.backpack";
+                bay.withdraw(type, upgrade, count);
                 plan.commit();
             } else {
+                count = Math.min(item.getMaxStackSize(), count);
+                bay.withdraw(type, upgrade, count);
                 setCarried(item.copyWithCount(count));
             }
-            bay.withdraw(type, upgrade, count);
         }
         return "";
+    }
+
+    private boolean validWithdrawal(int options) {
+        return getCarried().isEmpty() && (options == 0 || options == TO_BACKPACK);
     }
 
     @Override public void broadcastChanges() {

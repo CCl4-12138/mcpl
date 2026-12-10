@@ -22,6 +22,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 final class DeviceBay {
     static final int MAX_GROUPS = 32;
@@ -367,16 +368,27 @@ final class DeviceBay {
     }
 
     String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
+        return forceStack(type, tier, count, half, receive, explain, null);
+    }
+
+    String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
+          @Nullable ItemPlan backpack) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!accepts(type)) return "mcpl.error.node_machine";
         List<Group> candidates = groups.values().stream().filter(group -> group.spec().tier() == tier).toList();
         if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
         ItemStack stack = new ItemStack(type.item(tier));
-        stack.setCount(Math.min(half ? Math.ceilDiv(count, 2) : count, stack.getMaxStackSize()));
+        int take;
+        if (backpack == null) {
+            take = Math.min(half ? Math.ceilDiv(count, 2) : count, stack.getMaxStackSize());
+        } else {
+            take = backpack.giveUpTo(stack, count);
+            if (take == 0) return "mcpl.error.backpack";
+        }
         long capacity = capacity();
         var removals = new LinkedHashMap<Group, Integer>();
-        int remaining = stack.getCount();
-        // When only one stack fits, take idle equipment first and keep active lanes that still fit.
+        int remaining = take;
+        // Take idle equipment first and keep active lanes that still fit.
         for (Group group : candidates) {
             int removed = Math.min(remaining, group.idle());
             if (removed > 0) removals.put(group, removed);
@@ -426,7 +438,8 @@ final class DeviceBay {
         });
         if (allocations.values().stream().anyMatch(target -> !validAllocation(target))) cancelAllocations();
         refunds.forEach((tank, amount) -> tank.insert(amount, false));
-        receive.accept(stack);
+        if (backpack == null) receive.accept(stack.copyWithCount(take));
+        else backpack.commit();
         host.setChanged();
         return "mcpl.ok.force_removed";
     }
