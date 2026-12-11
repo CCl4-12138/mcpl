@@ -69,6 +69,15 @@ MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个�
 
 ## 验证与发布兼容
 
+### 自动发布
+
+发布工作流从指定 Git 标签检出源码，用 Java 21 构建正式 JAR，并从该版本的 `CHANGELOG.md` 提取中英文更新日志。GitHub Release 和 CurseForge 各自从同一个构建产物上传。 [发布工作流](../.github/workflows/publish.yml)
+
+1. 把工作流随代码推送到默认分支。在 GitHub 的 **Actions → Publish MCPL → Run workflow** 中选择默认分支，输入一个已推送的标签，例如 `v1.0.1`，将 `destination` 保持为 `validate`。成功后可在本次运行的 Artifacts 中下载 JAR、更新日志和 SHA-256 校验值。
+2. 在 CurseForge 作者后台创建上传令牌，并保存到仓库 **Settings → Secrets and variables → Actions** 下的 Secret `CURSEFORGE_TOKEN`。工作流使用项目 ID `1863146`。GitHub Release 使用 Actions 内置的令牌。 [CurseForge 上传 API](https://support.curseforge.com/support/solutions/articles/9000197321)
+3. 在同一页面手动运行并选择 `both` 发布到两边，也可以选择 `github` 或 `curseforge` 单独发布。CurseForge 请求成功后会在任务摘要记录文件 ID，文件公开时间由审核决定。如果上传超时，先检查作者后台是否已收到文件，再重试失败的任务。
+4. 两边验证完成后，可以添加 Actions 仓库变量 `MCPL_AUTO_PUBLISH` 并设为 `true`。今后在已提交的版本上打 `vX.Y.Z` 标签并推送即可触发发布。标签版本需与 `gradle.properties` 一致，且 `CHANGELOG.md` 中需有对应版本的条目。
+
 Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用 `./gradlew`。
 
 ```powershell
