@@ -110,6 +110,7 @@ final class GraphEditorDraft {
     }
 
     void replace(Link previous, Link updated) {
+        // 优先级编辑保留原连线在列表中的位置。绘制和重叠连线的命中都使用这个顺序。
         links.set(links.indexOf(previous), updated);
     }
 
@@ -152,6 +153,7 @@ final class GraphEditorDraft {
         return GraphDraft.compile(level, name.trim(), nodes, links, energyFaces, inferredPorts, reconsider);
     }
 
+    /** 根据当前草稿重算推断结果。图还没接完整时，保留能推断的物料和具体端口诊断供画布显示。 */
     @Nullable IllegalArgumentException refreshPreview(Level level) {
         clearDisconnectedAutomaticInlets();
         problems = Map.of();
@@ -180,6 +182,7 @@ final class GraphEditorDraft {
     }
 
     private void clearDisconnectedAutomaticInlets() {
+        // 自动入口断线后清除此前推断出的端口物料，避免重新接线时沿用旧结果。
         nodes.replaceAll(node -> node.kind() == Kind.INPUT && inferredPorts.contains(node.id()) && !node.ports().isEmpty()
               && links.stream().noneMatch(link -> link.from() == node.id()) ? node.withPorts(List.of(), node.face()) : node);
     }

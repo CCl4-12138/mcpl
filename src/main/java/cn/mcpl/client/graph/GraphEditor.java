@@ -196,6 +196,7 @@ public final class GraphEditor {
         if (button == 1) {
             var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), x, y);
             if (wire != null) {
+                // 删除当前连线时一起丢弃它的输入值。删除另一条前，先保存正在编辑的优先级。
                 if (wire.equals(priority.selected())) select(null, null);
                 else if (!priority.commit()) return true;
                 draft.disconnect(wire);
@@ -206,6 +207,7 @@ public final class GraphEditor {
             return true;
         }
         if (button != 0) return false;
+        // 切换画布选中项前先校验输入。校验失败时保留连线选中状态，便于继续修改。
         if (!priority.commit()) return true;
         var pin = GraphLayout.portAt(draft.nodes(), x, y);
         var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), x, y);
@@ -249,6 +251,7 @@ public final class GraphEditor {
         }
         if (!startingWire) return false;
         startingWire = false;
+        // 松开时停在空白处会保留起点，玩家也可以再点一次入口完成连接。
         var target = GraphLayout.portAt(draft.nodes(), x, y);
         if (source != null && target != null && target.port().input()) {
             select(target.node(), target.port().id());
@@ -525,6 +528,7 @@ public final class GraphEditor {
         refreshNodeButtons();
     }
 
+    /** 将草稿和编辑开始时的图版本一并发给服务端。等服务端确认后，再载入新的产线定义。 */
     private void apply() {
         if (!canSubmit() || !priority.commit()) return;
         try {
@@ -667,6 +671,7 @@ public final class GraphEditor {
             if (view.getBoolean("frozen") || "mcpl.graph.frozen".equals(result)) {
                 message("mcpl.graph.frozen");
             } else if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
+                // 菜单快照可能还带着上一次的成功消息，版本推进后才用服务端图替换草稿。
                 load();
                 status = Component.translatable(result);
             } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result) || result.startsWith("mcpl.graph.draft_")) {

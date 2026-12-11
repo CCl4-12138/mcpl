@@ -27,6 +27,7 @@ final class GraphWirePriority {
         String text = selected == null ? "" : field.getText();
         field = new GuiTextField(screen, 65, 218, 44, 15);
         field.setMaxLength(5);
+        // 输入过程允许只有负号。整数格式和数值范围在写入草稿时一起校验。
         field.setInputValidator(c -> c == '-' || c >= '0' && c <= '9');
         field.setText(text);
         field.setEnterHandler(() -> {
@@ -55,7 +56,10 @@ final class GraphWirePriority {
         }
     }
 
-    /** 校验输入并写回草稿。数值无效时保留原连线，调用方可以据此中止点击或提交。 */
+    /**
+     * 校验输入并写回草稿。没有选中连线时允许调用方继续。
+     * 数值无效时保留原优先级并显示范围提示，调用方可以据此中止点击或提交。
+     */
     boolean commit() {
         if (selected == null) return true;
         Link updated;

@@ -75,6 +75,7 @@ final class GraphLayout {
         return null;
     }
 
+    /** 在卡片之外查找距鼠标最近的连线。等距时优先选中按列表顺序后绘制的连线。 */
     static Link linkAt(List<Node> nodes, List<Link> links, double x, double y) {
         if (!inside(x, y) || hit(nodes, x, y) != null) return null;
         Link closest = null;
@@ -92,6 +93,7 @@ final class GraphLayout {
         return closest;
     }
 
+    /** 端口与连线的命中区重叠时，正在接线或点在端口中心附近就优先命中端口。 */
     static boolean preferPin(PortPin pin, Link wire, double x, boolean connecting) {
         return pin != null && (wire == null || connecting || Math.abs(x - pin.x()) < 3);
     }
@@ -112,6 +114,7 @@ final class GraphLayout {
     static Map<Link, List<Segment>> routes(List<Node> nodes, List<Link> links) {
         if (!nodes.equals(layout.nodes()) || !links.equals(layout.links())) {
             var routes = new HashMap<Link, List<Segment>>();
+            // 先为每条线找出基础路径，再尝试给竖直段重叠的绕行连线换通道。
             for (var link : links) routes.put(link, segments(nodes, link, List.of()));
             for (var link : links) {
                 var route = routes.get(link);
@@ -119,6 +122,7 @@ final class GraphLayout {
                 var others = links.stream().filter(other -> !other.equals(link)).map(routes::get).toList();
                 if (sharesVerticalTrack(route, others)) routes.put(link, segments(nodes, link, others));
             }
+            // 编辑草稿会就地更新列表，缓存独立副本才能识别下一次移动或改线。
             layout = new RouteLayout(List.copyOf(nodes), List.copyOf(links), Map.copyOf(routes));
         }
         return layout.routes();
@@ -133,6 +137,7 @@ final class GraphLayout {
         int y1 = source == null ? from.y() + 13 : source.y();
         int y2 = target == null ? to.y() + 13 : target.y();
         if (x2 > x1) {
+            // 优先尝试较短的路径。中间走线受阻时，再把竖直段放到邻近卡片的边缘。
             int middle = (x1 + x2) / 2;
             var direct = elbow(x1, y1, x2, y2, middle);
             if (clear(direct, nodes, to)) return direct;
@@ -154,6 +159,7 @@ final class GraphLayout {
             }
         }
 
+        // 逆向连线或短路径受阻时，两端先离开端口，再从卡片之间或画布边缘绕过。
         int first = Math.min(RIGHT - 2, x1 + 4), last = Math.max(LEFT + 1, x2 - 4);
         int low = Math.min(from.y(), to.y()) + CARD_HEIGHT;
         int high = Math.max(from.y(), to.y());

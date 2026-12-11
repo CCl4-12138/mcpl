@@ -53,7 +53,7 @@ public final class GraphPanel {
     public static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY) {
         var graph = menu.graphDefinition();
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
-        // GuiGraphics clips in screen coordinates even when the pose is translated for container labels.
+        // 即使绘制坐标已平移到界面内，裁剪区域仍要使用屏幕坐标。
         graphics.enableScissor(leftPos + LEFT, topPos + TOP, leftPos + RIGHT, topPos + BOTTOM);
         try {
             drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos);
@@ -173,6 +173,7 @@ public final class GraphPanel {
                 drawRate(graphics, font, flow, bounds);
                 occupied.add(bounds);
             } else if (hit(graph, mouseX, mouseY) == null && flow.segments().stream().anyMatch(segment -> segment.near(mouseX, mouseY))) {
+                // 走线附近放不下常驻标签时，等鼠标靠近再临时显示速率。
                 hovered = flow;
             }
         }
