@@ -1,5 +1,6 @@
 package cn.mcpl.client.graph;
 
+import cn.mcpl.client.graph.GraphLayout.PortPin;
 import cn.mcpl.client.integration.GraphRecipeBrowser;
 import cn.mcpl.client.screen.LineScreen;
 import cn.mcpl.client.screen.LineSideWindow;
@@ -45,17 +46,15 @@ public final class GraphEditor {
     private final LineScreen screen;
     private final LineMenu menu;
     private final GraphEditorDraft draft = new GraphEditorDraft();
+    private final GraphWirePriority priority;
     private long revision;
     private GuiTextField nameField;
-    private GuiTextField priorityField;
-    private MekanismButton resetPriorityButton;
     private MekanismButton configureButton;
     private MekanismButton portButton;
     private MekanismButton removeButton;
     private int selected;
     private String portKey;
-    private Link selectedWire;
-    private GraphPanel.PortPin source;
+    private PortPin source;
     private boolean startingWire;
     private int dragX;
     private int dragY;
@@ -67,6 +66,7 @@ public final class GraphEditor {
     public GraphEditor(LineScreen screen) {
         this.screen = screen;
         this.menu = screen.getMenu();
+        priority = new GraphWirePriority(draft, result -> status = result);
         load();
     }
 
@@ -76,7 +76,7 @@ public final class GraphEditor {
         if (nameField != null) nameField.setText(draft.name());
         if (draft.find(selected) == null) selected = 0;
         portKey = null;
-        selectedWire = null;
+        priority.select(null);
         source = null;
         submitted = false;
         refreshNodeButtons();
@@ -101,21 +101,7 @@ public final class GraphEditor {
         add.accept(configureButton);
         add.accept(removeButton);
         add.accept(portButton);
-        String priorityText = selectedWire == null ? "" : priorityField.getText();
-        priorityField = new GuiTextField(screen, 65, 218, 44, 15);
-        priorityField.setMaxLength(5);
-        priorityField.setInputValidator(c -> c == '-' || c >= '0' && c <= '9');
-        priorityField.setText(priorityText);
-        priorityField.setEnterHandler(() -> {
-            if (commitPriority() && selectedWire != null) priorityField.setText(Integer.toString(selectedWire.priority()));
-        });
-        priorityField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.priority_range", Link.MIN_PRIORITY, Link.MAX_PRIORITY)));
-        resetPriorityButton = button(115, 218, 72, "mcpl.graph.priority_reset", () -> {
-            priorityField.setText("0");
-            commitPriority();
-        });
-        add.accept(priorityField);
-        add.accept(resetPriorityButton);
+        priority.addWidgets(screen, add);
         add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::openEnergyFaces));
         add.accept(button(255, 218, 56, "mcpl.blueprint.menu", this::openBlueprints));
         refreshNodeButtons();
@@ -158,8 +144,8 @@ public final class GraphEditor {
     private int[] freePosition() {
         for (int slot = 0; slot < GraphDefinition.MAX_NODES; slot++) {
             int x = 10 + slot % 4 * 75, y = 38 + slot / 4 * 29;
-            if (draft.nodes().stream().noneMatch(node -> Math.abs(node.x() - x) < GraphPanel.CARD_WIDTH + 6
-                  && Math.abs(node.y() - y) < GraphPanel.CARD_HEIGHT + 3)) return new int[]{x, y};
+            if (draft.nodes().stream().noneMatch(node -> Math.abs(node.x() - x) < GraphLayout.CARD_WIDTH + 6
+                  && Math.abs(node.y() - y) < GraphLayout.CARD_HEIGHT + 3)) return new int[]{x, y};
         }
         return new int[]{10, 38};
     }
@@ -167,7 +153,7 @@ public final class GraphEditor {
     private void select(Node node, String port) {
         selected = node == null ? 0 : node.id();
         portKey = port;
-        selectedWire = null;
+        priority.select(null);
         status = Component.empty();
         refreshNodeButtons();
     }
@@ -175,36 +161,13 @@ public final class GraphEditor {
     private void selectWire(Link wire) {
         selected = 0;
         portKey = null;
-        selectedWire = wire;
+        priority.select(wire);
         status = Component.empty();
-        priorityField.setText(Integer.toString(wire.priority()));
         refreshNodeButtons();
-    }
-
-    private boolean commitPriority() {
-        if (selectedWire == null) return true;
-        Link updated;
-        try {
-            updated = selectedWire.withPriority(Integer.parseInt(priorityField.getText()));
-        } catch (IllegalArgumentException invalid) {
-            status = Component.translatable("mcpl.graph.priority_range", Link.MIN_PRIORITY, Link.MAX_PRIORITY);
-            return false;
-        }
-        if (!updated.equals(selectedWire)) {
-            draft.replace(selectedWire, updated);
-            selectedWire = updated;
-        }
-        status = Component.empty();
-        return true;
     }
 
     private void refreshNodeButtons() {
         if (configureButton == null) return;
-        boolean editingPriority = selectedWire != null;
-        priorityField.visible = priorityField.active = resetPriorityButton.visible = resetPriorityButton.active = editingPriority;
-        // Mekanism 文本框单独处理点击；隐藏时也要停用内部输入框，避免拦截画布操作。
-        priorityField.setVisible(editingPriority);
-        if (!editingPriority) priorityField.setFocused(false);
         var node = selectedNode();
         configureButton.visible = configureButton.active = node != null;
         removeButton.visible = removeButton.active = node != null;
@@ -229,12 +192,12 @@ public final class GraphEditor {
     public List<Node> externalNodes() { return draft.nodes().reversed().stream().filter(Node::external).toList(); }
 
     public boolean click(double x, double y, int button) {
-        if (!GraphPanel.inside(x, y)) return false;
+        if (!GraphLayout.inside(x, y)) return false;
         if (button == 1) {
-            var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), x, y);
+            var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), x, y);
             if (wire != null) {
-                if (wire.equals(selectedWire)) select(null, null);
-                else if (!commitPriority()) return true;
+                if (wire.equals(priority.selected())) select(null, null);
+                else if (!priority.commit()) return true;
                 draft.disconnect(wire);
                 refreshPreview();
             }
@@ -243,10 +206,10 @@ public final class GraphEditor {
             return true;
         }
         if (button != 0) return false;
-        if (!commitPriority()) return true;
-        var pin = GraphPanel.portAt(draft.nodes(), x, y);
-        var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), x, y);
-        if (GraphPanel.preferPin(pin, wire, x, source != null)) {
+        if (!priority.commit()) return true;
+        var pin = GraphLayout.portAt(draft.nodes(), x, y);
+        var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), x, y);
+        if (GraphLayout.preferPin(pin, wire, x, source != null)) {
             select(pin.node(), pin.port().id());
             if (!pin.port().input()) {
                 source = pin;
@@ -255,7 +218,7 @@ public final class GraphEditor {
             return true;
         }
         if (source != null) source = null;
-        var node = GraphPanel.hit(draft.nodes(), x, y);
+        var node = GraphLayout.hit(draft.nodes(), x, y);
         if (wire != null) {
             selectWire(wire);
             return true;
@@ -274,7 +237,7 @@ public final class GraphEditor {
         if (startingWire) return true;
         if (!dragging) return false;
         var node = draft.find(selected);
-        if (node != null) draft.replace(node.withPosition(GraphPanel.clampX((int) x - dragX), GraphPanel.clampY((int) y - dragY)));
+        if (node != null) draft.replace(node.withPosition(GraphLayout.clampX((int) x - dragX), GraphLayout.clampY((int) y - dragY)));
         return true;
     }
 
@@ -286,7 +249,7 @@ public final class GraphEditor {
         }
         if (!startingWire) return false;
         startingWire = false;
-        var target = GraphPanel.portAt(draft.nodes(), x, y);
+        var target = GraphLayout.portAt(draft.nodes(), x, y);
         if (source != null && target != null && target.port().input()) {
             select(target.node(), target.port().id());
             connect(target);
@@ -301,7 +264,7 @@ public final class GraphEditor {
         return true;
     }
 
-    private void connect(GraphPanel.PortPin target) {
+    private void connect(PortPin target) {
         var from = source.node();
         var to = target.node();
         if (from.external() && to.external()) {
@@ -563,7 +526,7 @@ public final class GraphEditor {
     }
 
     private void apply() {
-        if (!canSubmit() || !commitPriority()) return;
+        if (!canSubmit() || !priority.commit()) return;
         try {
             menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals());
             submit();
@@ -575,7 +538,7 @@ public final class GraphEditor {
     }
 
     private void copy() {
-        if (!commitPriority()) return;
+        if (!priority.commit()) return;
         try {
             Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft.compile(Minecraft.getInstance().level)).encode());
             message("mcpl.blueprint.copied");
@@ -718,8 +681,9 @@ public final class GraphEditor {
             }
         }
         int left = screen.getGuiLeft(), top = screen.getGuiTop();
-        GraphPanel.PortPin active = GraphPanel.pin(draft.find(selected), portKey);
+        PortPin active = GraphLayout.pin(draft.find(selected), portKey);
         var automaticNodes = draft.automaticNodes();
+        var selectedWire = priority.selected();
         GraphPanel.drawEditor(graphics, screen.font(), draft.nodes(), draft.links(), left, top, mx - left, my - top, selected, source, active, selectedWire,
               automaticNodes, draft.inferredPorts(), this);
         var font = screen.font();
@@ -752,22 +716,22 @@ public final class GraphEditor {
     public void tooltip(GuiGraphics graphics, int x, int y) {
         int localX = x - screen.getGuiLeft();
         int localY = y - screen.getGuiTop();
-        var pin = GraphPanel.portAt(draft.nodes(), localX, localY);
-        var wire = GraphPanel.linkAt(draft.nodes(), draft.links(), localX, localY);
-        if (GraphPanel.preferPin(pin, wire, localX, source != null)) {
+        var pin = GraphLayout.portAt(draft.nodes(), localX, localY);
+        var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), localX, localY);
+        if (GraphLayout.preferPin(pin, wire, localX, source != null)) {
             graphics.renderComponentTooltip(screen.font(), pinTooltip(pin), x, y);
         } else if (wire != null) {
             var issue = wireProblem(wire);
             var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
             graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
         } else {
-            var node = GraphPanel.hit(draft.nodes(), localX, localY);
+            var node = GraphLayout.hit(draft.nodes(), localX, localY);
             var issue = node == null ? null : nodeProblem(node.id());
             if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
         }
     }
 
-    List<Component> pinTooltip(GraphPanel.PortPin pin) {
+    List<Component> pinTooltip(PortPin pin) {
         var node = pin.node();
         var port = node.port(pin.port().id());
         var material = draft.knownMaterial(node.id(), pin.port().id());

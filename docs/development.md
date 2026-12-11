@@ -36,7 +36,7 @@ MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个�
 | `persistence` | 编解码控制器 NBT、打包物品、设备配置和加工批次。读 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java)、[PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 和 [BatchSaves](../src/main/java/cn/mcpl/persistence/BatchSaves.java)。 |
 | `integration.mekanism` | Mekanism 及附属的设备识别、工厂等级、升级倍率、容量、原机耗电和物品标准化。读 [MekDevices](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java)、[MekMachineItems](../src/main/java/cn/mcpl/integration/mekanism/MekMachineItems.java) 和 [MekUpgradeMath](../src/main/java/cn/mcpl/integration/mekanism/MekUpgradeMath.java)。 |
 | `client.screen` | 主界面、机器节点、储罐、蒸馏塔、侧面配置和升级页。读 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java)。 |
-| `client.graph` | 流程图绘制、连线命中、产线编辑草稿和选择窗口。读 [GraphEditor](../src/main/java/cn/mcpl/client/graph/GraphEditor.java) 和 [GraphPanel](../src/main/java/cn/mcpl/client/graph/GraphPanel.java)。 |
+| `client.graph` | [GraphEditor](../src/main/java/cn/mcpl/client/graph/GraphEditor.java) 管编辑交互，[GraphWirePriority](../src/main/java/cn/mcpl/client/graph/GraphWirePriority.java) 管优先级输入。[GraphPanel](../src/main/java/cn/mcpl/client/graph/GraphPanel.java) 绘制流程图，点击、悬停和绘制共用 [GraphLayout](../src/main/java/cn/mcpl/client/graph/GraphLayout.java) 的坐标与连线路径。 |
 | `client.integration` | JEI 配方和物料联动，以及 Just Enough Characters 拼音搜索适配。读 [McplJeiPlugin](../src/main/java/cn/mcpl/client/integration/McplJeiPlugin.java) 和 [JechSearch](../src/main/java/cn/mcpl/client/integration/JechSearch.java)。 |
 | `config` | 服务端配置定义、默认值和数值范围。读 [McplConfig](../src/main/java/cn/mcpl/config/McplConfig.java)。 |
 
