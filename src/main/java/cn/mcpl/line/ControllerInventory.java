@@ -259,6 +259,7 @@ final class ControllerInventory {
             long count = tank.amount();
             if (count == 0 || prototype.isEmpty()) return "mcpl.error.empty";
             if (options == TO_BACKPACK) {
+                // 按背包能接收的数量扣减缓存，放不下的物品留在原储罐。
                 var plan = ItemPlan.backpack(player.getInventory());
                 count -= plan.giveAvailable(prototype, count);
                 if (count == 0) return "mcpl.error.backpack";

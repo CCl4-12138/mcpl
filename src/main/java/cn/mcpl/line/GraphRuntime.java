@@ -104,6 +104,7 @@ final class GraphRuntime {
         this.definition = definition;
         activeLinks = definition.links().stream().filter(definition::linkEnabled).toList();
         automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
+        // 自动换料保留同一端口布局标识，让已取得侧面能力的管路继续使用原来的槽位顺序。
         portLayout = automaticMaterialChange ? previous.portLayout : new Object();
         boolean sameRecipeLayout = automaticMaterialChange || previous != null && definition.nodes().equals(previous.definition.nodes());
         for (Node node : definition.nodes()) {
@@ -117,6 +118,7 @@ final class GraphRuntime {
             if (modeChanged && old.tanks().values().stream().anyMatch(GraphRuntime::occupied)) {
                 throw new GraphDraft.Problem("mcpl.graph.retune_busy", node.id());
             }
+            // 配方和端口都兼容时直接复用运行对象，原库存、加工进度和产物预留会一起保留。
             if (!node.external() && !modeChanged && sameStores && old.execution().recipe().equals(execution.recipe())) {
                 nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.storage(), old.machine(), old.processor()));
                 continue;
@@ -220,6 +222,7 @@ final class GraphRuntime {
         return b != null && a.input() == b.input() && a.material().equals(b.material());
     }
 
+    /** 同一台设备换料前检查在制批次和受影响的储罐。产物预留也算占用。 */
     private static void requireRetuneReady(NodeState old, Node next, boolean sameStores) {
         var devices = old.devices();
         boolean working = devices != null && devices.groups().stream().anyMatch(group -> group.batch() != null);
@@ -411,6 +414,7 @@ final class GraphRuntime {
             } else if (node.input() != null) node.input().restore(entry.getLong("amount"));
             else node.output().restore(entry.getLong("amount"));
         });
+        // 装机和旧缓存都恢复后再检查直连状态，此时才能判断管路实际访问哪个储罐。
         portStorage.refresh();
         if (towerCount() > TowerAssembly.MAX_PER_CONTROLLER) throw new IllegalArgumentException("Too many installed towers");
         transport.loadRotation(tag.getIntArray("transport_rotation"));

@@ -277,6 +277,7 @@ public final class LineMenu extends AbstractContainerMenu {
         int target = packet.target();
         int settings = (int) packet.options();
         if (packet.action() != GRAPH_DUMP && settings != packet.options()) return;
+        // 通过校验后立即消费序号。即使随后存取失败，同一请求也不能再执行一次。
         lastSequence = packet.sequence();
         if (packet.action() == MOVE_PLAYER_ITEM || packet.action() == DASHBOARD_MOVE || packet.action() == NODE_MOVE || packet.action() == TANK_MOVE) {
             if (packet.action() == MOVE_PLAYER_ITEM) quickMoveStack(player, target);

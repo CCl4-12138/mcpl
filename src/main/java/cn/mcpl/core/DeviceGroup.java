@@ -1,10 +1,11 @@
 package cn.mcpl.core;
 
-/** A normalized group is an asset count. Devices admitted during a round do not join that round. */
+/** 按相同配置汇总设备台数，在制批次另行记录其开工时的参与数量。 */
 public final class DeviceGroup {
     public static final int LARGE_VARIANT = 9;
     public static final int ADVANCED_PUMP_VARIANT = 10;
 
+    /** 保存影响设备分组、并行通道和加工倍率的标准化配置。 */
     public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack,
                        boolean membrane, int empoweredSpeed, int empoweredEnergy) {
         public Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack, boolean membrane) {

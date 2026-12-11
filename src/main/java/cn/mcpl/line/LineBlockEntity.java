@@ -89,6 +89,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         installGraph(prepareGraph(next, Set.of()));
     }
 
+    /** 先验证新运行图，再回收被强制删除的节点。候选图校验失败时保留现有设备与库存。 */
     void replaceGraph(GraphDefinition next, Set<Integer> forcedRemovals, Player player) {
         if (forcedRemovals.isEmpty()) {
             replaceGraph(next);
@@ -181,6 +182,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     private void runTick(Level level) {
         if (frozen()) return;
+        // 容器优先供料和收料，图内转运与加工随后结算，主动弹出最后处理剩余库存。
         if (!containerSlots.isEmpty() && canRun()) containerSlots.tick(this);
         graph.tick(this, level);
         if (level instanceof ServerLevel server && canRun()) ejector.tick(this, server);

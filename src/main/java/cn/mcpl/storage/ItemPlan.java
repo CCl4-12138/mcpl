@@ -7,7 +7,7 @@ import net.neoforged.neoforge.items.IItemHandlerModifiable;
 import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import net.neoforged.neoforge.items.wrapper.RangedWrapper;
 
-/** Works on isolated copies. The caller commits only after every operation succeeds. */
+/** 在背包的副本上预演退回或扣除物品，调用方确认可接受结果后再提交。 */
 public final class ItemPlan {
     private final IItemHandlerModifiable inventory;
     private final ItemStack[] stacks;
@@ -23,6 +23,7 @@ public final class ItemPlan {
         for (int i = 0; i < stacks.length; i++) stacks[i] = inventory.getStackInSlot(i).copy();
     }
 
+    /** 只消耗与标准物品组件相同的堆叠。数量不足时返回 false，调用方应丢弃这份预演。 */
     public boolean takePlain(Item item, int count) {
         ItemStack plain = new ItemStack(item);
         for (int slot = 0; slot < stacks.length && count > 0; slot++) {
@@ -43,6 +44,7 @@ public final class ItemPlan {
         return count - (int) giveAvailable(prototype, count);
     }
 
+    /** 先合并已有堆叠，再使用空槽。返回预演中放不进背包的数量。 */
     public long giveAvailable(ItemStack prototype, long count) {
         for (int pass = 0; pass < 2 && count > 0; pass++) {
             for (int slot = 0; slot < stacks.length && count > 0; slot++) {

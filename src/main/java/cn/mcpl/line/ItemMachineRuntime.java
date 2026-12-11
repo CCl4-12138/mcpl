@@ -99,6 +99,7 @@ final class ItemMachineRuntime {
 
     private Job job(DeviceBay.Group group, Process recipe) {
         if (group.batch() != null) {
+            // 在制批次沿用开工时保存的周期和耗电，即使当前配方重载为不可用也能继续结算。
             return new Job(group, null, group.batch().period(), group.batch().stepCost(), group.batch().remaining(), false);
         }
         if (recipe == null) return null;
@@ -112,6 +113,7 @@ final class ItemMachineRuntime {
     private void advance(Job job, int grant) {
         var group = job.group();
         if (job.immediate()) {
+            // 同一节点的其他设备组可能已先处理，按当前库存收紧配额后再扣电和交付。
             int count = (int) job.process().limit(grant);
             if (count > 0 && job.process().execute(count, count * job.cost(), host.battery)) {
                 host.setChanged();

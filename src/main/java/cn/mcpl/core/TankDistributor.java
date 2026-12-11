@@ -3,7 +3,7 @@ package cn.mcpl.core;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Equal shares among destinations with room, including a rotated remainder on low flow. */
+/** 在仍有空间的目标罐之间均分物料，并轮换优先接收零头的目标。 */
 public final class TankDistributor {
     private int cursor;
 
@@ -37,6 +37,7 @@ public final class TankDistributor {
             }
             pending.removeIf(index -> targets.get(index).space() == 0);
         }
+        // 下轮从最后接到物料的目标之后开始，流量不足均分时也能轮到每个目标。
         cursor = next;
         return moved;
     }

@@ -89,6 +89,7 @@ final class LineRecovery {
         return "";
     }
 
+    /** 处理容器侧的自动进料或收料。普通容器在物品副本上操作，交换成功后才替换槽里的容器。 */
     static ItemStack transferContainer(LineBlockEntity host, TankContainerSlots.Slot slot, ItemStack stored, boolean inputs) {
         var access = graphAccess(host, slot.selection(), slot.tower());
         if (access == null || TankContainerSlots.input(access.definition(), access.port()) != inputs) return stored;
@@ -257,6 +258,7 @@ final class LineRecovery {
             if (handler == null) return ItemStack.EMPTY;
             moved = offered - handler.insertChemical(new ChemicalStack(access.chemical(), offered), Action.EXECUTE).getAmount();
         }
+        // 容器可能要求整桶或拒绝装填，按实际装入量扣减储罐。
         if (moved <= 0 || moved > offered || container.getCount() != 1) return ItemStack.EMPTY;
         access.tank().extract(moved, false);
         if (host.graph.nodes.get(access.node()).definition().kind() == GraphDefinition.Kind.OUTPUT) {

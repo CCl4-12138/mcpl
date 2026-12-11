@@ -163,6 +163,7 @@ final class GraphTransport {
         return stock;
     }
 
+    /** 按来源库存和各目标可接收量分配供料额度，实际移动由目标侧结算。 */
     private void offer(List<Edge> edges) {
         long budget = edges.getFirst().source().amount();
         if (budget == 0) return;
@@ -180,6 +181,7 @@ final class GraphTransport {
         }
     }
 
+    /** 多个来源争用同一个目标罐时分配其剩余空间，并累计实际搬运量。 */
     private boolean accept(List<Edge> edges, long[] moved) {
         long room = rooms[edges.getFirst().index()];
         if (room == 0) return false;
@@ -208,6 +210,7 @@ final class GraphTransport {
 
     private void advance(List<Edge> edges, long[] moved, int direction) {
         if (edges.size() < 2) return;
+        // 有实际搬运才轮换起点，下轮把零头优先分给其他仍可供料或接收的端口。
         for (var edge : edges) if (moved[edge.index()] > 0) {
             int index = rotationIndex(edges, direction);
             rotation[index] = (rotation[index] + 1) % Integer.MAX_VALUE;

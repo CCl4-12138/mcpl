@@ -8,8 +8,9 @@ import mekanism.api.radiation.IRadiationManager;
 import mekanism.common.registries.MekanismChemicals;
 import net.minecraft.nbt.CompoundTag;
 
+/** 统一判断哪些化学品可以销毁，并在拆除时计算受保护化学品的辐射。 */
 public final class ChemicalDisposal {
-    // MCPL applies this rate per mB when Mek does not supply a waste radioactivity value.
+    // Mek 没有提供废料辐射值时，用这个每毫桶系数计算。
     private static final double WASTE_RADIATION = 0.001;
 
     private ChemicalDisposal() {}
@@ -37,6 +38,7 @@ public final class ChemicalDisposal {
 
     public static boolean releasesRadiation() { return IRadiationManager.INSTANCE.isRadiationEnabled(); }
 
+    /** 计算仍在加工、已经从输入罐扣除的原料辐射。 */
     public static double heldRadiation(Batch batch) {
         if (batch == null) return 0;
         int remaining = batch.remaining();

@@ -36,6 +36,7 @@ public final class AutomaticMaterialLine {
         return fed;
     }
 
+    /** 同一 tick 内复用同一物料的推断结果，供管道模拟和实际插入使用。候选配置由控制器决定是否应用。 */
     public Match variant(Level level, int inlet, GraphMaterial material) {
         if (variantTick != level.getGameTime() || variants.size() >= 32) {
             variants.clear();

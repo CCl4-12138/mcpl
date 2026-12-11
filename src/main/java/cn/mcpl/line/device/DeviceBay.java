@@ -288,6 +288,7 @@ public final class DeviceBay {
               : allocationStatus().equals("mcpl.ok.queued");
     }
 
+    /** 预演装机对共享升级池和电池的影响，校验通过后安装。原物品的扣减由调用方根据结果处理。 */
     public String installShared(ItemStack source, int count, Type expected) {
         if (!accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
@@ -300,6 +301,7 @@ public final class DeviceBay {
             if (!limit.isEmpty()) return limit;
             var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
+            // 先确定普通升级等级，再判断新设备是否满足强化升级的前置条件。
             var orderedUpgrades = MekDevices.upgradeItems().keySet().stream()
                   .sorted(java.util.Comparator.comparing((Upgrade upgrade) -> MekDevices.empoweredPrerequisite(upgrade) != null)
                         .thenComparingInt(Upgrade::ordinal)).toList();
@@ -318,6 +320,7 @@ public final class DeviceBay {
                     pending = new UpgradeTarget(upgrade, pending.count() + count, pending.level());
                     updated.put(upgrade, pending);
                 }
+                // 新设备按节点统一配置领用升级后，升级池仍要留足已提交等待生效的用量。
                 long required = pending == null ? 0 : Math.max(0, pending.required() - allocated(expected, upgrade) - inherited);
                 if (remaining < required) return "mcpl.error.install_upgrade_shortage";
                 if (imported != inherited) stockChanges.put(upgrade, imported - inherited);

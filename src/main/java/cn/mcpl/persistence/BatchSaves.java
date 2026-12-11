@@ -12,6 +12,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 
+/** 保存批次开工时的用料、产量、耗电和进度，并将存档中的物料端口重新绑定到当前的库存。 */
 public final class BatchSaves {
     private BatchSaves() {}
 
@@ -74,6 +75,7 @@ public final class BatchSaves {
     public static Batch load(CompoundTag data, GraphDefinition.Node node, Map<String, Tank> tanks, int maximum) {
         var inputs = readMaterials(data.getCompound("inputs"), node, tanks, true);
         var outputs = readMaterials(data.getCompound("outputs"), node, tanks, false);
+        // 重水泵只检查水是否存在。它的在制批次可以没有预扣的原料。
         if (!(GraphRecipes.isHeavyWaterPump(node) && inputs.isEmpty())
               && inputs.size() != node.ports().stream().filter(port -> port.input() && node.portEnabled(port.id())).count()) {
             throw new IllegalArgumentException("Batch is missing inputs");
@@ -106,6 +108,7 @@ public final class BatchSaves {
                 throw new IllegalArgumentException("Duplicate progress bucket");
             }
         }
+        // 库存中的原料已经在开工时扣除，恢复批次只重建未完工产物的空间预留。
         return Batch.restore(process,
               new Batch.State(participants, data.getInt("period"), data.getLong("cost"), buckets, data.getInt("cursor")));
     }

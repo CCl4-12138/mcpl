@@ -52,6 +52,7 @@ final class GraphMachine {
 
     @Nullable TowerRuntime towers() { return towerRuntime; }
 
+    /** 更新节点诊断并提交本轮供电请求。太阳能活化与蒸馏的加工进度由各自的速率驱动。 */
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
@@ -115,6 +116,7 @@ final class GraphMachine {
         if (process == null) return;
         var work = MachineWork.of(node.machine(), spec, operation);
         if (operation.perTickChemical()) {
+            // 开工时按加工周期预扣试剂总量，后续 tick 只推进这批已扣过料的作业。
             var inputs = new HashMap<>(process.inputs());
             var reagent = tanks.get(GraphRecipes.SECOND_IN);
             try {
@@ -140,6 +142,7 @@ final class GraphMachine {
             return;
         }
         int ticks = batch == null ? period : batch.period();
+        // 新批次先按装机、原料和产物空间算上限，旧批次只申请推进剩余操作所需的电力。
         int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(operations)))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery.stored()) reason = "power";
@@ -149,6 +152,7 @@ final class GraphMachine {
         }
         power.request(node.id(), group.id(), cost, maximum, grant -> {
             if (group.batch() == null) {
+                // 等待供电期间其他组可能已动过库存，开工前再计算能预留多少份。
                 int admitted = (int) process.limit(maximum);
                 if (admitted == 0) return;
                 group.setBatch(Batch.start(process, admitted, ticks, cost));
@@ -200,6 +204,7 @@ final class GraphMachine {
     }
 
     private void execute(Process process, long grant, long cost) {
+        // 即时加工按执行时的库存收紧配额，一次性结算实际产量和电量。
         long count = process.limit(grant);
         if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) {
             host.setChanged();

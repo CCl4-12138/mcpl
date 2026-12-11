@@ -5,7 +5,7 @@ import mekanism.api.Upgrade;
 import mekanism.common.config.MekanismConfig;
 import net.neoforged.fml.ModList;
 
-/** Upgrade curves shared by device admission, production and diagnostics. */
+/** 计算 Mek 本体和附属的升级倍率，供装机、加工、容量和产能诊断共用。 */
 final class MekUpgradeMath {
     private static final boolean UNLEASHED = ModList.get().isLoaded("mekanism_unleashed");
     private static final int VANILLA_UPGRADE_COUNT = 8;
@@ -42,10 +42,12 @@ final class MekUpgradeMath {
 
     static double multiplier() { return MekanismConfig.general.maxUpgradeMultiplier.get(); }
 
+    // 提高升级件数上限的附属仍以原版八件为一档，额外等级继续叠加倍率。
     private static double fraction(double level, Upgrade upgrade) {
         return level / (unleashed() ? VANILLA_UPGRADE_COUNT : upgrade.getMax());
     }
 
+    /** 转为整数电量前校验数值范围，超出表示范围时由调用方报告装机或加工失败。 */
     static long checkedEnergy(double value) {
         if (!Double.isFinite(value) || value < 0 || value >= Long.MAX_VALUE) throw new ArithmeticException("Mek value exceeds long range");
         return (long) value;

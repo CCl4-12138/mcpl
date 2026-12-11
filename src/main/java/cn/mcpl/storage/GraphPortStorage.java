@@ -24,6 +24,7 @@ public final class GraphPortStorage {
     private final Map<Integer, Tank> buffers = new HashMap<>();
     private int mappedCount;
 
+    /** 从新运行图建立库存映射。只有连线两端都独占且物料明确时才允许绕开对外端口缓存。 */
     public void bind(GraphDefinition graph, BiFunction<Integer, String, Tank> tankAt) {
         var uses = new HashMap<Endpoint, Integer>();
         for (var link : graph.links()) {
@@ -72,6 +73,7 @@ public final class GraphPortStorage {
               .mapToLong(tank -> projected.getOrDefault(tank, tank.capacity())).sum();
     }
 
+    /** 将机器储罐的预计缩容传到相邻端口缓存，一并纳入设备取回预检。 */
     public void addBufferCapacities(Map<Tank, Long> capacities, List<LinePort> ports) {
         for (var port : ports) {
             int id = Integer.parseInt(port.key());
@@ -81,6 +83,7 @@ public final class GraphPortStorage {
         }
     }
 
+    /** 缓存排空后才让管路直接访问机器库存，原缓存有余料时仍可取走。 */
     public Direct direct(int node) {
         var binding = direct.get(node);
         return binding != null && buffers.get(node).amount() == 0 ? binding : null;

@@ -136,6 +136,7 @@ public final class TowerRuntime {
         return bay.towers.values().stream().anyMatch(tower -> tower.rate > 0);
     }
 
+    /** 先把节点待分配的进料送入各塔，再用各塔当前温度推进加工并收集加热请求。 */
     public void collect(int node, Tank input, @Nullable Operation operation, LinePower power) {
         var general = MekanismConfig.general;
         var inlet = ((TowerInputs) input).pending();
@@ -160,6 +161,7 @@ public final class TowerRuntime {
     private void runTower(TowerBay.Tower tower, @Nullable Operation operation) {
         if (tower.rate <= 0) return;
         if (tower.batch != null) {
+            // 温度每 tick 变化，在制批次用最新速率换算完成所需的时间。
             tower.batch.advance(1, Work.ticks(tower.rate));
             if (tower.batch.finished()) tower.batch = null;
             host.setChanged();

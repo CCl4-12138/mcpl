@@ -1,10 +1,11 @@
 package cn.mcpl.core;
 
-/** One heat edge is accounted for once using the temperatures at the start of the tick. */
+/** 依据本轮开始时的热量计算蒸馏速率、加热和散热。 */
 public final class TowerHeat {
     public static final double HEATER_CAPACITY = 100;
     private static final double REFERENCE_AMBIENT = 300;
 
+    /** 保存塔身与加热器的热量净变化，以及用于诊断的传热量和向环境散热量。 */
     public record Delta(double tower, double heater, double transferred, double towerToEnvironment) {}
 
     private TowerHeat() {}
@@ -18,7 +19,7 @@ public final class TowerHeat {
         double towerDifference = towerHeat / towerCapacity - ambient;
         double environment = Math.abs(towerDifference) < 0.001 ? towerHeat - ambient * towerCapacity
               : Math.copySign(Math.sqrt(Math.abs(towerDifference)) * dissipation * towerCapacity, towerDifference);
-        // Large modded dissipation must not send a passive tank past the ambient temperature.
+        // 限制单轮与环境交换的热量，避免高散热配置把塔温推过环境温度。
         if (Math.abs(environment) > Math.abs(towerDifference * towerCapacity)) {
             environment = towerHeat - ambient * towerCapacity;
         }

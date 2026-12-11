@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
+/** 收集单个 tick 的加工供电请求，按配额执行并统计节点实际耗电。 */
 public final class LinePower {
+    /** 关联调度器所需的请求参数与取得配额后执行加工的回调。 */
     private record Job(EnergyScheduler.Request request, IntConsumer work) {}
 
     private final List<Job> jobs = new ArrayList<>();
@@ -15,6 +17,7 @@ public final class LinePower {
     private final Map<Integer, Long> energyUsed = new HashMap<>();
     private long totalEnergyUsed;
 
+    /** 零耗电的工作立即执行，其余请求等统一分配。回调按实际能推进的步数扣电。 */
     public void request(int node, int worker, long cost, int maximum, IntConsumer work) {
         if (maximum <= 0) return;
         if (cost == 0) work.accept(maximum);
@@ -26,6 +29,7 @@ public final class LinePower {
     public Map<Integer, Long> energyUsed() { return energyUsed; }
     public long totalEnergyUsed() { return totalEnergyUsed; }
 
+    /** 结算本轮供电并统计实际扣电量。返回值表示需要持久化的调度状态是否变化。 */
     public boolean apply(Battery battery, EnergyScheduler scheduler) {
         jobs.sort(Comparator.comparingLong(job -> job.request().id()));
         long revision = scheduler.revision();
@@ -39,7 +43,7 @@ public final class LinePower {
         for (int i : allocation.order()) {
             var job = jobs.get(i);
             if (grants[i] == 0) continue;
-            // Earlier jobs can change available inputs or output space before this grant is used.
+            // 前一个任务可能已消耗共享原料或占用产物空间，以执行前后的电量差统计实际耗电。
             long before = battery.stored();
             job.work().accept(grants[i]);
             long used = before - battery.stored();
