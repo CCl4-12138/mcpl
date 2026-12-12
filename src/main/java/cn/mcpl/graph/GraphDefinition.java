@@ -2,7 +2,7 @@ package cn.mcpl.graph;
 
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.storage.ChemicalDisposal;
+import cn.mcpl.integration.mekanism.MekChemicals;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -91,7 +91,7 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
             if (id.isEmpty() || id.length() > 24 || !id.matches("[a-z_]+")) throw new IllegalArgumentException("Invalid port ID");
             material.validate();
             if (discard && overflow || (discard || overflow) && (input || material.medium() == Medium.CHEMICAL
-                  && !ChemicalDisposal.canDiscard(new mekanism.api.chemical.ChemicalStack(material.chemical(), 1)))) {
+                  && !MekChemicals.canDiscard(new mekanism.api.chemical.ChemicalStack(material.chemical(), 1)))) {
                 throw new IllegalArgumentException("Cannot discard material at port " + id);
             }
         }

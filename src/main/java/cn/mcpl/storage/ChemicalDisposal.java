@@ -2,10 +2,10 @@ package cn.mcpl.storage;
 
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Tank;
+import cn.mcpl.integration.mekanism.MekChemicals;
 import java.util.function.DoubleConsumer;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.radiation.IRadiationManager;
-import mekanism.common.registries.MekanismChemicals;
 import net.minecraft.nbt.CompoundTag;
 
 /** 统一判断哪些化学品可以销毁，并在拆除时计算受保护化学品的辐射。 */
@@ -20,18 +20,13 @@ public final class ChemicalDisposal {
     }
 
     public static boolean canDiscard(Tank tank) {
-        return !(tank instanceof ChemicalStore store) || !protectedMaterial(store.stack(store.amount()));
+        return !(tank instanceof ChemicalStore store) || canDiscard(store.stack(store.amount()));
     }
 
-    public static boolean canDiscard(ChemicalStack stack) { return !protectedMaterial(stack); }
-
-    private static boolean protectedMaterial(ChemicalStack stack) {
-        return !stack.isEmpty() && (stack.isRadioactive() || stack.is(MekanismChemicals.NUCLEAR_WASTE)
-              || stack.is(MekanismChemicals.SPENT_NUCLEAR_WASTE));
-    }
+    public static boolean canDiscard(ChemicalStack stack) { return MekChemicals.canDiscard(stack); }
 
     public static double radiation(ChemicalStack stack) {
-        if (!protectedMaterial(stack)) return 0;
+        if (canDiscard(stack)) return 0;
         double radioactivity = stack.getRadioactivity();
         return radioactivity > 0 ? radioactivity : WASTE_RADIATION * stack.getAmount();
     }

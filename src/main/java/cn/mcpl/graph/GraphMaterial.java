@@ -1,12 +1,9 @@
 package cn.mcpl.graph;
 
-import cn.mcpl.core.Tank;
-import cn.mcpl.storage.ChemicalDisposal;
-import cn.mcpl.storage.ChemicalStore;
+import cn.mcpl.integration.mekanism.MekChemicals;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.Optional;
-import java.util.function.LongSupplier;
 import mekanism.api.MekanismAPI;
 import mekanism.api.chemical.Chemical;
 import mekanism.api.chemical.ChemicalStack;
@@ -76,11 +73,7 @@ public record GraphMaterial(Medium medium, @Nullable ResourceLocation id) {
         return switch (medium) {
             case ITEM -> false;
             case FLUID -> true;
-            case CHEMICAL -> ChemicalDisposal.canDiscard(new ChemicalStack(chemical(), 1));
+            case CHEMICAL -> MekChemicals.canDiscard(new ChemicalStack(chemical(), 1));
         };
-    }
-
-    public Tank newTank(LongSupplier capacity, long restoreLimit) {
-        return medium == Medium.CHEMICAL ? new ChemicalStore(capacity, restoreLimit, this::chemical) : new Tank(capacity, restoreLimit);
     }
 }

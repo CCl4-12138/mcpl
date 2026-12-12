@@ -4,7 +4,9 @@ import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphDefinition.Node;
+import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.LinePort;
+import java.util.function.LongSupplier;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,6 +25,12 @@ public final class GraphPortStorage {
     private final Map<Integer, List<Tank>> neighbors = new HashMap<>();
     private final Map<Integer, Tank> buffers = new HashMap<>();
     private int mappedCount;
+
+    /** 容量随装机变化，化学品库存另保留物料身份，供回收与辐射检查使用。 */
+    public static Tank newTank(GraphMaterial material, LongSupplier capacity, long restoreLimit) {
+        return material.medium() == GraphMaterial.Medium.CHEMICAL
+              ? new ChemicalStore(capacity, restoreLimit, material::chemical) : new Tank(capacity, restoreLimit);
+    }
 
     /** 从新运行图建立库存映射。只有连线两端都独占且物料明确时才允许绕开对外端口缓存。 */
     public void bind(GraphDefinition graph, BiFunction<Integer, String, Tank> tankAt) {
