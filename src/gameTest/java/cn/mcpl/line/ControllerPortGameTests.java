@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.external;
@@ -375,7 +376,7 @@ public final class ControllerPortGameTests {
         graph.tick(line, helper.getLevel());
         helper.assertTrue(pump.output().amount() == 0 && separator.input().amount() == 17,
               "Installing the downstream machine must resume transport without losing stock");
-        helper.assertTrue(pump.devices().forceStack(Type.PUMP, 0, 2, stack -> {}).equals("mcpl.ok.force_removed")
+        helper.assertTrue(pump.devices().forceStack(Type.PUMP, DeviceIdentity.BASE, 2, stack -> {}).equals("mcpl.ok.force_removed")
               && pump.input().capacity() == 0 && pump.output().capacity() == 0 && water.capacity() == saltTower.input().capacity(),
               "Removing the last pump must remove its share of the inlet capacity");
         helper.succeed();

@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.network.DebugLoadout;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
@@ -11,7 +12,6 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -150,7 +150,7 @@ public final class LineDebugGameTests {
         helper.assertTrue(line.deviceCount() == 0, "A stale debug request changed the controller");
 
         int factory = Type.ENRICHER.tierCount() - 1;
-        boolean large = Type.SEPARATOR.available(DeviceGroup.LARGE_VARIANT);
+        boolean large = Type.SEPARATOR.available(DeviceIdentity.LARGE);
         var empoweredSpeed = MekDevices.empoweredSpeed();
         var empoweredEnergy = MekDevices.empoweredEnergy();
         int reinforcedSpeed = empoweredSpeed == null ? 0 : Math.min(2, MekDevices.upgradeLimit(empoweredSpeed));
@@ -180,13 +180,13 @@ public final class LineDebugGameTests {
         var enricher = line.graph.nodes.get(11).devices().groups().iterator().next().spec();
         var separator = line.graph.nodes.get(3).devices().groups().iterator().next().spec();
         helper.assertTrue(reply.getInt("sequence") == request.sequence() && feedback.size() == 1
-              && line.deviceCount() == 12 && line.graph.towerCount() == 4 && pump.tier() == 0 && pump.filter()
-              && enricher.tier() == factory && separator.large() == large && (!large || line.deviceSlotsUsed() >= 18),
+              && line.deviceCount() == 12 && line.graph.towerCount() == 4 && pump.identity().factoryTier() == 0 && pump.filter()
+              && enricher.identity().factoryTier() == factory && separator.large() == large && (!large || line.deviceSlotsUsed() >= 18),
               "The menu did not install the requested tier, large device and standard fallback together");
         for (var spec : List.of(pump, enricher, separator)) {
             var type = MekDevices.type(spec.type());
-            int expectedSpeed = reinforcedSpeed > 0 && type.supports(spec.tier(), empoweredSpeed) ? reinforcedSpeed : 0;
-            int expectedEnergy = reinforcedEnergy > 0 && type.supports(spec.tier(), empoweredEnergy) ? reinforcedEnergy : 0;
+            int expectedSpeed = reinforcedSpeed > 0 && type.supports(spec.identity(), empoweredSpeed) ? reinforcedSpeed : 0;
+            int expectedEnergy = reinforcedEnergy > 0 && type.supports(spec.identity(), empoweredEnergy) ? reinforcedEnergy : 0;
             helper.assertTrue(spec.empoweredSpeed() == expectedSpeed && spec.empoweredEnergy() == expectedEnergy
                   && spec.speed() == (expectedSpeed > 0 ? Upgrade.SPEED.getMax() : 1)
                   && spec.energy() == (expectedEnergy > 0 ? Upgrade.ENERGY.getMax() : 1),

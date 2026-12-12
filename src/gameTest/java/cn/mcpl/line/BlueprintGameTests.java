@@ -334,7 +334,7 @@ public final class BlueprintGameTests {
         helper.assertTrue(crusher.installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
               "Could not insert the crusher's factory installer");
         runInstallerBatch(crusher.installers);
-        helper.assertTrue(crusher.devices.groups().iterator().next().spec().tier() == 1
+        helper.assertTrue(crusher.devices.groups().iterator().next().spec().identity().factoryTier() == 1
               && crusher.input.capacity() == 3L * Items.BAMBOO.getDefaultMaxStackSize(), "Could not upgrade the crusher to a three-lane factory");
         var chamber = line.graph.nodes.get(5);
         var group = chamber.devices().groups().iterator().next();

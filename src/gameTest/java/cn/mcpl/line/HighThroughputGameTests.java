@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
@@ -10,7 +11,6 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
@@ -67,7 +67,7 @@ public final class HighThroughputGameTests {
         helper.assertTrue(MekDevices.stepCost(Type.ENRICHER, Type.ENRICHER.spec(8, ordinaryEnergy, false, false))
               == energyContainer.getEnergyPerTick(), "The ordinary offset must match the native 8 Speed and 16 Energy case");
         for (Type type : DeviceBay.NODE_TYPES) {
-            for (int tier = 0; tier <= DeviceGroup.ADVANCED_PUMP_VARIANT; tier++) {
+            for (var tier : type.identities()) {
                 if (!type.available(tier)) continue;
                 var nativeBlock = ((BlockItem) type.item(tier)).getBlock();
                 var nativeTile = (TileEntityMekanism) ((EntityBlock) nativeBlock).newBlockEntity(BlockPos.ZERO, nativeBlock.defaultBlockState());
@@ -82,7 +82,7 @@ public final class HighThroughputGameTests {
                 if (energy > 0) nativeTile.getComponent().addUpgrades(Upgrade.ENERGY, energy);
                 if (reinforcedSpeed > 0) nativeTile.getComponent().addUpgrades(empoweredSpeed, reinforcedSpeed);
                 if (reinforcedEnergy > 0) nativeTile.getComponent().addUpgrades(empoweredEnergy, reinforcedEnergy);
-                var spec = type.spec(speed, energy, false, false).withTier(tier).withEmpowered(reinforcedSpeed, reinforcedEnergy);
+                var spec = type.spec(speed, energy, false, false).withIdentity(tier).withEmpowered(reinforcedSpeed, reinforcedEnergy);
                 String kind = type + " tier " + tier;
                 for (var container : nativeTile.getEnergyContainers(null)) {
                     if (!(container instanceof mekanism.common.capabilities.energy.MachineEnergyContainer<?> machineEnergy)) continue;
@@ -126,7 +126,7 @@ public final class HighThroughputGameTests {
         helper.assertTrue(limit == Upgrade.ENERGY.getMax() && limit == MekDevices.upgradeLimit(Upgrade.SPEED),
               "The controller must use the installed addon's upgrade limit");
         for (Type type : DeviceBay.NODE_TYPES) {
-            for (int tier = 0; tier <= DeviceGroup.ADVANCED_PUMP_VARIANT; tier++) {
+            for (var tier : type.identities()) {
                 if (!type.available(tier)) continue;
                 for (int level : new int[]{0, 8, 16, 32}) {
                     if (level <= limit) verifyUnleashedDevice(helper, type, tier, level, level);
@@ -134,31 +134,31 @@ public final class HighThroughputGameTests {
                 if (limit >= 16) verifyUnleashedDevice(helper, type, tier, 8, 16);
             }
         }
-        if (Type.SEPARATOR.available(DeviceGroup.LARGE_VARIANT) && limit >= 32) {
-            int large = DeviceGroup.LARGE_VARIANT;
+        if (Type.SEPARATOR.available(DeviceIdentity.LARGE) && limit >= 32) {
+            var large = DeviceIdentity.LARGE;
             long operations = 128L << 32;
             for (var type : List.of(Type.SEPARATOR, Type.INFUSER, Type.ROTARY, Type.PIGMENT_MIXER)) {
-                helper.assertTrue(MekDevices.immediateOperations(type.spec(32, 0, false, false).withTier(large)) == operations,
+                helper.assertTrue(MekDevices.immediateOperations(type.spec(32, 0, false, false).withIdentity(large)) == operations,
                       type + " lost theoretical operations above int range");
             }
-            helper.assertTrue(MekDevices.solarParallelism(Type.ACTIVATOR.spec(32, 0, false, false).withTier(large)) == 1L << 32,
+            helper.assertTrue(MekDevices.solarParallelism(Type.ACTIVATOR.spec(32, 0, false, false).withIdentity(large)) == 1L << 32,
                   "The large solar activator must retain all theoretical channels");
             helper.assertTrue(!Type.NUCLEOSYNTHESIZER.supports(large, Upgrade.SPEED) && !Type.NUCLEOSYNTHESIZER.supports(large, Upgrade.ENERGY)
-                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withTier(large), 400) == 64,
+                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withIdentity(large), 400) == 64,
                   "The large nucleosynthesizer only supports muffling and keeps its fixed channels");
         }
         helper.succeed();
     }
 
-    private static void verifyUnleashedDevice(GameTestHelper helper, Type type, int tier, int requestedSpeed, int requestedEnergy) {
+    private static void verifyUnleashedDevice(GameTestHelper helper, Type type, DeviceIdentity tier, int requestedSpeed, int requestedEnergy) {
         var block = ((BlockItem) type.item(tier)).getBlock();
         var tile = (TileEntityMekanism) ((EntityBlock) block).newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
-        var base = type.spec(0, 0, false, false).withTier(tier);
+        var base = type.spec(0, 0, false, false).withIdentity(tier);
         int speed = tile.supportsUpgrade(Upgrade.SPEED) ? requestedSpeed : 0;
         int energy = tile.supportsUpgrade(Upgrade.ENERGY) ? requestedEnergy : 0;
         if (speed != 0) tile.getComponent().addUpgrades(Upgrade.SPEED, speed);
         if (energy != 0) tile.getComponent().addUpgrades(Upgrade.ENERGY, energy);
-        var spec = type.spec(speed, energy, false, false).withTier(tier);
+        var spec = type.spec(speed, energy, false, false).withIdentity(tier);
         String device = type + " tier " + tier + ", Speed " + speed + ", Energy " + energy;
         helper.assertTrue(type.valid(spec), device + " could not use its native upgrades");
         long storage = type.capacity(base);
@@ -171,8 +171,8 @@ public final class HighThroughputGameTests {
                   && MekDevices.pumpOperations(spec) == (ticks < 0 ? 1L - ticks : 1), device + " pump batch differs from the native timing");
         } else if (tile instanceof mekanism.common.tile.prefab.TileEntityProgressMachine<?> || tile instanceof TileEntityFactory<?>) {
             int baseTicks = TileEntityElectricMachine.BASE_TICKS_REQUIRED;
-            boolean singleOperation = tier == 0 && (type == Type.ENRICHER || type == Type.CRUSHER || type == Type.SMELTER || type == Type.OXIDIZER);
-            int operations = type == Type.NUCLEOSYNTHESIZER && tier == DeviceGroup.LARGE_VARIANT ? 64
+            boolean singleOperation = tier.base() && (type == Type.ENRICHER || type == Type.CRUSHER || type == Type.SMELTER || type == Type.OXIDIZER);
+            int operations = type == Type.NUCLEOSYNTHESIZER && tier.large() ? 64
                   : singleOperation ? 1 : MekanismUtils.getOperationsPerTick(tile, baseTicks, 1);
             helper.assertTrue(MekDevices.progressPeriod(spec, baseTicks) == MekanismUtils.getTicks(tile, baseTicks)
                   && MekDevices.progressOperations(spec, baseTicks) == operations,
@@ -263,11 +263,11 @@ public final class HighThroughputGameTests {
               && restored.battery.stored() == stored - operations * cost, "Reloaded pump must settle the affordable operations without consuming water");
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         var devices = reloaded.devices();
-        helper.assertTrue(devices.forceStack(type, 0, 1, returned::set).equals("mcpl.error.remove_buffer")
+        helper.assertTrue(devices.forceStack(type, DeviceIdentity.BASE, 1, returned::set).equals("mcpl.error.remove_buffer")
               && returned.get().isEmpty(), "Removing the last pump must protect its retained material");
         reloaded.input().extract(reloaded.input().amount(), false);
         reloaded.output().extract(reloaded.output().amount(), false);
-        helper.assertTrue(devices.forceStack(type, 0, 1, returned::set).equals("mcpl.ok.force_removed") && returned.get().is(type.item())
+        helper.assertTrue(devices.forceStack(type, DeviceIdentity.BASE, 1, returned::set).equals("mcpl.ok.force_removed") && returned.get().is(type.item())
               && devices.withdrawable(type, Upgrade.SPEED) == 32 && devices.withdrawable(type, Upgrade.ENERGY) == 32,
               "Removing the pump must return the full upgrade counts to the shared slots");
         helper.succeed();
@@ -275,7 +275,7 @@ public final class HighThroughputGameTests {
 
     @GameTest(template = "internal_test")
     public static void unleashedLargeMachinesSettleMaterialAndPowerLimitedBatches(GameTestHelper helper) {
-        int large = DeviceGroup.LARGE_VARIANT;
+        var large = DeviceIdentity.LARGE;
         if (!ModList.get().isLoaded("mekanism_unleashed") || !Type.SEPARATOR.available(large) || Upgrade.SPEED.getMax() < 32) {
             helper.succeed();
             return;
@@ -293,7 +293,7 @@ public final class HighThroughputGameTests {
             line.replaceGraph(new GraphDefinition("Large throughput", List.of(definition), List.of()));
             var node = line.graph.nodes.get(1);
             var type = machine.device();
-            var spec = type.spec(32, 32, false, false).withTier(large);
+            var spec = type.spec(32, 32, false, false).withIdentity(large);
             var devices = node.devices();
             helper.assertTrue(devices.installShared(MekMachineItems.withUpgrades(spec, 1), 1, type).equals("mcpl.ok.installed")
                   && devices.planNodeAllocations(type, List.of(new UpgradeTarget(Upgrade.SPEED, 1, 32),
@@ -332,7 +332,7 @@ public final class HighThroughputGameTests {
 
     @GameTest(template = "internal_test")
     public static void largeEquipmentUsesNativeVariantsAndSharedControllerSlots(GameTestHelper helper) {
-        int large = DeviceGroup.LARGE_VARIANT;
+        var large = DeviceIdentity.LARGE;
         boolean loaded = ModList.get().isLoaded("mekmm");
         var variants = Set.of(Type.SEPARATOR, Type.ROTARY, Type.ACTIVATOR, Type.INFUSER, Type.PIGMENT_MIXER, Type.NUCLEOSYNTHESIZER);
         for (Type type : Type.values()) {
@@ -344,20 +344,20 @@ public final class HighThroughputGameTests {
             }
         }
         if (loaded) {
-            var separator = Type.SEPARATOR.spec(0, 0, false, false).withTier(large);
+            var separator = Type.SEPARATOR.spec(0, 0, false, false).withIdentity(large);
             helper.assertTrue(MekDevices.immediateOperations(separator) == 4
-                  && (MekDevices.empoweredSpeed() != null || MekDevices.immediateOperations(Type.SEPARATOR.spec(2, 0, false, false).withTier(large)) == 32),
+                  && (MekDevices.empoweredSpeed() != null || MekDevices.immediateOperations(Type.SEPARATOR.spec(2, 0, false, false).withIdentity(large)) == 32),
                   "Large separator must follow its native Speed upgrade curve");
             helper.assertTrue(Type.ACTIVATOR.supports(large, Upgrade.SPEED) && !Type.ACTIVATOR.supports(0, Upgrade.SPEED)
-                  && (MekDevices.empoweredSpeed() != null || MekDevices.solarParallelism(Type.ACTIVATOR.spec(2, 0, false, false).withTier(large)) == 4)
-                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withTier(large), 1_000) == 64,
+                  && (MekDevices.empoweredSpeed() != null || MekDevices.solarParallelism(Type.ACTIVATOR.spec(2, 0, false, false).withIdentity(large)) == 4)
+                  && MekDevices.progressOperations(Type.NUCLEOSYNTHESIZER.spec(0, 0, false, false).withIdentity(large), 1_000) == 64,
                   "The large activator and nucleosynthesizer must keep their native processing differences");
             withDeviceLimits(3, 10, () -> verifyLargeEquipment(helper, large));
         }
         helper.succeed();
     }
 
-    private static void verifyLargeEquipment(GameTestHelper helper, int large) {
+    private static void verifyLargeEquipment(GameTestHelper helper, DeviceIdentity large) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, "ethene");
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -398,7 +398,7 @@ public final class HighThroughputGameTests {
         helper.assertTrue(!restored.frozen() && restored.deviceCount() == 4 && restored.deviceSlotsUsed() == 10
               && restored.graph.nodes.get(3).input().amount() == 182, "The large variant and weighted limits must survive reloading");
         menu.setCarried(ItemStack.EMPTY);
-        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 2, large | LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 2, cn.mcpl.core.DeviceSlot.encode(large) | LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
               && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 24_024_000,
               "Taking half the large stack must return a large block and release exactly four controller slots");
@@ -407,7 +407,7 @@ public final class HighThroughputGameTests {
     @GameTest(template = "internal_test")
     public static void fixedRecipesProcessPastTheOldControllerBudget(GameTestHelper helper) {
         var type = Type.SEPARATOR;
-        if (!type.available(DeviceGroup.LARGE_VARIANT)) {
+        if (!type.available(DeviceIdentity.LARGE)) {
             helper.succeed();
             return;
         }
@@ -420,7 +420,7 @@ public final class HighThroughputGameTests {
         int machines = 9;
         int speed = 8;
         int operations = 73_728;
-        var device = MekMachineItems.withUpgrades(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT), machines);
+        var device = MekMachineItems.withUpgrades(type.spec(speed, 8, false, false).withIdentity(DeviceIdentity.LARGE), machines);
         helper.assertTrue(bay.installShared(device, machines, type).equals("mcpl.ok.installed")
               && bay.planNodeAllocation(type, machines, Upgrade.SPEED, speed).equals("mcpl.ok.maintained")
               && bay.planNodeAllocation(type, machines, Upgrade.ENERGY, 8).equals("mcpl.ok.maintained"),
@@ -432,7 +432,7 @@ public final class HighThroughputGameTests {
         reactor.tanks().get(GraphRecipes.FLUID_IN).insert(1_000, false);
         separator.input().insert(2L * operations, false);
         line.battery.add(line.battery.capacity(), false);
-        long cost = MekDevices.separatorStepCost(type.spec(speed, 8, false, false).withTier(DeviceGroup.LARGE_VARIANT),
+        long cost = MekDevices.separatorStepCost(type.spec(speed, 8, false, false).withIdentity(DeviceIdentity.LARGE),
               2 * ChemicalUtil.hydrogenEnergyDensity());
         long initialEnergy = line.battery.stored();
         var level = helper.getLevel();
@@ -454,7 +454,7 @@ public final class HighThroughputGameTests {
 
     @GameTest(template = "internal_test")
     public static void largeSolarEquipmentWorksWithPartiallyCoveredPanels(GameTestHelper helper) {
-        int large = DeviceGroup.LARGE_VARIANT;
+        var large = DeviceIdentity.LARGE;
         var type = Type.ACTIVATOR;
         if (!type.available(large)) {
             helper.succeed();

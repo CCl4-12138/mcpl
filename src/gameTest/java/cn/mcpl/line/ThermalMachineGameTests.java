@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.draftNode;
 import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
@@ -12,7 +13,6 @@ import static cn.mcpl.line.tower.TowerTestAccess.putTower;
 import cn.mcpl.line.tower.TowerTestAccess.TowerFixture;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
@@ -339,7 +339,7 @@ public final class ThermalMachineGameTests {
     @GameTest(template = "internal_test")
     public static void advancedPumpUsesNativeYieldAndOptionalMembrane(GameTestHelper helper) {
         var level = helper.getLevel();
-        int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
+        var variant = DeviceIdentity.ADVANCED_PUMP;
         var choices = GraphRecipes.choices(level, GraphDefinition.Machine.PUMP);
         var membraneRecipes = choices.stream().filter(choice -> GraphRecipes.isMembranePumpRecipe(choice.id())).toList();
         var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
@@ -356,7 +356,7 @@ public final class ThermalMachineGameTests {
         var water = material(Medium.FLUID, "minecraft:water");
         var heavy = material(Medium.FLUID, "mekanism:heavy_water");
         var standard = Type.PUMP.spec(0, 0, true, false);
-        var advanced = standard.withTier(variant);
+        var advanced = standard.withIdentity(variant);
         line.replaceGraph(new GraphDefinition("Mixed pumps", List.of(external(1, true, water, "left", 10, 40),
               graphMachine(2, GraphDefinition.Machine.PUMP, GraphRecipes.FILTERED_PUMP.toString(), water, heavy, 80, 40)),
               List.of(new GraphDefinition.Link(1, 2))));
@@ -396,8 +396,8 @@ public final class ThermalMachineGameTests {
         var conversion = restored.graph.nodes.get(2);
         helper.assertTrue(conversion.execution().recipe().equals(recipe.toString())
               && restored.graph.nodes.get(3).definition().externalPort().material().equals(output), "The inlet must infer the correct membrane recipe and fuel");
-        int variant = DeviceGroup.ADVANCED_PUMP_VARIANT;
-        var bare = Type.PUMP.spec(0, 0, false, false).withTier(variant);
+        var variant = DeviceIdentity.ADVANCED_PUMP;
+        var bare = Type.PUMP.spec(0, 0, false, false).withIdentity(variant);
         var fitted = MekDevices.withUpgrade(bare, upgrade, 1);
         helper.assertTrue(MekMachineItems.read(MekMachineItems.withUpgrades(fitted, 1)).spec().equals(fitted), "A membrane-equipped item must be normalized correctly");
         helper.assertTrue(conversion.devices().installShared(MekMachineItems.withUpgrades(fitted, 1), 1, Type.PUMP).equals("mcpl.ok.installed"),

@@ -116,7 +116,7 @@ final class ControllerMenuSnapshot {
     private static void putGroups(CompoundTag view, DeviceBay bay) {
         ListTag groups = new ListTag();
         for (var group : bay.groups()) {
-            CompoundTag entry = DeviceSpecSaves.write(group.spec());
+            CompoundTag entry = DeviceSpecSaves.menuEntry(group.spec());
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entry.putInt("idle", group.idle());

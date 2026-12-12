@@ -47,7 +47,7 @@ public final class CompatibilityGameTests {
         verifyReleaseFixture(helper, release + "/devices.nbt", (line, label) -> {
             var crusher = inspectNode(line, 4);
             var bay = crusher.devices();
-            var group = bay.groups().stream().filter(candidate -> candidate.spec().tier() == 1).findFirst().orElseThrow();
+            var group = bay.groups().stream().filter(candidate -> candidate.spec().identity().factoryTier() == 1).findFirst().orElseThrow();
             var target = bay.allocation(Upgrade.SPEED);
             var batch = group.batch();
             helper.assertTrue(bay.count() == 3 && bay.allocated(Type.CRUSHER, Upgrade.SPEED) == 2
@@ -132,7 +132,10 @@ public final class CompatibilityGameTests {
             verifyRestored(helper, placed, "placing the packed item", verify);
 
             var reloaded = placeController(helper, new BlockPos(2, 1, 1));
-            reloaded.loadWithComponents(placed.saveWithFullMetadata(registry), registry);
+            var current = placed.saveWithFullMetadata(registry);
+            helper.assertTrue(fixture.getCompound("block").getCompound("mcpl_state").getInt("version") == 12
+                  && current.getCompound("mcpl_state").getInt("version") == 13, "Expected format 12 to 13 migration");
+            reloaded.loadWithComponents(current, registry);
             verifyRestored(helper, reloaded, "saving and loading again", verify);
 
             verifyBlueprintImport(helper, source, fixture.getString("blueprint"));

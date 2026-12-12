@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.draftNode;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
@@ -15,7 +16,6 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
@@ -427,19 +427,19 @@ public final class MachineRecipeGameTests {
 
     @GameTest(template = "internal_test")
     public static void nucleosynthesizerUsesRecipeDurationAndResumesAfterPowerLoss(GameTestHelper helper) {
-        verifyNucleosynthesis(helper, 0, 1);
+        verifyNucleosynthesis(helper, DeviceIdentity.BASE, 1);
         helper.succeed();
     }
 
     @GameTest(template = "internal_test")
     public static void largeNucleosynthesizerRunsParallelSynthesisAndRestoresTheBatch(GameTestHelper helper) {
-        if (Type.NUCLEOSYNTHESIZER.available(DeviceGroup.LARGE_VARIANT)) {
-            verifyNucleosynthesis(helper, DeviceGroup.LARGE_VARIANT, 2);
+        if (Type.NUCLEOSYNTHESIZER.available(DeviceIdentity.LARGE)) {
+            verifyNucleosynthesis(helper, DeviceIdentity.LARGE, 2);
         }
         helper.succeed();
     }
 
-    private static void verifyNucleosynthesis(GameTestHelper helper, int tier, int operations) {
+    private static void verifyNucleosynthesis(GameTestHelper helper, DeviceIdentity tier, int operations) {
         var level = helper.getLevel();
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());

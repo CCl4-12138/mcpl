@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
@@ -56,21 +57,21 @@ public final class EquipmentMaintenanceGameTests {
               && machine.input.capacity() == 5 * base && machine.output.capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
         machine.input.insert(4 * base, false);
         machine.output.insert(4 * base, false);
-        var factory = machine.devices.groups().stream().filter(group -> group.spec().tier() == 1).findFirst().orElseThrow();
+        var factory = machine.devices.groups().stream().filter(group -> group.spec().identity().factoryTier() == 1).findFirst().orElseThrow();
         factory.setBatch(Batch.start(Work.pair(machine.input, 3, machine.output, 4), 3, 200, 1));
         helper.assertTrue(factory.batch() != null, "Could not reserve a running factory batch");
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         var detail = new java.util.concurrent.atomic.AtomicReference<net.minecraft.network.chat.Component>();
-        helper.assertTrue(machine.devices.forceStack(type, 0, 2, false, cursor::set, detail::set).equals("mcpl.error.remove_buffer")
+        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, false, cursor::set, detail::set).equals("mcpl.error.remove_buffer")
               && detail.get() != null && cursor.get().isEmpty() && machine.devices.count() == 3
               && machine.input.amount() == 4 * base - 9 && machine.output.amount() == 4 * base && machine.output.reserved() == 12,
               "An overflowing tank must explain the refusal without changing equipment, stock or reservations");
         machine.input.extract(base - 9, false);
-        helper.assertTrue(machine.devices.forceStack(type, 0, 2, cursor::set).equals("mcpl.error.remove_buffer")
+        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.error.remove_buffer")
               && cursor.get().isEmpty() && machine.output.amount() == 4 * base,
               "Enough input room must not bypass the check for occupied and reserved output space");
         machine.output.extract(base + 12, false);
-        helper.assertTrue(machine.devices.forceStack(type, 0, 2, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().getCount() == 2
               && machine.input.capacity() == 3 * base && machine.output.insert(1, false) == 0,
               "Removing ordinary machines must lower capacity and block further insertion");
@@ -109,14 +110,14 @@ public final class EquipmentMaintenanceGameTests {
         long oldCapacity = line.battery.capacity();
         line.battery.add(oldCapacity, false);
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.error.remove_buffer")
+        helper.assertTrue(bay.forceStack(Type.PUMP, DeviceIdentity.BASE, 3, cursor::set).equals("mcpl.error.remove_buffer")
               && input.amount() == 200 && output.amount() == 5 && output.reserved() == 2 && bay.count() == 3
               && cursor.get().isEmpty() && line.battery.stored() == oldCapacity, "Rejected removal changed stock, progress, or energy");
         helper.assertTrue(group.batch().cancel() && input.amount() == 300, "Could not cancel the fixture's remaining work");
         group.setBatch(null);
         input.extract(300, false);
         output.extract(5, false);
-        helper.assertTrue(bay.forceStack(Type.PUMP, 0, 3, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(bay.forceStack(Type.PUMP, DeviceIdentity.BASE, 3, cursor::set).equals("mcpl.ok.force_removed")
               && bay.groups().isEmpty() && !bay.upgradeMaintenancePending()
               && input.capacity() == 0 && output.capacity() == 0 && input.amount() == 0 && output.amount() == 0 && output.reserved() == 0
               && oldCapacity > line.battery.capacity() && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY
@@ -134,7 +135,7 @@ public final class EquipmentMaintenanceGameTests {
         line.battery.add(1, false);
         long protectedEnergy = line.battery.stored();
         helper.assertTrue(!ChemicalDisposal.canDiscard(waste) && protectedGroup.batch() != null
-              && bay.forceStack(Type.PUMP, 0, 1, cursor::set).equals("mcpl.error.protected_material") && cursor.get().isEmpty()
+              && bay.forceStack(Type.PUMP, DeviceIdentity.BASE, 1, cursor::set).equals("mcpl.error.protected_material") && cursor.get().isEmpty()
               && protectedGroup.batch().remaining() == 1 && output.reserved() == 1 && waste.amount() == 4
               && protectedEnergy > LineBlockEntity.BASE_CAPACITY && line.battery.stored() == protectedEnergy,
               "Rejected force removal changed a protected batch or drained energy");
@@ -160,10 +161,10 @@ public final class EquipmentMaintenanceGameTests {
         line.loadWithComponents(saved, registries);
         var restored = line.graph.nodes.get(2).devices();
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restored.forceStack(type, 0, 1, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(restored.forceStack(type, DeviceIdentity.BASE, 1, cursor::set).equals("mcpl.ok.force_removed")
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0.25"),
               "Stack removal discarded fractional energy that fit");
-        helper.assertTrue(restored.forceStack(type, 1, 1, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(restored.forceStack(type, DeviceIdentity.standard(1), 1, cursor::set).equals("mcpl.ok.force_removed")
               && line.battery.stored() == LineBlockEntity.BASE_CAPACITY
               && line.saveCustomOnly(registries).getCompound("mcpl_state").getString("energy_fraction").equals("0"),
               "Stack removal failed to discard the fractional excess at capacity");
@@ -203,7 +204,7 @@ public final class EquipmentMaintenanceGameTests {
               && bay.allocated(type, Upgrade.SPEED) == 8 && bay.allocated(type, Upgrade.ENERGY) == 12
               && bay.withdrawable(type, Upgrade.SPEED) == 5, "Changing coverage affected the other grade or upgrade kind");
 
-        var running = bay.groups().stream().filter(group -> group.spec().tier() == 1 && group.spec().energy() == 2).findFirst().orElseThrow();
+        var running = bay.groups().stream().filter(group -> group.spec().identity().factoryTier() == 1 && group.spec().energy() == 2).findFirst().orElseThrow();
         machine.input().insert(3L * running.count(), false);
         running.setBatch(Batch.start(Work.pair(machine.input(), 1, machine.output(), 1), running.count() * 3, 10, 1));
         helper.assertTrue(running.batch() != null && bay.planNodeAllocation(type, 0, Upgrade.ENERGY, 0).equals("mcpl.ok.queued"),
@@ -212,13 +213,13 @@ public final class EquipmentMaintenanceGameTests {
         int retiredSpeed = 0;
         int retiredEnergy = 0;
         for (var group : bay.groups()) {
-            if (group.spec().tier() != 1) continue;
+            if (group.spec().identity().factoryTier() != 1) continue;
             retiredSpeed += group.spec().speed() * group.count();
             retiredEnergy += group.spec().energy() * group.count();
         }
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         restored.battery.add(restored.battery.capacity(), false);
-        helper.assertTrue(bay.forceStack(type, 1, 15, cursor::set).equals("mcpl.ok.force_removed"),
+        helper.assertTrue(bay.forceStack(type, DeviceIdentity.standard(1), 15, cursor::set).equals("mcpl.ok.force_removed"),
               "Factory retrieval did not remove all configurations in the selected grade");
         var returned = cursor.get();
         helper.assertTrue(!bay.upgradeMaintenancePending() && returned.is(type.item(1)) && returned.getCount() == 15
@@ -266,7 +267,7 @@ public final class EquipmentMaintenanceGameTests {
         helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 8
               && buildView(menu).getString("result").equals("mcpl.error.device_limit"),
               "A full controller must reject installation with the specific device limit message");
-        helper.assertTrue(rotary.forceStack(Type.ROTARY, 0, remaining, ignored -> {}).equals("mcpl.ok.force_removed"),
+        helper.assertTrue(rotary.forceStack(Type.ROTARY, DeviceIdentity.BASE, remaining, ignored -> {}).equals("mcpl.ok.force_removed"),
               "Could not reopen three device slots for the cursor test");
         command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(rotary.count() == remaining && menu.getCarried().getCount() == 5
@@ -370,12 +371,12 @@ public final class EquipmentMaintenanceGameTests {
                 restored.loadWithComponents(saved, registries);
                 var reloaded = restored.graph.nodes.get(2);
                 helper.assertTrue(!restored.frozen() && restored.deviceCount() == 6 && reloaded.input().amount() == 17
-                      && reloaded.devices().deviceSlotsRemaining(0) == 0, "A lower limit must leave existing equipment and stock intact");
+                      && reloaded.devices().deviceSlotsRemaining(DeviceIdentity.BASE) == 0, "A lower limit must leave existing equipment and stock intact");
                 var stack = new ItemStack(type.item());
                 helper.assertTrue(reloaded.devices().installShared(stack, 1, type).equals("mcpl.error.device_limit")
-                      && reloaded.devices().forceStack(type, 0, 6, true, ignored -> {}).equals("mcpl.ok.force_removed")
+                      && reloaded.devices().forceStack(type, DeviceIdentity.BASE, 6, true, ignored -> {}).equals("mcpl.ok.force_removed")
                       && reloaded.devices().installShared(stack, 1, type).equals("mcpl.error.node_device_limit")
-                      && reloaded.devices().forceStack(type, 0, 3, true, ignored -> {}).equals("mcpl.ok.force_removed")
+                      && reloaded.devices().forceStack(type, DeviceIdentity.BASE, 3, true, ignored -> {}).equals("mcpl.ok.force_removed")
                       && reloaded.devices().installShared(stack, 1, type).equals("mcpl.ok.installed"),
                       "The controller must resume admitting devices below both configured limits");
             });
@@ -412,7 +413,7 @@ public final class EquipmentMaintenanceGameTests {
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
         var restoredBay = restored.graph.nodes.get(2).devices();
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
-        helper.assertTrue(restoredBay.forceStack(Type.PUMP, 0, 70, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(restoredBay.forceStack(Type.PUMP, DeviceIdentity.BASE, 70, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().is(Type.PUMP.item()) && cursor.get().getCount() == cursor.get().getMaxStackSize(),
               "The cursor did not receive exactly one legal item stack");
         helper.setBlock(origin, Blocks.AIR);
@@ -425,13 +426,13 @@ public final class EquipmentMaintenanceGameTests {
               && remaining.batch().state().buckets().getOrDefault(1, 0) == 3 && reloadedPump.output().reserved() == 6
               && reloadedPump.input().amount() == 3_700,
               "Retrieval discarded the surviving machines' progress or corrupted reservations");
-        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.error.remove_buffer"),
+        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, DeviceIdentity.BASE, 6, cursor::set).equals("mcpl.error.remove_buffer"),
               "The final machines must keep their stock and running batch when removal would leave zero storage");
         remaining.batch().advance(6, 1);
         remaining.setBatch(null);
         reloadedPump.input().extract(reloadedPump.input().amount(), false);
         reloadedPump.output().extract(reloadedPump.output().amount(), false);
-        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, 0, 6, cursor::set).equals("mcpl.ok.force_removed")
+        helper.assertTrue(reloadedPump.devices().forceStack(Type.PUMP, DeviceIdentity.BASE, 6, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().getCount() == 6 && reloadedPump.devices().groups().isEmpty() && reloadedPump.output().reserved() == 0,
               "The remaining machines did not come off on the next click");
         helper.succeed();

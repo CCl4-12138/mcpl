@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceSlot;
 import static cn.mcpl.line.menu.LineMenu.DASHBOARD_MOVE;
 import static cn.mcpl.line.menu.LineMenu.GRAPH_TARGET;
 import static cn.mcpl.line.menu.LineMenu.NODE_MOVE;
@@ -138,7 +139,7 @@ final class ControllerInventory {
             }
         }
         if (type.installerSource(stack) >= 0) return moveInstaller(player, true, target, source.index);
-        return type.tierOf(stack) < 0 ? null : installMachine(target, 0, source.index);
+        return type.identityOf(stack) == null ? null : installMachine(target, 0, source.index);
     }
 
     private void quickMovePort(Slot source, GraphRuntime.NodeState state, GraphDefinition.Port port) {
@@ -160,10 +161,11 @@ final class ControllerInventory {
         Slot slot = inventorySlot(source);
         ItemStack stack = sourceStack(slot);
         var bay = node.devices();
-        int tier = type.tierOf(stack);
-        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining(tier)) : count;
+        var identity = type.identityOf(stack);
+        if (identity == null) return INVALID_SLOT;
+        int installed = count == 0 ? Math.min(stack.getCount(), bay.deviceSlotsRemaining(identity)) : count;
         if (count == 0 && !stack.isEmpty() && installed == 0) {
-            return Feedback.atNode(bay.installLimit(tier, 1), node.definition().id());
+            return Feedback.atNode(bay.installLimit(identity, 1), node.definition().id());
         }
         String status = bay.installShared(stack, installed, type);
         if (status.equals("mcpl.ok.installed")) consume(slot, stack, installed);
@@ -173,12 +175,13 @@ final class ControllerInventory {
     Feedback removeMachine(Player player, int target, int count, int settings) {
         var node = nodeAt(target);
         Type type = machineType(node);
-        int tier = settings & ~(REMOVE_HALF | REMOVE_TO_BACKPACK);
+        var identity = DeviceSlot.decode(settings & ~(REMOVE_HALF | REMOVE_TO_BACKPACK));
+        if (identity == null) return INVALID_SLOT;
         boolean half = (settings & REMOVE_HALF) != 0;
         boolean toBackpack = (settings & REMOVE_TO_BACKPACK) != 0;
-        if (type == null || !type.available(tier) || !menu.getCarried().isEmpty() || half && toBackpack) return INVALID_SLOT;
+        if (type == null || !type.available(identity) || !menu.getCarried().isEmpty() || half && toBackpack) return INVALID_SLOT;
         var detail = new AtomicReference<Component>();
-        String status = node.devices().forceStack(type, tier, count, half, menu::setCarried, detail::set,
+        String status = node.devices().forceStack(type, identity, count, half, menu::setCarried, detail::set,
               toBackpack ? ItemPlan.backpack(player.getInventory()) : null);
         return Feedback.atNode(status, node.definition().id(), detail.get());
     }

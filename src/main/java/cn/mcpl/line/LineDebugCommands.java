@@ -1,9 +1,9 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.network.DebugLoadout;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.config.McplConfig;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
@@ -93,7 +93,7 @@ public final class LineDebugCommands {
             if (node.devices() == null) continue;
             Type type = node.definition().machine().device();
             maxFactoryTier = Math.max(maxFactoryTier, type.tierCount() - 1);
-            large |= type.available(DeviceGroup.LARGE_VARIANT);
+            large |= type.available(DeviceIdentity.LARGE);
         }
         return new Options(maxFactoryTier, large, empoweredLimit(MekDevices.empoweredSpeed()), empoweredLimit(MekDevices.empoweredEnergy()));
     }
@@ -159,20 +159,20 @@ public final class LineDebugCommands {
     private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, DebugLoadout loadout) {
         Type type = node.definition().machine().device();
         boolean membrane = GraphRecipes.usesMembrane(node.execution());
-        int tier = Math.min(loadout.factoryTier(), type.tierCount() - 1);
-        if (membrane) tier = DeviceGroup.ADVANCED_PUMP_VARIANT;
-        else if (loadout.preferLarge() && type.available(DeviceGroup.LARGE_VARIANT)) tier = DeviceGroup.LARGE_VARIANT;
-        int installed = Math.min(loadout.count(), bay.deviceSlotsRemaining(tier));
+        var identity = DeviceIdentity.standard(Math.min(loadout.factoryTier(), type.tierCount() - 1));
+        if (membrane) identity = DeviceIdentity.ADVANCED_PUMP;
+        else if (loadout.preferLarge() && type.available(DeviceIdentity.LARGE)) identity = DeviceIdentity.LARGE;
+        int installed = Math.min(loadout.count(), bay.deviceSlotsRemaining(identity));
         if (installed == 0) {
-            report.accept(failure(node, bay.installLimit(tier, 1)));
+            report.accept(failure(node, bay.installLimit(identity, 1)));
             return 0;
         }
-        int empoweredSpeed = loadout.empoweredSpeed() > 0 && type.supports(tier, MekDevices.empoweredSpeed()) ? loadout.empoweredSpeed() : 0;
-        int empoweredEnergy = loadout.empoweredEnergy() > 0 && type.supports(tier, MekDevices.empoweredEnergy()) ? loadout.empoweredEnergy() : 0;
+        int empoweredSpeed = loadout.empoweredSpeed() > 0 && type.supports(identity, MekDevices.empoweredSpeed()) ? loadout.empoweredSpeed() : 0;
+        int empoweredEnergy = loadout.empoweredEnergy() > 0 && type.supports(identity, MekDevices.empoweredEnergy()) ? loadout.empoweredEnergy() : 0;
         int speed = empoweredSpeed > 0 ? MekDevices.upgradeLimit(Upgrade.SPEED) : loadout.speed();
         int energy = empoweredEnergy > 0 ? MekDevices.upgradeLimit(Upgrade.ENERGY) : loadout.energy();
-        var spec = type.spec(type.supports(tier, Upgrade.SPEED) ? speed : 0, type.supports(tier, Upgrade.ENERGY) ? energy : 0,
-              type == Type.PUMP && !membrane, false).withTier(tier).withEmpowered(empoweredSpeed, empoweredEnergy);
+        var spec = type.spec(type.supports(identity, Upgrade.SPEED) ? speed : 0, type.supports(identity, Upgrade.ENERGY) ? energy : 0,
+              type == Type.PUMP && !membrane, false).withIdentity(identity).withEmpowered(empoweredSpeed, empoweredEnergy);
         if (membrane) {
             var upgrade = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
             if (upgrade.isEmpty()) {

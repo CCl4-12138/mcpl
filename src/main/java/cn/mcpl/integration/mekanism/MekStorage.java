@@ -29,11 +29,11 @@ public final class MekStorage {
     private MekStorage() {}
 
     public static long items(Type type, Spec spec, boolean input, boolean secondary, int stackSize) {
-        long slots = type == Type.COMBINER && secondary ? 1 : type.channels(spec.tier());
+        long slots = type == Type.COMBINER && secondary ? 1 : spec.identity().channels();
         long limit = stackSize;
         if (extraFactory(spec) && (type != Type.PAINTER || input)) {
             // Extras 四档高阶工厂每个加工槽依次容纳 8、16、32、64 组。
-            limit *= 8L << (spec.tier() - 5);
+            limit *= 8L << (spec.identity().factoryTier() - 5);
         }
         return slots * limit;
     }
@@ -44,7 +44,7 @@ public final class MekStorage {
             if (input) return FluidType.BUCKET_VOLUME;
             return spec.advancedPump() ? 10_000L * FluidType.BUCKET_VOLUME : TileEntityElectricPump.MAX_FLUID;
         }
-        if (spec.tier() != 0) return factoryTank(type, spec, fluid, input);
+        if (spec.identity().factoryTier() != 0) return factoryTank(type, spec, fluid, input);
         return switch (type) {
             case SEPARATOR -> fluid ? TileEntityElectrolyticSeparator.MAX_FLUID : TileEntityElectrolyticSeparator.MAX_GAS;
             case ROTARY -> TileEntityRotaryCondensentrator.CAPACITY;
@@ -68,7 +68,7 @@ public final class MekStorage {
 
     // 工厂有的罐由所有通道共享，有的按通道独立扩容，不能直接乘普通机容量。
     private static long factoryTank(Type type, Spec spec, boolean fluid, boolean input) {
-        long channels = type.channels(spec.tier());
+        long channels = spec.identity().channels();
         boolean extras = extraFactory(spec);
         long shared = ADVANCED_FACTORY_TANK * channels;
         long extraShared = shared * (extras ? EXTRA_TANK_MULTIPLIER : 1);
@@ -88,6 +88,6 @@ public final class MekStorage {
     }
 
     private static boolean extraFactory(Spec spec) {
-        return spec.tier() >= 5 && !spec.large() && !spec.advancedPump();
+        return spec.identity().factoryTier() >= 5;
     }
 }

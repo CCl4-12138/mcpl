@@ -33,7 +33,7 @@ final class DeviceUpgradePlan {
     static DeviceUpgradePlan returnAll(Type type, Collection<Group> groups) {
         Spec clean = type.spec(0, 0, false, false);
         var plan = new DeviceUpgradePlan();
-        for (Group group : groups) plan.addMove(group, clean.withTier(group.spec().tier()), group.count());
+        for (Group group : groups) plan.addMove(group, clean.withIdentity(group.spec().identity()), group.count());
         return plan;
     }
 
@@ -53,7 +53,7 @@ final class DeviceUpgradePlan {
             var updated = new ArrayList<Move>();
             int remaining = level == 0 ? 0 : target.count();
             for (Move move : assignments) {
-                if (!type.supports(move.destination().tier(), upgrade)
+                if (!type.supports(move.destination().identity(), upgrade)
                       || !MekDevices.eligibleForEmpowered(move.destination(), upgrade)) {
                     updated.add(move);
                     continue;

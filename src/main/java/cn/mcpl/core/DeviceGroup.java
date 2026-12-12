@@ -2,18 +2,15 @@ package cn.mcpl.core;
 
 /** 按相同配置汇总设备台数，在制批次另行记录其开工时的参与数量。 */
 public final class DeviceGroup {
-    public static final int LARGE_VARIANT = 9;
-    public static final int ADVANCED_PUMP_VARIANT = 10;
-
     /** 保存影响设备分组、并行通道和加工倍率的标准化配置。 */
-    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack,
+    public record Spec(String type, int speed, int energy, boolean filter, boolean muffling, DeviceIdentity identity, int chemical, int stack,
                        boolean membrane, int empoweredSpeed, int empoweredEnergy) {
-        public Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack, boolean membrane) {
-            this(type, speed, energy, filter, muffling, tier, chemical, stack, membrane, 0, 0);
+        public Spec(String type, int speed, int energy, boolean filter, boolean muffling, DeviceIdentity identity, int chemical, int stack, boolean membrane) {
+            this(type, speed, energy, filter, muffling, identity, chemical, stack, membrane, 0, 0);
         }
 
         public Spec(String type, int speed, int energy, boolean filter, boolean muffling, int tier, int chemical, int stack) {
-            this(type, speed, energy, filter, muffling, tier, chemical, stack, false);
+            this(type, speed, energy, filter, muffling, DeviceIdentity.standard(tier), chemical, stack, false);
         }
 
         public Spec(String type, int speed, int energy, boolean filter, boolean muffling) {
@@ -30,19 +27,21 @@ public final class DeviceGroup {
 
         public Spec {
             if (type.isBlank() || speed < 0 || energy < 0 || empoweredSpeed < 0 || empoweredEnergy < 0
-                  || tier < 0 || tier > ADVANCED_PUMP_VARIANT || chemical < 0 || stack < 0 || stack > 8) {
+                  || identity == null || chemical < 0 || stack < 0 || stack > 8) {
                 throw new IllegalArgumentException("Invalid device specification");
             }
         }
 
-        public Spec withTier(int tier) {
-            return new Spec(type, speed, energy, filter, muffling, tier, chemical, stack, membrane, empoweredSpeed, empoweredEnergy);
+        public Spec withTier(int tier) { return withIdentity(DeviceIdentity.standard(tier)); }
+
+        public Spec withIdentity(DeviceIdentity identity) {
+            return new Spec(type, speed, energy, filter, muffling, identity, chemical, stack, membrane, empoweredSpeed, empoweredEnergy);
         }
         public Spec withEmpowered(int speed, int energy) {
-            return new Spec(type, this.speed, this.energy, filter, muffling, tier, chemical, stack, membrane, speed, energy);
+            return new Spec(type, this.speed, this.energy, filter, muffling, identity, chemical, stack, membrane, speed, energy);
         }
-        public boolean large() { return tier == LARGE_VARIANT; }
-        public boolean advancedPump() { return tier == ADVANCED_PUMP_VARIANT; }
+        public boolean large() { return identity.large(); }
+        public boolean advancedPump() { return identity.advancedPump(); }
     }
 
     private final int id;

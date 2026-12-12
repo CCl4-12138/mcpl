@@ -1,5 +1,6 @@
 package cn.mcpl.integration.mekanism;
 
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import java.util.Map;
@@ -25,12 +26,12 @@ public final class MekMachineItems {
      */
     public static Admission read(ItemStack stack) {
         Type type = null;
-        int tier = 0;
+        DeviceIdentity identity = DeviceIdentity.BASE;
         for (Type candidate : Type.values()) {
-            int candidateTier = candidate.tierOf(stack);
-            if (candidateTier >= 0) {
+            var candidateIdentity = candidate.identityOf(stack);
+            if (candidateIdentity != null) {
                 type = candidate;
-                tier = candidateTier;
+                identity = candidateIdentity;
                 break;
             }
         }
@@ -39,7 +40,7 @@ public final class MekMachineItems {
               || stack.getOrDefault(MekanismDataComponents.SECURITY, SecurityMode.PUBLIC) != SecurityMode.PUBLIC) {
             throw new IllegalArgumentException("mcpl.error.security");
         }
-        requireSupportedComponents(stack, tier);
+        requireSupportedComponents(stack, identity);
         var items = stack.get(MekanismDataComponents.ATTACHED_ITEMS);
         var fluids = stack.get(MekanismDataComponents.ATTACHED_FLUIDS);
         var chemicals = stack.get(MekanismDataComponents.ATTACHED_CHEMICALS);
@@ -60,7 +61,7 @@ public final class MekMachineItems {
         Upgrade stacking = MekDevices.stackingUpgrade();
         Upgrade membrane = MekDevices.membraneUpgrade();
         Spec spec = new Spec(type.key(), upgrade.getUpgradeCount(Upgrade.SPEED), upgrade.getUpgradeCount(Upgrade.ENERGY),
-              upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0, tier,
+              upgrade.getUpgradeCount(Upgrade.FILTER) != 0, upgrade.getUpgradeCount(Upgrade.MUFFLING) != 0, identity,
               upgrade.getUpgradeCount(Upgrade.CHEMICAL), stacking == null ? 0 : upgrade.getUpgradeCount(stacking),
               membrane != null && upgrade.getUpgradeCount(membrane) != 0,
               MekDevices.empoweredSpeed() == null ? 0 : upgrade.getUpgradeCount(MekDevices.empoweredSpeed()),
@@ -78,7 +79,7 @@ public final class MekMachineItems {
         return new Admission(type, spec, energy, power);
     }
 
-    private static void requireSupportedComponents(ItemStack stack, int tier) {
+    private static void requireSupportedComponents(ItemStack stack, DeviceIdentity identity) {
         Set<DataComponentType<?>> allowed = Set.of(DataComponents.CUSTOM_NAME, DataComponents.ITEM_NAME,
               MekanismDataComponents.SIDE_CONFIG.get(), MekanismDataComponents.EJECTOR.get(),
               MekanismDataComponents.SECURITY.get(), MekanismDataComponents.REDSTONE_CONTROL.get(),
@@ -88,7 +89,7 @@ public final class MekMachineItems {
               MekanismDataComponents.ATTACHED_ITEMS.get(), MekanismDataComponents.ATTACHED_FLUIDS.get(),
               MekanismDataComponents.ATTACHED_CHEMICALS.get(), MekanismDataComponents.ATTACHED_HEAT.get());
         for (var entry : stack.getComponentsPatch().entrySet()) {
-            if (tier > 0 && tier <= MekAddonFactories.MAX_TIER && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
+            if (identity.factoryTier() > 0 && entry.getKey() == MekanismDataComponents.SORTING.get()) continue;
             if (MekEmpowered.isInserterConfig(entry.getKey())) continue;
             if (!allowed.contains(entry.getKey())) throw new IllegalArgumentException("mcpl.error.components");
         }
@@ -96,15 +97,15 @@ public final class MekMachineItems {
 
     /** 生成带指定升级件的设备物品，供调试装机及需要保留配置的设备复用。 */
     public static ItemStack withUpgrades(Spec spec, int count) {
-        ItemStack stack = standard(MekDevices.type(spec.type()), spec.tier(), count);
+        ItemStack stack = standard(MekDevices.type(spec.type()), spec.identity(), count);
         Map<Upgrade, Integer> upgrades = MekDevices.counts(spec);
         if (!upgrades.isEmpty()) stack.set(MekanismDataComponents.UPGRADES, new UpgradeAware(upgrades, ItemStack.EMPTY, ItemStack.EMPTY));
         return stack;
     }
 
     /** 用默认物品组件重建设备，恢复合成时的配置并使同类设备可以堆叠。 */
-    public static ItemStack standard(Type type, int tier, int count) {
-        return new ItemStack(type.item(tier), count);
+    public static ItemStack standard(Type type, DeviceIdentity identity, int count) {
+        return new ItemStack(type.item(identity), count);
     }
 
     /** 重建独立取回的电阻加热器，并恢复其设定功率。 */

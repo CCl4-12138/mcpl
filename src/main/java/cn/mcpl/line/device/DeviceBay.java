@@ -1,5 +1,6 @@
 package cn.mcpl.line.device;
 
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.DeviceGroup;
@@ -73,7 +74,7 @@ public final class DeviceBay {
         Group(DeviceGroup device) { this.device = device; }
         public int id() { return device.id(); }
         public int count() { return device.count(); }
-        public int channels() { return MekDevices.type(spec().type()).channels(spec().tier()); }
+        public int channels() { return spec().identity().channels(); }
         int operationsPerDevice() {
             return Type.ACTIVATOR.key().equals(spec().type()) ? (int) Math.min(Integer.MAX_VALUE, MekDevices.solarParallelism(spec()))
                   : channels() * MekDevices.timedBatchOperations(spec());
@@ -99,12 +100,12 @@ public final class DeviceBay {
 
     public boolean accepts(Type type) { return nodeDevice == type; }
 
-    public int deviceSlotsRemaining(int tier) {
-        return Math.min(host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
+    public int deviceSlotsRemaining(DeviceIdentity identity) {
+        return Math.min(host.deviceSlotsRemaining() / identity.weight(), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
     }
 
-    public String installLimit(int tier, int count) {
-        if (count > host.deviceSlotsRemaining() / MekDevices.deviceWeight(tier)) return "mcpl.error.device_limit";
+    public String installLimit(DeviceIdentity identity, int count) {
+        if (count > host.deviceSlotsRemaining() / identity.weight()) return "mcpl.error.device_limit";
         return count > Math.max(0, McplConfig.nodeDeviceLimit() - count()) ? "mcpl.error.node_device_limit" : "";
     }
 
@@ -230,11 +231,11 @@ public final class DeviceBay {
     }
 
     public int eligible(Upgrade upgrade) {
-        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)).mapToInt(Group::count).sum();
+        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().identity(), upgrade)).mapToInt(Group::count).sum();
     }
 
     public int qualified(Upgrade upgrade) {
-        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().tier(), upgrade)
+        return groups.values().stream().filter(group -> nodeDevice.supports(group.spec().identity(), upgrade)
               && MekDevices.eligibleForEmpowered(group.spec(), upgrade)).mapToInt(Group::count).sum();
     }
 
@@ -296,8 +297,8 @@ public final class DeviceBay {
         try {
             var admission = MekMachineItems.read(source);
             if (admission.type() != expected) return "mcpl.error.node_machine";
-            Spec target = expected.spec(0, 0, false, false).withTier(admission.spec().tier());
-            String limit = installLimit(target.tier(), count);
+            Spec target = expected.spec(0, 0, false, false).withIdentity(admission.spec().identity());
+            String limit = installLimit(target.identity(), count);
             if (!limit.isEmpty()) return limit;
             var updated = new EnumMap<>(allocations);
             var stockChanges = new EnumMap<Upgrade, Integer>(Upgrade.class);
@@ -307,7 +308,7 @@ public final class DeviceBay {
                         .thenComparingInt(Upgrade::ordinal)).toList();
             for (Upgrade upgrade : orderedUpgrades) {
                 if (!expected.supports(upgrade)) continue;
-                boolean eligible = expected.supports(target.tier(), upgrade) && MekDevices.eligibleForEmpowered(target, upgrade);
+                boolean eligible = expected.supports(target.identity(), upgrade) && MekDevices.eligibleForEmpowered(target, upgrade);
                 int level = eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
                 long importedCount = (long) UpgradePool.count(admission.spec(), upgrade) * count;
@@ -346,7 +347,7 @@ public final class DeviceBay {
     private int uniformLevel(Upgrade upgrade) {
         int level = -1;
         for (Group group : groups()) {
-            if (!nodeDevice.supports(group.spec().tier(), upgrade) || !MekDevices.eligibleForEmpowered(group.spec(), upgrade)) continue;
+            if (!nodeDevice.supports(group.spec().identity(), upgrade) || !MekDevices.eligibleForEmpowered(group.spec(), upgrade)) continue;
             int current = UpgradePool.count(group.spec(), upgrade);
             if (current == 0 || (level >= 0 && current != level)) return 0;
             level = current;
@@ -354,26 +355,26 @@ public final class DeviceBay {
         return Math.max(0, level);
     }
 
-    public String forceStack(Type type, int tier, int count, Consumer<ItemStack> receive) {
-        return forceStack(type, tier, count, false, receive);
+    public String forceStack(Type type, DeviceIdentity identity, int count, Consumer<ItemStack> receive) {
+        return forceStack(type, identity, count, false, receive);
     }
 
-    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive) {
-        return forceStack(type, tier, count, half, receive, ignored -> {});
+    public String forceStack(Type type, DeviceIdentity identity, int count, boolean half, Consumer<ItemStack> receive) {
+        return forceStack(type, identity, count, half, receive, ignored -> {});
     }
 
-    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
-        return forceStack(type, tier, count, half, receive, explain, null);
+    public String forceStack(Type type, DeviceIdentity identity, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain) {
+        return forceStack(type, identity, count, half, receive, explain, null);
     }
 
     /** 先预演物品接收和节点缩容，全部可行时才结算；失败时背包、光标及节点状态不变。 */
-    public String forceStack(Type type, int tier, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
+    public String forceStack(Type type, DeviceIdentity identity, int count, boolean half, Consumer<ItemStack> receive, Consumer<Component> explain,
           @Nullable ItemPlan backpack) {
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         if (!accepts(type)) return "mcpl.error.node_machine";
-        List<Group> candidates = groups.values().stream().filter(group -> group.spec().tier() == tier).toList();
+        List<Group> candidates = groups.values().stream().filter(group -> group.spec().identity().equals(identity)).toList();
         if (count <= 0 || count != candidates.stream().mapToInt(Group::count).sum()) return "mcpl.error.selection";
-        ItemStack stack = MekMachineItems.standard(type, tier, 1);
+        ItemStack stack = MekMachineItems.standard(type, identity, 1);
         int take;
         if (backpack == null) {
             take = Math.min(half ? Math.ceilDiv(count, 2) : count, stack.getMaxStackSize());
@@ -427,7 +428,7 @@ public final class DeviceBay {
             long capacity = capacity();
             for (var entry : plan) {
                 Group source = groups.get(entry.group());
-                if (source == null || !source.spec().type().equals(type.key()) || source.spec().tier() != from
+                if (source == null || !source.spec().type().equals(type.key()) || !source.spec().identity().matchesFactorySource(from)
                       || entry.count() <= 0 || entry.count() > source.count()) {
                     return "mcpl.error.selection";
                 }
@@ -483,7 +484,7 @@ public final class DeviceBay {
     public int count() { return groups.values().stream().mapToInt(Group::count).sum(); }
 
     public int deviceSlotsUsed() {
-        return groups.values().stream().mapToInt(group -> group.count() * MekDevices.deviceWeight(group.spec().tier())).sum();
+        return groups.values().stream().mapToInt(group -> group.count() * group.spec().identity().weight()).sum();
     }
 
     long capacity() { return host.deviceCapacity(); }

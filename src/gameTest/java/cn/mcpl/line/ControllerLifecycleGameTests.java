@@ -67,7 +67,7 @@ public final class ControllerLifecycleGameTests {
 
         var registries = helper.getLevel().registryAccess();
         var current = empty.saveCustomOnly(registries);
-        helper.assertTrue(current.getCompound("mcpl_state").getInt("version") == 12,
+        helper.assertTrue(current.getCompound("mcpl_state").getInt("version") == 13,
               "A fresh controller should write the new state format");
         var outdated = current.copy();
         outdated.getCompound("mcpl_state").putInt("version", 11);

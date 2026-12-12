@@ -1,5 +1,6 @@
 package cn.mcpl.graph;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.graph.GraphRecipeCatalog.MAX_CHOICES;
 import static cn.mcpl.graph.GraphRecipeRules.fixedSawOutputs;
 import static cn.mcpl.graph.GraphRecipeRules.sawProducts;
@@ -69,7 +70,7 @@ public final class GraphRecipes {
         }
 
         boolean available() {
-            return MekDevices.Type.PUMP.available(DeviceGroup.ADVANCED_PUMP_VARIANT)
+            return MekDevices.Type.PUMP.available(DeviceIdentity.ADVANCED_PUMP)
                   && BuiltInRegistries.FLUID.containsKey(input.id()) && BuiltInRegistries.FLUID.containsKey(output.id());
         }
 

@@ -46,7 +46,7 @@ final class ForcedNodeRemoval {
         if (bay != null) {
             var type = node.definition().machine().device();
             for (var group : bay.groups()) {
-                give(MekMachineItems.standard(type, group.spec().tier(), 1), group.count());
+                give(MekMachineItems.standard(type, group.spec().identity(), 1), group.count());
                 collectBatch(group.batch(), itemStores);
             }
             MekDevices.upgradeItems().forEach((kind, item) -> give(new ItemStack(item), bay.held(type, kind)));

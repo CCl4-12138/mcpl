@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
@@ -95,7 +96,7 @@ public final class UpgradeGameTests {
         pump.output().extract(pump.output().amount(), false);
         var returned = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         helper.assertTrue(active.spec().speed() == 1 && active.count() == 20
-              && bay.forceStack(Type.PUMP, 0, 20, returned::set).equals("mcpl.ok.force_removed")
+              && bay.forceStack(Type.PUMP, DeviceIdentity.BASE, 20, returned::set).equals("mcpl.ok.force_removed")
               && MekDevices.counts(MekMachineItems.read(returned.get()).spec()).isEmpty()
               && bay.withdrawable(Type.PUMP, Upgrade.FILTER) == 20
               && bay.withdrawable(Type.PUMP, Upgrade.SPEED) == 20,
@@ -260,7 +261,7 @@ public final class UpgradeGameTests {
         command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
         helper.assertTrue(menu.getCarried().isEmpty() && bay.count() == 3
               && bay.allocated(type, Upgrade.SPEED) == 6 && bay.withdrawable(type, Upgrade.SPEED) == 0
-              && bay.groups().stream().anyMatch(group -> group.spec().tier() == 1 && group.count() == 2),
+              && bay.groups().stream().anyMatch(group -> group.spec().identity().factoryTier() == 1 && group.count() == 2),
               "Admission must supplement each factory with precisely its missing upgrade");
         var surplus = MekMachineItems.withUpgrades(type.spec(4, 0, false, false), 1);
         helper.assertTrue(bay.installShared(surplus, 1, type).equals("mcpl.ok.installed")
@@ -382,7 +383,7 @@ public final class UpgradeGameTests {
         helper.assertTrue(loaded.planNodeAllocation(type, 1, Upgrade.SPEED, ordinarySpeed - 1).equals("mcpl.ok.maintained")
               && loaded.allocated(type, speed) == 0 && loaded.withdrawable(type, speed) == 4 && loaded.allocated(type, energy) == 3,
               "Lowering ordinary speed must refund empowered speed without changing empowered energy");
-        for (int tier : new int[]{0, 1}) loaded.forceStack(type, tier, 1, returned ->
+        for (int tier : new int[]{0, 1}) loaded.forceStack(type, DeviceIdentity.standard(tier), 1, returned ->
               helper.assertTrue(returned.getComponentsPatch().isEmpty(), "Recovered machines must be normalized"));
         helper.assertTrue(loaded.count() == 0 && loaded.withdrawable(type, energy) == 3,
               "Recovering the machines must refund the remaining empowered upgrades");

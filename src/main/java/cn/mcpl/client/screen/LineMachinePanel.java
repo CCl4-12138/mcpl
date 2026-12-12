@@ -1,7 +1,8 @@
 package cn.mcpl.client.screen;
 
+import cn.mcpl.core.DeviceIdentity;
+import cn.mcpl.core.DeviceSlot;
 import cn.mcpl.client.graph.GraphPanel;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.GraphMaterial.Medium;
@@ -117,7 +118,7 @@ final class LineMachinePanel {
         int first = tierPage * TIERS_PER_PAGE;
         int visible = Math.min(TIERS_PER_PAGE, variants.size() - first);
         for (int rank = first; rank < first + visible; rank++) {
-            int selected = variants.get(rank);
+            var selected = variants.get(rank);
             int x = machineX(rank - first, visible);
             addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x - 9, 60) {
                 @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
@@ -131,7 +132,7 @@ final class LineMachinePanel {
                 }
 
                 @Override protected void drawContents(GuiGraphics graphics) {
-                    int count = nodeView.stackInfo(selected, null).count();
+                    int count = nodeView.stackInfo(DeviceSlot.encode(selected), null).count();
                     if (count > 0) LineScreen.renderSlotItem(gui(), graphics, new ItemStack(type().item(selected)),
                           relativeX + 1, relativeY + 1, count == 1 ? null : Integer.toString(count));
                 }
@@ -251,45 +252,42 @@ final class LineMachinePanel {
         }, ProgressType.INSTALLING, screen, 39, 105));
     }
 
-    private boolean useMachineSlot(int rank, int options) {
+    private boolean useMachineSlot(DeviceIdentity rank, int options) {
         if (options == 0 && !menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
             send(LineMenu.NODE_INSTALL, targetNode(), 0, -1);
             return true;
         }
-        int count = nodeView.stackInfo(rank, null).count();
-        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, rank | options);
+        int count = nodeView.stackInfo(DeviceSlot.encode(rank), null).count();
+        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, DeviceSlot.encode(rank) | options);
         return true;
     }
 
-    private List<Integer> equipmentVariants() {
-        var variants = new ArrayList<Integer>();
-        for (int tier = 0; tier < type().tierCount(); tier++) variants.add(tier);
-        if (type().available(DeviceGroup.LARGE_VARIANT)) variants.add(DeviceGroup.LARGE_VARIANT);
-        if (type().available(DeviceGroup.ADVANCED_PUMP_VARIANT)) variants.add(DeviceGroup.ADVANCED_PUMP_VARIANT);
-        return variants;
+    private List<DeviceIdentity> equipmentVariants() {
+        return type().identities();
     }
 
     private static int tabX(Tab page) { return 104 + 42 * page.ordinal(); }
     private static int tabWidth(Tab page) { return page == Tab.UPGRADES ? 44 : 40; }
     private static int machineX(int rank, int visible) { return WIDTH / 2 + 44 * rank - 22 * (visible - 1); }
-    static Component tierLabel(int tier) {
-        if (tier == DeviceGroup.LARGE_VARIANT) return Component.translatable("mcpl.machine.large_variant");
-        if (tier == DeviceGroup.ADVANCED_PUMP_VARIANT) return Component.translatable("mcpl.machine.advanced_pump_variant");
+    static Component tierLabel(DeviceIdentity identity) {
+        int tier = identity.factoryTier();
+        if (identity.large()) return Component.translatable("mcpl.machine.large_variant");
+        if (identity.advancedPump()) return Component.translatable("mcpl.machine.advanced_pump_variant");
         return Component.translatableWithFallback("mcpl.factory.tier." + tier,
               Component.translatable("mcpl.machine.extra_tier", tier).getString());
     }
 
     private CompoundTag installer() { return state().getCompound("installers"); }
-    private List<Component> machineTooltip(int rank) {
-        var stack = nodeView.stackInfo(rank, null);
+    private List<Component> machineTooltip(DeviceIdentity rank) {
+        var stack = nodeView.stackInfo(DeviceSlot.encode(rank), null);
         var tooltip = new ArrayList<>(List.of(new ItemStack(type().item(rank)).getHoverName(),
-              Component.translatable("mcpl.machine.stack_summary", tierLabel(rank), stack.count(), stack.idle(), stack.count() * type().channels(rank)),
+              Component.translatable("mcpl.machine.stack_summary", tierLabel(rank), stack.count(), stack.idle(), stack.count() * rank.channels()),
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
               Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.buffer.item_shortcut"),
               Component.translatable("mcpl.machine.slot_energy_loss")));
-        if (rank == DeviceGroup.LARGE_VARIANT) {
-            tooltip.add(2, Component.translatable("mcpl.machine.large_weight", MekDevices.deviceWeight(rank)));
+        if (rank.large()) {
+            tooltip.add(2, Component.translatable("mcpl.machine.large_weight", rank.weight()));
         }
         return tooltip;
     }
@@ -374,7 +372,7 @@ final class LineMachinePanel {
             int from = view.getInt("from");
             int reserved = view.getInt("reserved");
             Component label = view.getInt("stock") == 0 ? Component.translatable("mcpl.factory.insert_installer")
-                  : Component.translatable("mcpl.factory.from_to", tierLabel(from), tierLabel(from + 1));
+                  : Component.translatable("mcpl.factory.from_to", tierLabel(DeviceIdentity.standard(from)), tierLabel(DeviceIdentity.standard(from + 1)));
             if (reserved > 0) label = label.copy().append(" · ").append(Component.translatable("mcpl.pool.device_count", reserved));
             String status = view.getString("status");
             label(graphics, font, label, 58, status.isEmpty() ? 109 : 103, 168);

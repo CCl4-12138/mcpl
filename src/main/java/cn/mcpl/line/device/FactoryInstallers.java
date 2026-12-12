@@ -69,7 +69,7 @@ public final class FactoryInstallers {
     }
 
     private List<Target> batchTargets() {
-        var eligible = devices.groups().stream().filter(group -> group.spec().tier() == from).toList();
+        var eligible = devices.groups().stream().filter(group -> group.spec().identity().matchesFactorySource(from)).toList();
         var countByGroup = new LinkedHashMap<Integer, Integer>();
         int remaining = stock;
         for (var group : eligible) {
@@ -157,7 +157,7 @@ public final class FactoryInstallers {
             CompoundTag entry = (CompoundTag) raw;
             var target = new Target(entry.getInt("group"), entry.getInt("count"));
             var group = devices.group(target.group());
-            if (!seen.add(target.group()) || group == null || group.spec().tier() != from
+            if (!seen.add(target.group()) || group == null || !group.spec().identity().matchesFactorySource(from)
                   || target.count() <= 0 || target.count() > group.count()) {
                 throw new IllegalArgumentException("Invalid saved factory conversion target");
             }
