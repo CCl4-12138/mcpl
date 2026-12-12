@@ -482,8 +482,14 @@ public final class ThermalMachineGameTests {
         towers.load(saved);
         helper.assertTrue(towers.defaultPower() == 7120 && towers.snapshot().getCompound(0).getLong("power") == 7120,
               "Heater default lost on reload");
+        for (int i = 0; i < net.minecraft.world.entity.player.Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        helper.assertTrue(towers.returnAll(ItemPlan.backpack(inventory)).equals("mcpl.error.backpack")
+              && firstTower(towers).hasHeater(), "A failed return removed a heater");
+        inventory.clearContent();
         helper.assertTrue(towers.returnAll(ItemPlan.backpack(inventory)).equals("mcpl.ok.removed")
               && inventory.countItem(Type.HEATER.item()) == 1 && !firstTower(towers).hasHeater(), "Batch heater return failed");
+        helper.assertTrue(towers.attach(firstTower(towers).id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
+              && towers.snapshot().getCompound(0).getLong("power") == 7120, "New heater did not inherit power");
         helper.succeed();
     }
 }

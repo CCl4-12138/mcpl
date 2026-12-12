@@ -39,6 +39,11 @@ final class MachineReport {
         var op = new GraphRecipes.Operation(Map.of(), Map.of(), state.getLong("mult"), false,
               state.getInt("duration"), state.getLong("extra"));
         if (!state.contains("duration")) return new Estimate(0, 1, 0);
+        // 泵的可用性取决于实际运行配方和预览中的升级，不能把未装过滤器的泵计入重水产能。
+        if (machine == GraphDefinition.Machine.PUMP && (state.getBoolean("membrane_mode")
+              ? !spec.advancedPump() || !spec.membrane() : !spec.filter() || MekDevices.pumpHeavyWaterAmount(spec) <= 0)) {
+            return new Estimate(0, 1, 0);
+        }
         var work = MachineWork.of(machine, spec, op);
         long lanes = cn.mcpl.core.Work.scaleOperations(work.operationsPerChannel(), (long) count * spec.identity().channels());
         if (machine == GraphDefinition.Machine.ACTIVATING) {

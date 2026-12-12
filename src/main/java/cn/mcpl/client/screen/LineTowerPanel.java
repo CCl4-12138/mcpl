@@ -50,7 +50,7 @@ final class LineTowerPanel {
     private CompoundTag nodeBuffers = new CompoundTag();
     private CompoundTag lastView;
     private List<CompoundTag> entries = List.of();
-    private boolean overview, inherit, initialized;
+    private boolean overview, inherit, initialized, mixed;
     private int installed;
     private long totalPower, produced, temperature;
     private int selectedId;
@@ -172,12 +172,14 @@ final class LineTowerPanel {
         if (overview) {
             updateTank(input, true);
             updateTank(output, false);
+            mixed = false;
             installed = 0;
             totalPower = produced = temperature = 0;
             for (var entry : entries) {
                 temperature += Math.round(entry.getDouble("temperature"));
                 produced += entry.getLong("produced");
                 if (!entry.getBoolean("heater")) continue;
+                if (installed > 0 && totalPower != entry.getLong("power") * installed) mixed = true;
                 installed++;
                 totalPower += entry.getLong("power");
             }
@@ -319,9 +321,9 @@ final class LineTowerPanel {
             if (!entries.isEmpty()) centered(graphics, font, label("average", temperature / entries.size()), 82, 69, 98);
             centered(graphics, font, label("total", totalPower), 82, 84, 98);
             centered(graphics, font, Component.translatable("mcpl.tower.produced", produced), 82, 100, 96);
-            centered(graphics, font, label("each"), 205, 74, 65);
+            centered(graphics, font, label(mixed ? "mixed" : "each"), 205, 74, 65);
             int draft = powerValue(powerField);
-            centered(graphics, font, draft < 0 ? label("invalid") : label("estimate", installed * draft), 205, 148, 68);
+            centered(graphics, font, draft < 0 ? label("invalid") : label("estimate", LineDashboard.compactCount(installed * draft)), 205, 148, 68);
         } else if (selectedId == 0) {
             centered(graphics, font, Component.translatable("mcpl.tower.empty"), 87, 87, 98);
         } else {

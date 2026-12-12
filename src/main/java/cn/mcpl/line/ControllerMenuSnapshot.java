@@ -98,6 +98,9 @@ final class ControllerMenuSnapshot {
                 if (node.towers() == null && !node.definition().ports().isEmpty() && !node.execution().waitingForMaterial()) {
                     var op = cn.mcpl.graph.GraphRecipes.storageOperation(line.getLevel(), node.execution());
                     if (op != null) {
+                        if (node.definition().machine() == GraphDefinition.Machine.PUMP) {
+                            state.putBoolean("membrane_mode", cn.mcpl.graph.GraphRecipes.usesMembrane(node.execution()));
+                        }
                         state.putInt("duration", op.duration());
                         state.putLong("extra", op.extraEnergy());
                         state.putLong("mult", op.energyMultiplier());

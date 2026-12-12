@@ -1,4 +1,5 @@
 {
+  "mcpl.tower.mixed": "Mixed J/t",
   "mcpl.graph.priority_help": "Higher priorities go first. Equal priorities share available supply.",
   "mcpl.views.help": "Cycle views. Transfer shows actual movement, capacity shows theoretical primary output. Hover to highlight neighbors.",
   "mcpl.views.simple": "Simple",
