@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.0.2
+
 ### English
 
 - Prevented neighboring devices from extracting the same stock during automatic ejection.
