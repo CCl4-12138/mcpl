@@ -50,13 +50,20 @@ public final class GraphPanel {
 
     public static Node hit(GraphDefinition graph, double x, double y) { return GraphLayout.hit(graph.nodes(), x, y); }
 
-    public static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY) {
+    /** 仅切换展示层，连线命中和诊断数据始终使用同一份运行图。 */
+    public enum Mode {
+        FLOW, CAPACITY, DIAGNOSTIC, SIMPLE;
+        public Mode next() { return values()[(ordinal() + 1) % values().length]; }
+        public String key() { return "mcpl.views." + name().toLowerCase(Locale.ROOT); }
+    }
+
+    public static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY, Mode mode) {
         var graph = menu.graphDefinition();
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         // 即使绘制坐标已平移到界面内，裁剪区域仍要使用屏幕坐标。
         graphics.enableScissor(leftPos + LEFT, topPos + TOP, leftPos + RIGHT, topPos + BOTTOM);
         try {
-            drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos);
+            drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos, mode);
         } finally {
             graphics.disableScissor();
         }
@@ -129,7 +136,9 @@ public final class GraphPanel {
         return "mcpl.graph.status_no_match".equals(detail) ? 0xffa93228 : 0xffac651c;
     }
 
-    private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY) {
+    private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY, Mode mode) {
+        Node focus = hit(graph, mouseX, mouseY);
+        var adjacent = new java.util.HashSet<Integer>();
         long[] rates = menu.view().getLongArray("graph_flows");
         var flows = new ArrayList<Flow>();
         var occupied = new ArrayList<ScreenRectangle>();
@@ -144,8 +153,13 @@ public final class GraphPanel {
                 paintDashed(graphics, segments, 0xff858585);
                 continue;
             }
+            if (focus != null && (focus.id() == link.from() || focus.id() == link.to())) {
+                color = 0xff146caf;
+                adjacent.add(link.from());
+                adjacent.add(link.to());
+            }
             paint(graphics, segments, color);
-            flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
+            if (mode == Mode.FLOW) flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
         }
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
@@ -158,8 +172,17 @@ public final class GraphPanel {
                   : node.rotaryMode() != null ? modeKey(node.rotaryMode())
                   : port == null || !materialPending(menu, node, port) ? null
                   : node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
-            drawNode(graphics, font, node, hit(graph, mouseX, mouseY) == node ? 0xffe5e5e5 : 0xffc4c4c4,
-                  rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, detail);
+            if (!rejected && mode == Mode.DIAGNOSTIC && !state.getString("reason").isEmpty()) {
+                detail = "mcpl.reason." + state.getString("reason");
+            }
+            // 产能按主产物口展示，分流后的单条线不能代表整台机器产量。
+            Component caption = detail == null ? null : Component.translatable(detail);
+            if (!rejected && mode == Mode.CAPACITY && !node.external() && port != null && !materialPending(menu, node, port)) {
+                var values = state.getCompound("ports").getCompound(port.id());
+                if (values.contains("nominal")) caption = Component.literal(rateText(values.getLong("nominal"), port.material().medium()));
+            }
+            drawCard(graphics, font, node, focus == node ? 0xffe5e5e5 : adjacent.contains(node.id()) ? 0xffc2dae6 : 0xffc4c4c4,
+                  rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, caption);
             if (rejected) {
                 var pin = GraphLayout.pin(node, state.getString("feed_port"));
                 if (pin != null) graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, problemColor(detail));
@@ -373,6 +396,10 @@ public final class GraphPanel {
     }
 
     private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {
+        drawCard(graphics, font, node, background, border, detailKey == null ? null : Component.translatable(detailKey));
+    }
+
+    private static void drawCard(GuiGraphics graphics, Font font, Node node, int background, int border, Component caption) {
         int x = node.x(), y = node.y();
         graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
@@ -380,9 +407,9 @@ public final class GraphPanel {
               : GraphEditor.machineTitle(node.machine());
         graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
         var port = displayPort(node);
-        var icon = port == null || detailKey != null ? ItemStack.EMPTY : port.material().item();
+        var icon = port == null || caption != null ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
-        String detail = detailKey != null ? Component.translatable(detailKey).getString()
+        String detail = caption != null ? caption.getString()
               : port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
               : port.material().name().getString();
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),

@@ -83,6 +83,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineMachinePanel machine;
     private final LineTowerPanel towers;
     private GraphEditor editor;
+    private GraphPanel.Mode flowMode = GraphPanel.Mode.FLOW;
     private MekanismButton flowEditButton;
     private MekanismButton pauseButton;
     private Page page = Page.CONTROLLER;
@@ -172,14 +173,18 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         } else if (page == Page.FLOW) {
             addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
-            flowEditButton = addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 105, 10, 100, () -> {
+            flowEditButton = addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 103, 10, 68, () -> {
                 if (canEditGraph() && getWindows().isEmpty()) {
                     editor = new GraphEditor(this);
                     openPage(Page.EDIT);
                 }
             });
             flowEditButton.active = canEditGraph();
-            addNativeControl("mcpl.control.pause", "mcpl.control.pause", 212, 10, 98, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            addNativeControl(flowMode.key(), "mcpl.views.help", 175, 10, 67, () -> {
+                flowMode = flowMode.next();
+                openPage(Page.FLOW);
+            });
+            addNativeControl("mcpl.control.pause", "mcpl.control.pause", 246, 10, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {
@@ -434,7 +439,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.FLOW) {
-            GraphPanel.draw(graphics, font, menu, leftPos, topPos, x, y);
+            GraphPanel.draw(graphics, font, menu, leftPos, topPos, x, y, flowMode);
             return;
         }
         if (page == Page.MACHINE) {

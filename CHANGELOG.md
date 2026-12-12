@@ -4,6 +4,7 @@
 
 ### English
 
+- Cycle between transfer, capacity, diagnostics and simple views. Hover a node to highlight neighbors.
 - Manage tower heaters together, set inherited power and optionally assemble towers with heaters.
 - Added per-port work rates, group details, and full-load and upgrade estimates.
 - Centered machine inventories, added channel totals and a shared status row, and show five upgrades per page with shortages and refunds.
@@ -18,6 +19,7 @@
 
 ### 中文
 
+- 流程图可切换流量、理论产能、诊断和简洁视图，悬停节点突出相邻工序。
 - 蒸馏节点可批量装卸加热器、统一功率并让后续加热器继承，组装时也可直接带加热器。
 - 新增运行页与设备组明细，显示近百刻实际加工、耗电、满载估算和升级预览。
 - 统一机器节点背包与运行状态，设备页显示并行通道，升级页每页显示五项及缺口和返还量。

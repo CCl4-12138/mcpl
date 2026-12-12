@@ -1,4 +1,9 @@
 {
+  "mcpl.views.help": "Cycle views. Transfer shows actual movement, capacity shows theoretical primary output. Hover to highlight neighbors.",
+  "mcpl.views.simple": "Simple",
+  "mcpl.views.diagnostic": "Diagnostics",
+  "mcpl.views.capacity": "Capacity",
+  "mcpl.views.flow": "Transfer",
   "mcpl.tower.parts_heat": "Plain heaters %s/%s · %s J/t",
   "mcpl.tower.heated": "Heaters · J/t each",
   "mcpl.tower.cold": "No heaters",
