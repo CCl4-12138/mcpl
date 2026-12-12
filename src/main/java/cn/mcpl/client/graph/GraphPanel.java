@@ -219,7 +219,8 @@ public final class GraphPanel {
             }
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
-            if (state.contains("next")) tooltip.add(Component.translatable("mcpl.next." + state.getString("next")));
+            String next = state.getString("next");
+            if (!next.isEmpty()) tooltip.add(Component.translatable("mcpl.next." + next));
             for (var port : node.ports()) {
                 if (!node.portEnabled(port.id())) continue;
                 var values = state.getCompound("ports").getCompound(port.id());

@@ -28,8 +28,9 @@ final class GraphDiagnostics {
             diagnostics.put("ports", ports);
             String reason = reason(host, node, graph);
             // 本批已预扣原料、预留产物空间。结算后的库存只决定下一批能否开工。
+            String next = "";
             if (host.canRun() && node.advanced()) {
-                String next = reason.equals("recipe") ? "recipe" : "";
+                if (reason.equals("recipe")) next = "recipe";
                 for (var port : node.definition().ports()) {
                     if (!ports.getCompound(port.id()).getBoolean("blocked")) continue;
                     if (port.input()) {
@@ -38,9 +39,10 @@ final class GraphDiagnostics {
                     }
                     next = "output";
                 }
-                if (!next.isEmpty()) diagnostics.putString("next", next);
                 reason = graph.powerLimited(node.definition().id()) ? "power_limited" : "running";
             }
+            // 增量协议遇到字段集合变化会回退全量快照。用空字符串清除旧提示，保持字段稳定。
+            if (!node.definition().external()) diagnostics.putString("next", next);
             diagnostics.putString("reason", reason);
             if (issue != null && issue.node() == node.definition().id()) {
                 diagnostics.putString("feed_issue", issue.key());

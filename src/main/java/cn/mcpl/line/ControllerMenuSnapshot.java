@@ -96,7 +96,7 @@ final class ControllerMenuSnapshot {
             if (!node.definition().external()) {
                 var status = diagnostics.getCompound(Integer.toString(id));
                 state.putString("reason", status.getString("reason"));
-                if (status.contains("next")) state.putString("next", status.getString("next"));
+                state.putString("next", status.getString("next"));
             }
             if (node.installers() != null) putFactoryInstallers(state, node.installers());
             if (node.towers() != null) state.put("towers", towerView(line, node.definition(), node.towers()));

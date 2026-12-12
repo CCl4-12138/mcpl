@@ -354,7 +354,8 @@ final class LineMachinePanel {
         String reason = state().getString("reason");
         if (!reason.isEmpty()) {
             var message = Component.translatable("mcpl.reason." + reason);
-            if (state().contains("next")) message.append(" · ").append(Component.translatable("mcpl.next." + state().getString("next")));
+            String next = state().getString("next");
+            if (!next.isEmpty()) message.append(" · ").append(Component.translatable("mcpl.next." + next));
             centered(graphics, font, message, WIDTH / 2, 122, WIDTH - 16);
         }
     }

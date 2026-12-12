@@ -211,6 +211,17 @@ public final class LineDiagnosticsGameTests {
         var state = GraphDiagnostics.snapshot(line).getCompound("2");
         helper.assertTrue(state.getString("reason").equals("running") && state.getString("next").equals("input"),
               "Input reservation hid a running batch");
+        // 同一在制批次仅改变备料量，提示的出现与消失都应只发差量，且能清掉上一帧的提示。
+        var menu = LineTestFixtures.openMenu(line, helper.makeMockPlayer(GameType.SURVIVAL));
+        var missing = buildView(menu);
+        node.input().insert(3, false);
+        var supplied = buildView(menu);
+        node.input().extract(3, false);
+        var clear = LinePackets.View.update(1, missing, supplied);
+        var restore = LinePackets.View.update(1, supplied, missing);
+        helper.assertTrue(supplied.getCompound("graph_nodes").getCompound("2").getString("next").isEmpty()
+              && clear.delta() && restore.delta() && clear.resolve(missing).equals(supplied)
+              && restore.resolve(supplied).equals(missing), "Next-batch hints forced a full menu snapshot");
         line.battery.spend(line.battery.stored());
         graph.tick(line, helper.getLevel());
         helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
