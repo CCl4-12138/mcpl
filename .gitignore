@@ -11,3 +11,8 @@ bin/
 .project
 .settings/
 reference/
+
+# 本地验收记录和内部计划
+/docs/review-results.md
+/docs/ui-plan.md
+/docs/internal/
