@@ -14,6 +14,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
+/** 单次排空按钮，主界面使用紧凑图标，节点页保留文字贴图和同一套确认流程。 */
 final class LineTankDumpButton extends GuiTexturedElement {
     private final LineScreen screen;
     private final Node node;
@@ -21,7 +22,12 @@ final class LineTankDumpButton extends GuiTexturedElement {
     private final GraphDefinition graph;
 
     LineTankDumpButton(LineScreen screen, Node node, Port port, int x, int y) {
-        super(MekanismUtils.getResource(ResourceType.GUI, "dump.png"), screen, x, y, 21, 10);
+        this(screen, node, port, x, y, false);
+    }
+
+    LineTankDumpButton(LineScreen screen, Node node, Port port, int x, int y, boolean compact) {
+        super(MekanismUtils.getResource(ResourceType.GUI, compact ? "gas_mode_dump.png" : "dump.png"),
+              screen, x, y, compact ? 10 : 21, 10);
         this.screen = screen;
         this.node = node;
         this.port = port;

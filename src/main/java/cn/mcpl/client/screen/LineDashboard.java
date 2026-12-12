@@ -28,15 +28,18 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.fluids.FluidStack;
 
+/** 控制器主界面。按当前入口和出口数量分配横向空间，绘制库存与运行摘要。 */
 final class LineDashboard {
-    static final int BASE_WIDTH = 176;
+    static final int BASE_WIDTH = 240;
+    static final int INVENTORY_X = (BASE_WIDTH - 9 * 18) / 2 + 1;
     static final int HEIGHT = 232;
     private static final int TEXT = 0xff333333;
     private static final int TANK_Y = 33;
     private static final int TANK_WIDTH = 18;
-    private static final int TANK_HEIGHT = 42;
-    private static final int PORT_SPACING = 24;
-    private static final int GRAPH_INPUT_X = 9;
+    private static final int TANK_HEIGHT = 45;
+    private static final int PORT_SPACING = 26;
+    private int inputX;
+    private int outputX;
     private final LineMenu menu;
     private List<LinePort> inputs = List.of();
     private List<LinePort> outputs = List.of();
@@ -49,9 +52,26 @@ final class LineDashboard {
         this.menu = menu;
     }
 
-    static int width(GraphDefinition graph) {
-        long ports = graph.nodes().stream().filter(GraphDefinition.Node::external).count();
-        return BASE_WIDTH + (int) Math.max(0, ports - 6) * PORT_SPACING;
+    /** 大数字向下截断，避免尚未满仓时显示成满额。悬停始终提供精确数量。 */
+    static String compactCount(long count) {
+        if (count < 1_000) return Long.toString(count);
+        long scale = 1_000;
+        int unit = 0;
+        while (count / scale >= 1_000 && unit < 5) {
+            scale *= 1_000;
+            unit++;
+        }
+        long whole = count / scale;
+        long digit = count % scale / (scale / 10);
+        return whole + (whole < 100 && digit > 0 ? "." + digit : "") + "KMBTPE".charAt(unit);
+    }
+
+    /** 八口时仍为每个容器保留独立点击区域。剩余空白由两个端口区平分，单侧布局整体居中。 */
+    private void layoutPorts() {
+        int spare = width - 24 - PORT_SPACING * (inputs.size() + outputs.size());
+        boolean single = inputs.isEmpty() || outputs.isEmpty();
+        inputX = 8 + (single ? spare / 2 : spare / 4);
+        outputX = width - 16 - PORT_SPACING * outputs.size() - (single ? spare / 2 : spare / 4);
     }
 
     private void rebuildPorts() {
@@ -87,8 +107,9 @@ final class LineDashboard {
     void addGauges(LineScreen screen, Consumer<GuiElement> addWidget) {
         rebuildPorts();
         width = screen.getXSize();
-        addGauges(screen, addWidget, inputs, GRAPH_INPUT_X);
-        addGauges(screen, addWidget, outputs, graphOutputStart());
+        layoutPorts();
+        addGauges(screen, addWidget, inputs, inputX);
+        addGauges(screen, addWidget, outputs, outputX);
         addWidget.accept(new GuiVerticalPowerBar(screen, new IBarInfoHandler() {
             @Override public Component getTooltip() { return energyLabel(menu.view()); }
 
@@ -127,15 +148,15 @@ final class LineDashboard {
                 };
                 addWidget.accept(gauge);
             } else if (port.medium() == TransmissionType.ITEM) {
-                screen.addGraphSlot(addWidget, node, node.externalPort(), x, 52);
+                screen.addGraphSlot(addWidget, node, node.externalPort(), x, TANK_Y + TANK_HEIGHT - 18);
                 continue;
             }
             addWidget.accept(screen.tankContainerSlot(node, node::externalPort, 0, x, TANK_Y + height));
-            addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x - 1, TANK_Y + TANK_HEIGHT + 1));
+            addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x + 4, TANK_Y + TANK_HEIGHT + 1, true));
         }
     }
 
-    private int graphOutputStart() { return width - 33 - (outputs.size() - 1) * PORT_SPACING; }
+
 
     private static int displayedFluid(long amount) { return (int) Math.min(amount, Integer.MAX_VALUE); }
 
@@ -147,8 +168,15 @@ final class LineDashboard {
 
     static List<Component> withStorageSource(LineMenu menu, String key, List<Component> labels) {
         int machine = menu.view().getCompound("graph_nodes").getCompound(key).getInt("direct_machine");
-        if (machine == 0) return labels;
         var tooltip = new ArrayList<>(labels);
+        for (var port : menu.ports()) {
+            if (key.equals(port.key()) && !port.input()) {
+                boolean enabled = menu.view().getCompound("auto_eject").getBoolean(port.medium().getTransmission());
+                tooltip.add(Component.translatable(enabled ? "mcpl.side.eject_on" : "mcpl.side.eject_off"));
+                break;
+            }
+        }
+        if (machine == 0) return tooltip;
         menu.graphDefinition().nodes().stream().filter(node -> node.id() == machine).findFirst().ifPresent(node ->
               tooltip.add(Component.translatable("mcpl.dashboard.direct_stock", GraphEditor.machineTitle(node.machine()))));
         return tooltip;
@@ -193,16 +221,18 @@ final class LineDashboard {
     void draw(GuiGraphics graphics, Font font, CompoundTag view) {
         var name = menu.graphDefinition().name();
         centered(graphics, font, name.isBlank() ? Component.translatable("block.mcpl.production_line") : Component.literal(name), width / 2, 10, width - 16);
-        drawGraphHeading(graphics, font, inputs, GRAPH_INPUT_X, GraphDefinition.Kind.INPUT);
-        drawGraphHeading(graphics, font, outputs, graphOutputStart(), GraphDefinition.Kind.OUTPUT);
-        drawLabels(graphics, font, inputs, GRAPH_INPUT_X);
-        drawLabels(graphics, font, outputs, graphOutputStart());
-        graphics.fill(9, 112, 13, 116, active(view) ? 0xff3e852f : 0xff846937);
+        drawGraphHeading(graphics, font, inputs, inputX, GraphDefinition.Kind.INPUT);
+        drawGraphHeading(graphics, font, outputs, outputX, GraphDefinition.Kind.OUTPUT);
+        drawLabels(graphics, font, inputs, inputX);
+        drawLabels(graphics, font, outputs, outputX);
+        graphics.fill(9, 103, width - 9, 104, 0xff969696);
+        graphics.fill(9, 104, width - 9, 105, 0xffeeeeee);
+        graphics.fill(10, 110, 14, 114, active(view) ? 0xff3e852f : 0xff846937);
         String power = energyUsage(view.getLong("energy_used")).getString();
         int powerX = width - 8 - font.width(power);
-        graphics.drawString(font, power, powerX, 110, TEXT, false);
+        graphics.drawString(font, power, powerX, 108, TEXT, false);
         String text = font.plainSubstrByWidth(Component.translatable(status(view)).getString(), Math.max(0, powerX - 22));
-        graphics.drawString(font, text, 17, 110, TEXT, false);
+        graphics.drawString(font, text, 18, 108, TEXT, false);
     }
 
     private void drawGraphHeading(GuiGraphics graphics, Font font, List<LinePort> ports, int firstX, GraphDefinition.Kind kind) {
@@ -215,8 +245,13 @@ final class LineDashboard {
         for (int i = 0; i < ports.size(); i++) {
             int x = (firstX + i * PORT_SPACING) + TANK_WIDTH / 2;
             var port = ports.get(i);
-            centered(graphics, font, name(port), x, 88, PORT_SPACING - 1);
-            centered(graphics, font, faceLabel(port.face().getSerializedName()), x, 99, PORT_SPACING - 1);
+            centered(graphics, font, name(port), x, 91, PORT_SPACING - 1);
+            if (!port.input() && menu.view().getCompound("auto_eject").getBoolean(port.medium().getTransmission())) {
+                // 绿色箭头只表示已开启主动弹出，不代表相邻容器本刻接收了物料。
+                graphics.fill(x + 10, 68, x + 15, 70, 0xff236a45);
+                graphics.fill(x + 12, 66, x + 13, 72, 0xff236a45);
+                graphics.fill(x + 13, 67, x + 14, 71, 0xff236a45);
+            }
         }
     }
 

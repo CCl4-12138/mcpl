@@ -23,6 +23,17 @@ final class LineMenuSlots {
         }
     }
 
+    /** Slot 的坐标不可变。客户端切页时仅重建显示槽，保留背包索引和网络槽号。 */
+    static void positionPlayerSlots(LineMenu menu, int firstX, BooleanSupplier visible) {
+        if (menu.slots.getFirst().x == firstX) return;
+        for (int i = 0; LineMenu.isPlayerSlot(i); i++) {
+            Slot old = menu.slots.get(i);
+            Slot slot = playerSlot((Inventory) old.container, old.getContainerSlot(), firstX + i % 9 * 18, old.y, visible);
+            slot.index = old.index;
+            menu.slots.set(i, slot);
+        }
+    }
+
     private static Slot playerSlot(Inventory inventory, int index, int x, int y, BooleanSupplier visible) {
         return new Slot(inventory, index, x, y) {
             @Override public boolean isActive() { return visible.getAsBoolean(); }

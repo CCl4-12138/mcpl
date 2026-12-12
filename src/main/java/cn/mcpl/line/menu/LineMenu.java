@@ -144,6 +144,11 @@ public final class LineMenu extends AbstractContainerMenu {
         LineMenuSlots.addPlayerSlots(inventory, this::addSlot, () -> playerSlotsVisible);
     }
 
+    /** 仅调整客户端背包布局，服务端仍使用原槽序处理快捷移动。 */
+    public void positionPlayerSlots(int firstX) {
+        if (server == null) LineMenuSlots.positionPlayerSlots(this, firstX, () -> playerSlotsVisible);
+    }
+
     public void setPlayerSlotsVisible(boolean playerSlots) {
         playerSlotsVisible = playerSlots;
     }

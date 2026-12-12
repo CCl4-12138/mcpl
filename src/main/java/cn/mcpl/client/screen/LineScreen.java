@@ -40,6 +40,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
+/** 管理控制器各页的布局、菜单交互和原生 Mek 控件。 */
 @EventBusSubscriber(modid = McplMod.MOD_ID, value = Dist.CLIENT)
 public final class LineScreen extends GuiMekanism<LineMenu> {
     static int adjustmentStep() {
@@ -75,6 +76,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
     }
 
+    /** 当前显示的控制器页面。 */
     private enum Page { CONTROLLER, FLOW, EDIT, MACHINE, TOWER }
 
     private final LineDashboard dashboard;
@@ -82,6 +84,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineTowerPanel towers;
     private GraphEditor editor;
     private MekanismButton flowEditButton;
+    private MekanismButton pauseButton;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.ITEM;
     private boolean debugVisible;
@@ -107,7 +110,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override protected void init() {
         debugVisible = showDebug();
         imageWidth = switch (page) {
-            case CONTROLLER -> LineDashboard.width(menu.graphDefinition());
+            case CONTROLLER -> LineDashboard.BASE_WIDTH;
             case MACHINE -> LineMachinePanel.WIDTH;
             case FLOW, EDIT -> GraphPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
@@ -120,6 +123,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             case EDIT -> GraphEditor.HEIGHT;
         };
         menu.setPlayerSlotsVisible(page != Page.FLOW && page != Page.EDIT);
+        menu.positionPlayerSlots(page == Page.CONTROLLER ? LineDashboard.INVENTORY_X : 9);
         super.init();
     }
 
@@ -147,9 +151,20 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             };
             addRenderableWidget(redstone);
             addRenderableWidget(new GuiEnergyTab(this, () -> LineDashboard.energyTooltip(menu.view())));
-            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 44) / 2, 121, 44, () -> openPage(Page.FLOW));
-            addNativeControl("mcpl.dashboard.pack", "mcpl.control.pack", 8, 121, 56, () -> send(LineMenu.PACK, 0, 0, 0));
-            addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", imageWidth - 64, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            var pack = new GuiInsetElement<>(MekanismUtils.getResource(ResourceType.GUI, "configuration.png"), this, menu, -26, 47, 26, 18, true) {
+                @Override protected void colorTab(GuiGraphics graphics) { MekanismRenderer.color(graphics, SpecialColors.TAB_CONFIGURATION); }
+                @Override protected void drawBackgroundOverlay(GuiGraphics graphics) {
+                    graphics.renderItem(mekanism.common.registries.MekanismBlocks.CARDBOARD_BOX.asItem().getDefaultInstance(),
+                          getButtonX() + 1, getButtonY() + 1);
+                }
+                @Override public void onClick(double x, double y, int button) {
+                    if (button == 0 && getWindows().isEmpty()) send(LineMenu.PACK, 0, 0, 0);
+                }
+            };
+            pack.setTooltip(Tooltip.create(Component.translatable("mcpl.dashboard.pack_hint")));
+            addRenderableWidget(pack);
+            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 39, 119, 79, () -> openPage(Page.FLOW));
+            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", 122, 119, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
             if (debugVisible) {
                 addNativeControl("mcpl.debug.title", "mcpl.debug.hint", (imageWidth - 94) / 2, LineDashboard.HEIGHT - 3, 94, () -> {
                     if (getWindows().isEmpty() && showDebug()) addWindow(new LineDebugWindow(this));
@@ -184,7 +199,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, port.id());
                 if (item.isEmpty() || count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
-                renderSlotItem(gui(), graphics, item, relativeX + 1, relativeY + 1, Long.toString(count));
+                renderSlotItem(gui(), graphics, item, relativeX + 1, relativeY + 1, node.external() ? LineDashboard.compactCount(count) : Long.toString(count));
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
@@ -349,7 +364,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             else if (page == Page.TOWER || page == Page.MACHINE) openPage(Page.FLOW);
         }
         if (debugVisible != showDebug()) openPage(Page.CONTROLLER);
-        if (page == Page.CONTROLLER) dashboard.sync();
+        if (page == Page.CONTROLLER) {
+            dashboard.sync();
+            pauseButton.setMessage(Component.translatable(menu.view().getBoolean("paused") ? "mcpl.dashboard.resume" : "mcpl.dashboard.stop"));
+        }
         if (page == Page.FLOW) flowEditButton.active = canEditGraph();
         if (page == Page.MACHINE) machine.sync();
         if (page == Page.TOWER) towers.sync();
@@ -407,7 +425,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         CompoundTag view = menu.view();
         if (page == Page.CONTROLLER) {
             dashboard.draw(graphics, font, view);
-            draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
+            draw(graphics, playerInventoryTitle, LineDashboard.INVENTORY_X, inventoryLabelY, 160);
             return;
         }
         if (page == Page.EDIT) {
