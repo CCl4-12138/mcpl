@@ -30,8 +30,17 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 /** 控制器主界面。按当前入口和出口数量分配横向空间，绘制库存与运行摘要。 */
 final class LineDashboard {
-    static final int BASE_WIDTH = 240;
-    static final int INVENTORY_X = (BASE_WIDTH - 9 * 18) / 2 + 1;
+    private static final int MIN_WIDTH = 176;
+
+    /** 以九列背包为最小宽度。只按逻辑物料口计数，库存变化、自动换料和供电面不触发布局变化。 */
+    static int width(GraphDefinition graph) {
+        int ports = (int) graph.nodes().stream().filter(GraphDefinition.Node::external).count();
+        return MIN_WIDTH + Math.max(0, ports - 4) * 16;
+    }
+
+    static int inventoryX(int width) {
+        return (width - 9 * 18) / 2 + 1;
+    }
     static final int HEIGHT = 232;
     private static final int TEXT = 0xff333333;
     private static final int TANK_Y = 33;
@@ -46,7 +55,7 @@ final class LineDashboard {
     private final HashMap<LinePort, VariableCapacityFluidTank> fluidTanks = new HashMap<>();
     private final HashMap<LinePort, IChemicalTank> chemicalTanks = new HashMap<>();
     private CompoundTag displayed;
-    private int width = BASE_WIDTH;
+    private int width = MIN_WIDTH;
 
     LineDashboard(LineMenu menu) {
         this.menu = menu;
@@ -152,7 +161,7 @@ final class LineDashboard {
                 continue;
             }
             addWidget.accept(screen.tankContainerSlot(node, node::externalPort, 0, x, TANK_Y + height));
-            addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x + 4, TANK_Y + TANK_HEIGHT + 1, true));
+            addWidget.accept(new LineTankDumpButton(screen, node, node.externalPort(), x - 1, TANK_Y + TANK_HEIGHT + 1));
         }
     }
 

@@ -97,7 +97,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         dashboard = new LineDashboard(menu);
         machine = new LineMachinePanel(menu);
         towers = new LineTowerPanel(menu);
-        imageWidth = LineDashboard.BASE_WIDTH;
+        imageWidth = LineDashboard.width(menu.graphDefinition());
         imageHeight = LineDashboard.HEIGHT;
         inventoryLabelY = 138;
     }
@@ -110,7 +110,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     @Override protected void init() {
         debugVisible = showDebug();
         imageWidth = switch (page) {
-            case CONTROLLER -> LineDashboard.BASE_WIDTH;
+            case CONTROLLER -> LineDashboard.width(menu.graphDefinition());
             case MACHINE -> LineMachinePanel.WIDTH;
             case FLOW, EDIT -> GraphPanel.WIDTH;
             case TOWER -> LineTowerPanel.WIDTH;
@@ -123,7 +123,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             case EDIT -> GraphEditor.HEIGHT;
         };
         menu.setPlayerSlotsVisible(page != Page.FLOW && page != Page.EDIT);
-        menu.positionPlayerSlots(page == Page.CONTROLLER ? LineDashboard.INVENTORY_X : 9);
+        menu.positionPlayerSlots(page == Page.CONTROLLER ? LineDashboard.inventoryX(imageWidth) : 9);
         super.init();
     }
 
@@ -163,8 +163,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             };
             pack.setTooltip(Tooltip.create(Component.translatable("mcpl.dashboard.pack_hint")));
             addRenderableWidget(pack);
-            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", 39, 119, 79, () -> openPage(Page.FLOW));
-            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", 122, 119, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 162) / 2, 119, 79, () -> openPage(Page.FLOW));
+            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", imageWidth / 2 + 2, 119, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
             if (debugVisible) {
                 addNativeControl("mcpl.debug.title", "mcpl.debug.hint", (imageWidth - 94) / 2, LineDashboard.HEIGHT - 3, 94, () -> {
                     if (getWindows().isEmpty() && showDebug()) addWindow(new LineDebugWindow(this));
@@ -425,7 +425,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         CompoundTag view = menu.view();
         if (page == Page.CONTROLLER) {
             dashboard.draw(graphics, font, view);
-            draw(graphics, playerInventoryTitle, LineDashboard.INVENTORY_X, inventoryLabelY, 160);
+            draw(graphics, playerInventoryTitle, LineDashboard.inventoryX(imageWidth), inventoryLabelY, 160);
             return;
         }
         if (page == Page.EDIT) {
