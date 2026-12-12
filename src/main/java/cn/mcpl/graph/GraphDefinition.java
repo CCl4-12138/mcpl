@@ -20,6 +20,15 @@ import java.util.Set;
 import mekanism.api.RelativeSide;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
+import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
+import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
+import mekanism.common.tile.machine.TileEntityCombiner;
+import mekanism.common.tile.machine.TileEntityMetallurgicInfuser;
+import mekanism.common.tile.machine.TileEntityPaintingMachine;
+import mekanism.common.tile.machine.TileEntityPigmentExtractor;
+import mekanism.common.tile.machine.TileEntityPrecisionSawmill;
+import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import org.jetbrains.annotations.Nullable;
 
 /** 产线的结构配置，记录节点、连线、供电面和自动选料端口，并校验图的约束。 */
@@ -57,21 +66,62 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public boolean owns(String port) { return input.equals(port) || output.equals(port); }
     }
 
+    /** 结算和产能估算共用的加工方式。物品专用运行时与蒸馏塔保留独立状态。 */
+    public enum ProcessingModel { ITEM, IMMEDIATE, TIMED, RECIPE_TIMED, PUMP, SOLAR, TOWER }
+
     /** 将产线工序对应到可安装的设备种类。 */
     public enum Machine {
-        ENRICHING(Type.ENRICHER), PUMP(Type.PUMP), EVAPORATING(null), SEPARATING(Type.SEPARATOR),
-        ROTARY(Type.ROTARY), ACTIVATING(Type.ACTIVATOR), INFUSING(Type.INFUSER),
-        OXIDIZING(Type.OXIDIZER), DISSOLVING(Type.DISSOLUTION), CENTRIFUGING(Type.CENTRIFUGE),
-        CRUSHING(Type.CRUSHER), REACTING(Type.REACTION_CHAMBER), PURIFYING(Type.PURIFIER),
-        INJECTING(Type.INJECTOR), WASHING(Type.WASHER), CRYSTALLIZING(Type.CRYSTALLIZER), SMELTING(Type.SMELTER),
-        COMPRESSING(Type.COMPRESSOR), METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER), COMBINING(Type.COMBINER), SAWING(Type.SAWMILL),
-        PIGMENT_EXTRACTING(Type.PIGMENT_EXTRACTOR), PIGMENT_MIXING(Type.PIGMENT_MIXER), PAINTING(Type.PAINTER),
-        NUCLEOSYNTHESIZING(Type.NUCLEOSYNTHESIZER);
+        ENRICHING(Type.ENRICHER, ProcessingModel.ITEM),
+        PUMP(Type.PUMP, ProcessingModel.PUMP),
+        EVAPORATING(null, ProcessingModel.TOWER),
+        SEPARATING(Type.SEPARATOR, ProcessingModel.IMMEDIATE),
+        ROTARY(Type.ROTARY, ProcessingModel.IMMEDIATE),
+        ACTIVATING(Type.ACTIVATOR, ProcessingModel.SOLAR),
+        INFUSING(Type.INFUSER, ProcessingModel.IMMEDIATE),
+        OXIDIZING(Type.OXIDIZER, ProcessingModel.TIMED, TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED),
+        DISSOLVING(Type.DISSOLUTION, ProcessingModel.TIMED, TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED),
+        CENTRIFUGING(Type.CENTRIFUGE, ProcessingModel.IMMEDIATE),
+        CRUSHING(Type.CRUSHER, ProcessingModel.ITEM),
+        REACTING(Type.REACTION_CHAMBER, ProcessingModel.RECIPE_TIMED),
+        PURIFYING(Type.PURIFIER, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        INJECTING(Type.INJECTOR, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        WASHING(Type.WASHER, ProcessingModel.IMMEDIATE),
+        CRYSTALLIZING(Type.CRYSTALLIZER, ProcessingModel.TIMED, TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED),
+        SMELTING(Type.SMELTER, ProcessingModel.ITEM),
+        COMPRESSING(Type.COMPRESSOR, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER, ProcessingModel.TIMED, TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED),
+        COMBINING(Type.COMBINER, ProcessingModel.TIMED, TileEntityCombiner.BASE_TICKS_REQUIRED),
+        SAWING(Type.SAWMILL, ProcessingModel.TIMED, TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED),
+        PIGMENT_EXTRACTING(Type.PIGMENT_EXTRACTOR, ProcessingModel.TIMED, TileEntityPigmentExtractor.BASE_TICKS_REQUIRED),
+        PIGMENT_MIXING(Type.PIGMENT_MIXER, ProcessingModel.IMMEDIATE),
+        PAINTING(Type.PAINTER, ProcessingModel.TIMED, TileEntityPaintingMachine.BASE_TICKS_REQUIRED),
+        NUCLEOSYNTHESIZING(Type.NUCLEOSYNTHESIZER, ProcessingModel.RECIPE_TIMED);
 
         private final Type device;
-        Machine(Type device) { this.device = device; }
+        private final ProcessingModel model;
+        private final int fixedTicks;
+
+        Machine(Type device, ProcessingModel model) { this(device, model, 0); }
+
+        Machine(Type device, ProcessingModel model, int fixedTicks) {
+            if ((model == ProcessingModel.TIMED) != (fixedTicks > 0)) throw new IllegalArgumentException(name());
+            this.device = device;
+            this.model = model;
+            this.fixedTicks = fixedTicks;
+        }
+
         public Type device() { return device; }
-        public boolean itemProcessor() { return this == ENRICHING || this == CRUSHING || this == SMELTING; }
+        public ProcessingModel model() { return model; }
+        public boolean itemProcessor() { return model == ProcessingModel.ITEM; }
+
+        /** 周期型设备按本次解析的配方或原机常量计时，不缓存世界中的配方实例。 */
+        public int basePeriod(GraphRecipes.Operation operation) {
+            return switch (model) {
+                case TIMED -> fixedTicks;
+                case RECIPE_TIMED -> operation.duration();
+                default -> throw new IllegalStateException("No timed recipe for " + this);
+            };
+        }
     }
 
     /** 定义一个端口的方向、物料以及丢弃或溢出处理策略。 */

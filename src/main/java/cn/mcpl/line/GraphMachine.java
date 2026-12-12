@@ -80,15 +80,14 @@ final class GraphMachine {
         if (node.machine() == GraphDefinition.Machine.ACTIVATING && !sunlight.hasSunlight() && reason.equals("ready")) reason = "sun";
         for (var group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers != null && installers.holds(group)) continue;
-            switch (node.machine()) {
+            switch (node.machine().model()) {
                 case PUMP -> queuePump(node, group, operation, tanks, power);
-                case ACTIVATING -> runActivation(group, process, sunlight.rate(group.spec().large()));
-                case SEPARATING, ROTARY, INFUSING, CENTRIFUGING, WASHING, PIGMENT_MIXING -> {
+                case SOLAR -> runActivation(group, process, sunlight.rate(group.spec().large()));
+                case IMMEDIATE -> {
                     if (process != null) queueImmediate(node, group, process, operation.energyMultiplier(), power);
                 }
-                case OXIDIZING, DISSOLVING, REACTING, PURIFYING, INJECTING, COMPRESSING, METALLURGIC_INFUSING, COMBINING, SAWING, CRYSTALLIZING, PIGMENT_EXTRACTING, PAINTING, NUCLEOSYNTHESIZING
-                      -> queueTimed(node, group, process, operation, tanks, power);
-                default -> { }
+                case TIMED, RECIPE_TIMED -> queueTimed(node, group, process, operation, tanks, power);
+                case ITEM, TOWER -> throw new IllegalStateException("Unexpected processor " + node.machine());
             }
         }
     }
