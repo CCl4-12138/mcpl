@@ -64,7 +64,7 @@ final class GraphRuntime {
     private final EnergyScheduler energy = new EnergyScheduler();
     private final long[] moved;
     private final long[] directMoved;
-    private final long[] average;
+    private final FlowWindow[] flows;
     private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
     private java.util.Set<Integer> powerLimited = java.util.Set.of();
     private Map<Integer, Long> energyUsed = Map.of();
@@ -75,7 +75,7 @@ final class GraphRuntime {
     /** 记录一个出口在本 tick 的抽取量及平滑后的对外流量。 */
     private static final class OutletFlow {
         long extracted;
-        long average;
+        final FlowWindow flow = new FlowWindow();
     }
 
     /** 用保存时解析出的配方重建运行图，再恢复库存、设备和调度状态。 */
@@ -162,7 +162,8 @@ final class GraphRuntime {
         energyPorts = definition.energyPorts();
         moved = new long[definition.links().size()];
         directMoved = new long[moved.length];
-        average = new long[moved.length];
+        flows = new FlowWindow[moved.length];
+        java.util.Arrays.setAll(flows, index -> new FlowWindow());
         if (previous != null) {
             for (var old : previous.nodes.values()) {
                 var retained = nodes.get(old.definition().id());
@@ -326,14 +327,15 @@ final class GraphRuntime {
         energyUsed = power.energyUsed();
         totalEnergyUsed = power.totalEnergyUsed();
         for (var outlet : outlets.values()) {
-            outlet.average = smooth(outlet.average, outlet.extracted);
+            outlet.flow.sample(outlet.extracted);
             outlet.extracted = 0;
         }
         for (var node : processors) node.processor().finish(level);
         hadWork = hadOutput = false;
         for (int i = 0; i < moved.length; i++) {
-            average[i] = smooth(average[i], moved[i]);
-            if (average[i] > 0) {
+            flows[i].sample(moved[i]);
+            // 工作指示只看当前事件，停机后速率窗口仍可保留历史。
+            if (moved[i] > 0) {
                 hadWork = true;
                 if (nodes.get(definition.links().get(i).to()).definition().kind() == Kind.OUTPUT) hadOutput = true;
             }
@@ -431,8 +433,25 @@ final class GraphRuntime {
         energy.restore(tag.getLong("power_node_cursor"), tag.getLong("power_waiting"), workers);
     }
 
-    private static long smooth(long previous, long amount) {
-        return (previous * 19 + amount * 100) / 20;
+    /** 最近 100 个运行图 tick 的实际流量。仅随运行图采样，查看菜单不会推进窗口。 */
+    private static final class FlowWindow {
+        private final long[] samples = new long[100];
+        private int cursor;
+        private int size;
+        private long total;
+
+        void sample(long amount) {
+            total += amount - samples[cursor];
+            samples[cursor] = amount;
+            cursor = (cursor + 1) % samples.length;
+            if (size < samples.length) size++;
+        }
+
+        // 保持菜单的百分之一单位。窗口填满后，累计量恰好就是编码值。
+        long rate() {
+            if (size == samples.length) return total;
+            return size == 0 ? 0 : Math.round(total * 100.0 / size);
+        }
     }
 
     void recordExtraction(int node, long amount) {
@@ -440,13 +459,13 @@ final class GraphRuntime {
         if (outlet != null) outlet.extracted += amount;
     }
 
-    long extractionRate(int node) { return outlets.get(node).average; }
+    long extractionRate(int node) { return outlets.get(node).flow.rate(); }
     boolean powerLimited(int node) { return powerLimited.contains(node); }
     long energyUsed(int node) { return energyUsed.getOrDefault(node, 0L); }
     long totalEnergyUsed() { return totalEnergyUsed; }
 
     long moved(int link) { return moved[link]; }
-    long average(int link) { return average[link]; }
+    long average(int link) { return flows[link].rate(); }
     boolean hadWork() { return hadWork; }
     boolean hadOutput() { return hadOutput; }
 }

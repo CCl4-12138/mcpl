@@ -5,10 +5,12 @@
 ### English
 
 - Prevented neighboring devices from extracting the same stock during automatic ejection.
+- Link and outlet rates now average the last 100 ticks, including infrequent transfers.
 
 ### 中文
 
 - 修复主动弹出期间相邻设备可能重复抽取同一份库存的问题。
+- 连线和出口按最近 100 tick 的实际转运量计算平均速率，修复低速物流读数偏低的问题。
 
 ## 1.0.1
 

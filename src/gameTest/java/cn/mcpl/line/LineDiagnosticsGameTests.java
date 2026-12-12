@@ -179,8 +179,20 @@ public final class LineDiagnosticsGameTests {
         helper.assertTrue(graph.extractionRate(3) == 0, "Simulated extraction affected diagnostics");
         helper.assertTrue(handler.extractItem(0, 8, false).getCount() == 8, "Could not execute outlet extraction");
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.extractionRate(3) == 40 && graph.moved(1) == 8,
-              "Eight extracted items should contribute 0.40 items/t to the moving average and to the outlet link");
+        helper.assertTrue(graph.extractionRate(3) == 200 && graph.moved(1) == 8 && graph.average(1) == 200,
+              "Eight items across four sampled ticks must average two on both the direct link and outlet");
+        for (int interval : new int[]{1, 19, 20, 100}) {
+            for (int tick = 0; tick < 210; tick++) {
+                if (tick % interval == 0) graph.recordExtraction(3, 1);
+                graph.tick(line, helper.getLevel());
+                if (tick >= 100) {
+                    long expected = tick / interval - (tick - 100) / interval;
+                    helper.assertTrue(graph.extractionRate(3) == expected, "Incorrect rolling flow for interval " + interval);
+                }
+            }
+        }
+        for (int tick = 0; tick < 100; tick++) graph.tick(line, helper.getLevel());
+        helper.assertTrue(graph.extractionRate(3) == 0 && !graph.hadOutput(), "Expired samples kept the outlet active");
         helper.succeed();
     }
 
