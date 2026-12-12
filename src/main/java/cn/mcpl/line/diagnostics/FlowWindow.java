@@ -8,7 +8,8 @@ public final class FlowWindow {
     private long total;
 
     public void sample(long amount, long elapsed) {
-        if (elapsed == 0) {
+        // 同一世界刻内新加入的设备组还没有上一格，首次运行必须先建立样本。
+        if (elapsed == 0 && size > 0) {
             samples[(cursor + samples.length - 1) % samples.length] += amount;
             total += amount;
             return;

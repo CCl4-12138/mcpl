@@ -18,6 +18,9 @@ import net.minecraft.resources.ResourceLocation;
 
 /** 定义控制器菜单的双向数据包，以及快照差量的生成与合并。 */
 public final class LinePackets {
+    // 协议 31 增加供电优先级整图回写和批量加热器操作。仅在消息格式或操作语义不兼容时递增。
+    public static final String PROTOCOL_VERSION = "31";
+
     private LinePackets() {}
 
     /** 传递按钮或槽位操作，并附带用于校验的菜单会话、序号和图版本。 */

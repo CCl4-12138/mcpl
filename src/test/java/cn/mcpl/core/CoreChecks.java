@@ -70,6 +70,22 @@ public final class CoreChecks {
         check(battery.stored() == 0 && power.energyUsed().get(2) == 1_000, "Unused shared-stock quota stranded " + battery.stored());
 
         // 高优先级先消耗，余量留给低优先级，不能让低优先级先占一个保底步。
+        // 首刻只付一份电时，两份原料已全部预扣，不能用剩余库存判断本刻是否限电。
+        for (int energy : new int[]{0, 10, 20}) {
+            var cell = new Battery(20);
+            cell.restore(energy);
+            var tick = new LinePower();
+            int[] batchStock = {2};
+            tick.priority(1, 1);
+            tick.request(1, 0, 10, 2, 5, 1, false, () -> batchStock[0], grant -> {
+                batchStock[0] = 0;
+                cell.spend(10L * grant);
+            });
+            tick.request(2, 0, 10, 1, grant -> cell.spend(10));
+            tick.apply(cell, new EnergyScheduler());
+            check(tick.limitedNodes().contains(1) == (energy < 20) && tick.limitedNodes().contains(2)
+                  && tick.totalEnergyUsed() == energy && cell.stored() == 0, "Incorrect first-tick power limit");
+        }
         var ranked = new LinePower();
         battery.restore(50);
         ranked.priority(2, 10);

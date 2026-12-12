@@ -46,7 +46,14 @@ public final class LinePower {
     public boolean apply(Battery battery, EnergyScheduler scheduler) {
         long revision = scheduler.revision();
         var requests = jobs.stream().map(Job::request).toList();
-        int[] grants = scheduler.allocate(requests, battery.stored(), battery.capacity(), i -> jobs.get(i).limit().getAsInt(), (i, grant) -> {
+        // 前组可能先用掉共享库存，而本组启动批次后又会预扣全部原料。只记本组执行前的有效需求。
+        int[] demand = new int[jobs.size()];
+        java.util.Arrays.fill(demand, -1);
+        int[] grants = scheduler.allocate(requests, battery.stored(), battery.capacity(), i -> {
+            var job = jobs.get(i);
+            demand[i] = Math.min(job.request().maximum(), job.limit().getAsInt());
+            return demand[i];
+        }, (i, grant) -> {
             var job = jobs.get(i);
             long before = battery.stored();
             job.work().accept(grant);
@@ -59,7 +66,9 @@ public final class LinePower {
         });
         for (int i = 0; i < jobs.size(); i++) {
             var job = jobs.get(i);
-            if (grants[i] < job.request().maximum() && job.limit().getAsInt() > 0) limitedNodes.add(job.request().node());
+            // 高优先级耗尽电量时调度会提前结束，未访问的组仍须排除已经无料可用的情况。
+            int needed = demand[i] < 0 ? job.limit().getAsInt() : demand[i];
+            if (grants[i] < needed) limitedNodes.add(job.request().node());
         }
         return scheduler.revision() != revision;
     }

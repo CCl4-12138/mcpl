@@ -228,6 +228,37 @@ public final class LineDiagnosticsGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void firstTickPowerAndAcceleratedWindow(GameTestHelper helper) {
+        var flow = new cn.mcpl.line.diagnostics.FlowWindow();
+        for (int i = 0; i < 32; i++) flow.sample(1, 0);
+        helper.assertTrue(flow.rate() == 3200, "Missing first accelerated tick");
+        flow.sample(0, 1);
+        helper.assertTrue(flow.rate() == 1600, "Accelerated samples crossed tick boundary");
+        for (int i = 2; i < 100; i++) flow.sample(0, 1);
+        helper.assertTrue(flow.rate() == 32, "First sample expired early");
+        flow.sample(1, 1);
+        helper.assertTrue(flow.rate() == 1, "Old sample did not expire");
+        flow.sample(0, 500);
+        helper.assertTrue(flow.rate() == 0, "Pause retained stale flow");
+
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(2);
+        node.devices().installShared(new ItemStack(Type.ENRICHER.item(), 2), 2, Type.ENRICHER);
+        node.input().insert(6, false);
+        long cost = MekDevices.stepCost(Type.ENRICHER, node.devices().groups().iterator().next().spec());
+        // 本批已占用全部输入和输出预留，仍需报告只有一条通道拿到电。
+        line.battery.spend(line.battery.stored());
+        line.battery.add(cost, false);
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(node.input().amount() == 0 && node.output().reserved() == 8 && line.battery.stored() == 0
+              && line.graph.diagnostics(line).getCompound("2").getString("reason").equals("power_limited"),
+              "Partial first tick lost its power warning or reservation");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void activeBatchSeparatesPowerAndNextInput(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         placeGraph(helper, pos, enrichmentFixture());

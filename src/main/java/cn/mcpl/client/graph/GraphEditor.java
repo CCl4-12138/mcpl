@@ -127,6 +127,7 @@ public final class GraphEditor {
     }
 
     private void chooseExternal(Kind kind) {
+        if (!commitPriority()) return;
         var options = java.util.Arrays.stream(Medium.values()).map(medium ->
               new GraphPickerWindow.Option<>(medium, GraphPanel.externalTitle(kind, medium), medium.name())).toList();
         showPicker(kind == Kind.INPUT ? "mcpl.graph.add_inlet" : "mcpl.graph.add_outlet",
@@ -134,6 +135,7 @@ public final class GraphEditor {
     }
 
     private void chooseMachine() {
+        if (!commitPriority()) return;
         var choices = java.util.Arrays.stream(Machine.values()).map(type ->
               new GraphPickerWindow.Option<>(type, machineTitle(type), type.name())).toList();
         showPicker("mcpl.graph.machine_type", "mcpl.graph.search_machine", choices, type -> addNode(Kind.MACHINE, type, null));

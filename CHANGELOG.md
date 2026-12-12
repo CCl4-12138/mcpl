@@ -6,6 +6,7 @@
 
 ### English
 
+- Network protocol 31 requires both sides to upgrade from 1.0.x. Fixed partial-power warnings on batch start, first-tick rates under time acceleration and unsaved priorities when adding nodes.
 - Shortened English machine controls and fitted tier and upgrade names to their slots.
 - Graph and machine status tooltips show simultaneous shortages, full outputs and insufficient power separately from ongoing work.
 - Rearranged all eight built-in blueprints to separate processing stages and leave room for branches. Saved layouts stay unchanged.
@@ -27,6 +28,7 @@
 
 ### 中文
 
+- 网络协议升级至 31，从 1.0.x 升级时请同步更新客户端和服务端。修复批次启动时部分供电提示缺失、时间加速下首刻速率异常，以及新增节点时未回车的优先级丢失。
 - 缩短机器页英文按钮文字，较长的设备等级和升级名称会随槽宽缩放。
 - 流程图与机器状态悬停提示同时列出缺料、产物空间不足和额外供电不足，区分运行中与下一批限制。
 - 重新排列八张内置蓝图，按工序分行并为分支留出走线空间。已保存的产线布局保持不变。

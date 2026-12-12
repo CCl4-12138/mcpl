@@ -108,7 +108,7 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     public static void registerPackets(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("30");
+        var registrar = event.registrar(LinePackets.PROTOCOL_VERSION);
         registrar.playToServer(LinePackets.Command.TYPE, LinePackets.Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);

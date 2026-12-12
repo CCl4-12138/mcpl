@@ -2,6 +2,12 @@
 
 这份文档对应仓库当前实现，按目录说明职责，并给出修改配方、菜单、存档和附属适配时的代码入口。玩家操作、蓝图列表和配置说明见 [项目 README](../README.md)。
 
+## 联机兼容
+
+所有必需消息通过 `LineMenu` 共用 `LinePackets.PROTOCOL_VERSION`。NeoForge 连接时按协议号协商，MCPL 不额外比较模组版本。协议 31 隔离旧版协议 30，避免旧客户端提交整图时清除供电优先级，或旧服务端无法执行加热器操作 43–46。
+
+修改编码、操作编号、字段默认值或整图回写语义时，检查新旧两端能否双向无损读取和执行。只要有一个方向不兼容就递增协议号，复测双向拒绝和同协议菜单同步。纯显示或内部修复可沿用协议。控制器存档与蓝图格式独立维护。
+
 ## 工程入口
 
 MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个模组 JAR。Minecraft、NeoForge、Mekanism 和 JEI 的开发依赖版本由 [gradle.properties](../gradle.properties) 和 [build.gradle](../build.gradle) 固定。模组入口负责注册控制器方块、方块实体、物品、菜单、数据组件和对外能力。 [McplMod.java](../src/main/java/cn/mcpl/McplMod.java)
