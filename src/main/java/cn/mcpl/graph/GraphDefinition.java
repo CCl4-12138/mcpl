@@ -1,11 +1,8 @@
 package cn.mcpl.graph;
 
-import java.util.function.Supplier;
-import mekanism.common.recipe.IMekanismRecipeTypeProvider;
-import mekanism.common.recipe.MekanismRecipeType;
 import cn.mcpl.graph.GraphMaterial.Medium;
-import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekChemicals;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -20,9 +17,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import mekanism.api.RelativeSide;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.item.ItemStack;
+import mekanism.common.recipe.IMekanismRecipeTypeProvider;
+import mekanism.common.recipe.MekanismRecipeType;
 import mekanism.common.tile.machine.TileEntityChemicalCrystallizer;
 import mekanism.common.tile.machine.TileEntityChemicalDissolutionChamber;
 import mekanism.common.tile.machine.TileEntityChemicalOxidizer;
@@ -32,6 +30,8 @@ import mekanism.common.tile.machine.TileEntityPaintingMachine;
 import mekanism.common.tile.machine.TileEntityPigmentExtractor;
 import mekanism.common.tile.machine.TileEntityPrecisionSawmill;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /** 产线的结构配置，记录节点、连线、供电面和自动选料端口，并校验图的约束。 */

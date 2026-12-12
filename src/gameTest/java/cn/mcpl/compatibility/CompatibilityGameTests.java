@@ -8,8 +8,8 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.LineBlockEntity;
 import cn.mcpl.network.LinePackets;
 import java.io.IOException;

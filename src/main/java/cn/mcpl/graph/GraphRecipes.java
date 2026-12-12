@@ -1,14 +1,13 @@
 package cn.mcpl.graph;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.graph.GraphRecipeCatalog.MAX_CHOICES;
 import static cn.mcpl.graph.GraphRecipeRules.fixedSawOutputs;
 import static cn.mcpl.graph.GraphRecipeRules.sawProducts;
 import static cn.mcpl.graph.GraphRecipeRules.spent;
 import static cn.mcpl.graph.GraphRecipeRules.usesSpentWaste;
 
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.graph.GraphDefinition.Machine;
 import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.graph.GraphDefinition.Port;

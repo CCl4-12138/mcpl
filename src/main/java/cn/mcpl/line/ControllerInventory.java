@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceSlot;
 import static cn.mcpl.line.menu.LineMenu.DASHBOARD_MOVE;
 import static cn.mcpl.line.menu.LineMenu.GRAPH_TARGET;
 import static cn.mcpl.line.menu.LineMenu.NODE_MOVE;
@@ -10,18 +9,19 @@ import static cn.mcpl.line.menu.LineMenu.TANK_MOVE;
 import static cn.mcpl.line.menu.LineMenu.TO_BACKPACK;
 import static cn.mcpl.line.menu.LineMenu.isPlayerSlot;
 
+import cn.mcpl.core.DeviceSlot;
+import cn.mcpl.graph.GraphDefinition.Kind;
+import cn.mcpl.graph.GraphDefinition;
+import cn.mcpl.graph.GraphMaterial.Medium;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
-import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.graph.GraphDefinition.Kind;
-import cn.mcpl.graph.GraphMaterial.Medium;
-import cn.mcpl.integration.mekanism.MekDevices;
-import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.menu.LineMenu.Feedback;
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.tower.TowerRuntime;
-import cn.mcpl.network.LinePackets;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.network.LinePackets;
 import cn.mcpl.storage.ItemPlan;
 import java.util.Comparator;
 import java.util.List;

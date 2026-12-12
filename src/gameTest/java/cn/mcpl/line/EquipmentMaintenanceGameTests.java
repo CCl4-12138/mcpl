@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.installMachine;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
@@ -10,15 +9,16 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 import static cn.mcpl.line.LineTestFixtures.firstGroup;
 
-import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import mekanism.api.Upgrade;

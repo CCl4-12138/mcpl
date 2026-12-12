@@ -1,7 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
-import cn.mcpl.network.DebugLoadout;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
@@ -12,11 +10,13 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.machine.TowerAssembly;
+import cn.mcpl.network.DebugLoadout;
 import cn.mcpl.network.LinePackets;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;

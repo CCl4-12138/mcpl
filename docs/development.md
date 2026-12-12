@@ -116,27 +116,36 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 - [混合负载测试](../src/gameTest/java/cn/mcpl/line/MixedLoadGameTests.java) 同时推进四台控制器，每台混装普通富集仓与基础工厂、两档速度升级和双塔加热器。每 10 tick 切换一次供电量，检查进度分组、菜单差量还原和存档重载后的产物预留。
 - 混合场景的 `tick_p95_us` 为四张运行图的合计，`menus_p95_us` 为四份菜单快照、差量计算及编码的合计，`encode_p95_us` 单独统计其中的差量计算及编码。各项独立取 P95，不能直接相减。字节数取单份最大值。测试不含整服调度、网络传输或客户端渲染。
 
-2026-12-12 本地复测，时间单位为毫秒，字节数为混合场景中的单份最大值。三组环境各通过 132 个必测用例。
+2026-12-12 本地复测，时间单位为毫秒，字节数为混合场景中的单份最大值。三组环境各通过 137 个必测用例。
 
 | 环境 | 满规模单图 P95 | 四图合计 P95 | 四菜单合计 P95 | 其中差量与编码 P95 | 完整 / 增量 / 打包字节 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| base | 0.153 | 0.186 | 2.449 | 0.985 | 3768 / 1333 / 2829 |
-| unleashed-both | 0.274 | 0.255 | 2.181 | 1.012 | 3827 / 1333 / 2829 |
-| empowered-both | 0.321 | 0.230 | 3.158 | 1.103 | 3998 / 1333 / 2829 |
+| base | 0.185 | 0.218 | 2.105 | 1.026 | 3790 / 1355 / 2974 |
+| unleashed-both | 0.261 | 0.273 | 2.496 | 1.022 | 3849 / 1355 / 2974 |
+| empowered-both | 0.318 | 0.278 | 3.690 | 2.095 | 4020 / 1355 / 2974 |
+
+设置环境变量 `MCPL_PROFILE_ACCELERATION=true` 可额外压测满规模控制器。测试将真实 ticker 的连续调用分组计时，每次调用前补料、补电和抽走产物，计时不含这些准备操作。本体环境 ×32 和 ×256 的组耗时中位数分别为 2.048 和 10.963 毫秒。这些数据仅用于本机回归，不代表整服负载。
 
 注意菜单节点的字段集合变化会让 [View.update](../src/main/java/cn/mcpl/network/LinePackets.java) 回退到完整快照。频繁出现和消失的短提示可用固定字段和空值表示，客户端收到空值要清除提示。修改时同时检查差量能否还原和完整包的大小。
 
 两组混装环境均报告 Extras 的 absolute、supreme、cosmic、infinite 四种化学灌注工厂掉落表引用未注册物品。独立空白测试模组替换 MCPL 后，保持相同的 Mek 和附属组合，仍分别出现这四条报错。该对照没有区分 Extras 自身和其他附属的影响。
 
-### 扩充机型前的设计边界
+### 扩展机器时从哪里开始
 
-- 在 [GraphDefinition.Machine](../src/main/java/cn/mcpl/graph/GraphDefinition.java) 保留图中稳定的机器身份。下一次增加机型时，可以先让一个机型集中声明设备、端口、配方类别和加工方式，再检查目录、执行与诊断是否共用这些信息。配方内容继续从运行时配方管理器读取。周期和单通道批量沿用 [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java)，日照、重水泵和蒸馏塔仍需各自的环境或物料规则。
-- [DeviceGroup.Spec](../src/main/java/cn/mcpl/core/DeviceGroup.java) 的 `tier` 目前同时表达工厂等级和设备变体。9 表示大型设备，10 表示先进泵。增加工厂等级前务必排查编号冲突。将来若拆成独立字段，先在 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 明确映射，补齐大型设备、先进泵的公开版读取、取回、重存和菜单测试。不要直接用新等级覆盖已有编号。
+1. 在 [GraphDefinition.Machine](../src/main/java/cn/mcpl/graph/GraphDefinition.java) 声明设备、配方来源、加工模型和固定周期。枚举名写入蓝图，已发布的名称要保持稳定。配方来源延迟访问注册表，具体配方仍从当前世界读取。泵使用自定义工况。新增配方结构时同步检查端口校验、候选配方和实际配方解析。
+2. [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java) 和 [GraphMachine](../src/main/java/cn/mcpl/line/GraphMachine.java) 共用加工模型。普通物品和蒸馏塔保留各自的运行时。加压反应和反质子核合成读取配方周期，加压反应额外耗电在升级计算前计入。电解的单次耗电按氢气能量密度和配方倍率单独计算。
+3. 在 [MekDevices.Type](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java) 核对设备物品、工厂类型和升级支持。通道数和设备额度由 [DeviceIdentity](../src/main/java/cn/mcpl/core/DeviceIdentity.java) 给出。单通道批量还要考虑堆叠升级、大型即时并行、大型核合成的 64 并行或日照条件。容量规则集中在 [MekStorage](../src/main/java/cn/mcpl/integration/mekanism/MekStorage.java)，按槽位区分工厂共享罐与独立通道。
+4. 新增变体时检查设备识别、可用设备列表、槽位编号、安装器适用性及 [机器覆盖测试](../src/gameTest/java/cn/mcpl/line/MachineDefinitionGameTests.java)。普通设备的工厂等级为 0，工厂为 1～8。大型机器和先进泵的工厂等级均为 0，安装器必须同时检查变体。
 
 ### 公开版存档兼容
 
-普通 `runGameTestServer` 就会读取仓库自带的两个存档样本。它们由 CurseForge 首发版对应的 Git 标签 `v1.0.0`（`50dc2ce`）生成，覆盖控制器格式 12 和蓝图格式 5。每个样本都含方块 NBT、打包物品和导出蓝图。 [旧版样本](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)
+控制器写入格式 13，设备组与塔加热器都保存 `variant` 和 `factory_tier`。菜单及格式 12 通过 [DeviceSlot](../src/main/java/cn/mcpl/core/DeviceSlot.java) 映射旧编号，0～8 对应普通设备与工厂，9 为大型设备，10 为先进泵。新增工厂等级时不可复用已占用的槽位编号。
 
+[ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 在格式 12 图数据的副本上转换设备字段，由 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 统一解码。无法恢复的控制器冻结并保留原始数据。成功加载后再次保存才写入格式 13。旧版无法读取格式 13。蓝图仍为格式 5。
+
+`runGameTestServer` 读取 [v1.0.0](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)（`50dc2ce`）的首发样本，以及 [v1.0.1](../src/gameTest/resources/fixtures/mcpl/v1.0.1/)（`ace02c1`）重存的方块及打包物品，复用首发蓝图。另有一份由 v1.0.1 在 Unleashed 附属环境生成的混装样本。
+
+- `addons.nbt` 检查先进泵及其待分配升级、普通与大型电解器混装、库存和取回。无附属时验证冻结后原样保存。
 - `devices.nbt` 检查普通设备和工厂混装、已装与待应用升级、加工库存与批次、工厂转级和电量。
 - `towers.nbt` 检查双塔的待分配原料、各塔存量、在制批次和产物预留，以及加热器状态。
 

@@ -1,8 +1,8 @@
 package cn.mcpl.client.screen;
 
+import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.DeviceSlot;
-import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.GraphMaterial.Medium;

@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;
@@ -8,25 +7,27 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
-import cn.mcpl.line.device.DeviceBay;
-import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
+import cn.mcpl.core.DeviceIdentity;
+import cn.mcpl.core.DeviceSlot;
 import cn.mcpl.core.Work;
-import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
+import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.List;
 import java.util.Set;
 import mekanism.api.Upgrade;
 import mekanism.common.registries.MekanismBlocks;
-import mekanism.common.tile.factory.TileEntityFactory;
 import mekanism.common.tile.base.TileEntityMekanism;
+import mekanism.common.tile.factory.TileEntityFactory;
 import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.util.ChemicalUtil;
 import mekanism.common.util.MekanismUtils;
@@ -398,7 +399,7 @@ public final class HighThroughputGameTests {
         helper.assertTrue(!restored.frozen() && restored.deviceCount() == 4 && restored.deviceSlotsUsed() == 10
               && restored.graph.nodes.get(3).input().amount() == 182, "The large variant and weighted limits must survive reloading");
         menu.setCarried(ItemStack.EMPTY);
-        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 2, cn.mcpl.core.DeviceSlot.encode(large) | LineMenu.REMOVE_HALF));
+        command(menu, player, menu.request(LineMenu.STACK_REMOVE, target, 2, DeviceSlot.encode(large) | LineMenu.REMOVE_HALF));
         helper.assertTrue(menu.getCarried().is(type.item(large)) && menu.getCarried().getCount() == 1
               && bay.count() == 2 && line.deviceSlotsUsed() == 6 && node.input().capacity() == 24_024_000,
               "Taking half the large stack must return a large block and release exactly four controller slots");

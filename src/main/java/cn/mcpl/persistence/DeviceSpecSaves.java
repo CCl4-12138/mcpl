@@ -3,9 +3,8 @@ package cn.mcpl.persistence;
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.DeviceSlot;
-import java.util.Locale;
-import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 /** 读写设备配置的既有存档字段，供机器组、加热器和菜单快照共用。 */
 public final class DeviceSpecSaves {
@@ -41,7 +40,7 @@ public final class DeviceSpecSaves {
     }
 
     private static void writeIdentity(CompoundTag tag, DeviceIdentity identity) {
-        tag.putString("variant", identity.variant().name().toLowerCase(Locale.ROOT));
+        tag.putString("variant", identity.variant().key());
         tag.putInt("factory_tier", identity.factoryTier());
     }
 
@@ -60,7 +59,7 @@ public final class DeviceSpecSaves {
         if (tag.contains("tier") || !tag.contains("factory_tier", Tag.TAG_INT)) {
             throw new IllegalArgumentException("Invalid device fields");
         }
-        var variant = DeviceIdentity.Variant.valueOf(tag.getString("variant").toUpperCase(Locale.ROOT));
+        var variant = DeviceIdentity.Variant.fromKey(tag.getString("variant"));
         var identity = new DeviceIdentity(variant, tag.getInt("factory_tier"));
         return new Spec(tag.getString("type"), tag.getInt("speed"), tag.getInt("energy"),
               tag.getBoolean("filter"), tag.getBoolean("quiet"), identity, tag.getInt("chemical"), tag.getInt("stack"),

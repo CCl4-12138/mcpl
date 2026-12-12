@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.external;
@@ -13,13 +12,14 @@ import static cn.mcpl.line.tower.TowerTestAccess.firstTower;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
+import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.List;
@@ -47,10 +47,10 @@ import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
 /** 验证对外端口、物料缓存容量和自动进出料。 */
 @GameTestHolder(McplMod.MOD_ID)

@@ -1,8 +1,8 @@
 package cn.mcpl.line.device;
 
 import cn.mcpl.core.DeviceGroup.Spec;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.device.DeviceBay.Group;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;

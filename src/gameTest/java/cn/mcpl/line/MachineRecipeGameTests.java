@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.draftNode;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
@@ -13,20 +12,21 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.acceptView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 import static cn.mcpl.line.menu.LineMenuTestAccess.command;
 
-import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.McplMod;
 import cn.mcpl.core.Batch;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.Work;
-import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.RotaryMode;
+import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
-import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
+import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
+import cn.mcpl.line.menu.LineMenu;
 import java.util.List;
 import java.util.Set;
 import mekanism.api.Action;

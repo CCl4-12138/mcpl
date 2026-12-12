@@ -1,11 +1,11 @@
 package cn.mcpl.line;
 
-import cn.mcpl.line.device.DeviceBay;
-import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.persistence.DeviceSpecSaves;
 import mekanism.api.Upgrade;

@@ -3,7 +3,18 @@ package cn.mcpl.core;
 /** 同一工序下的设备身份。特殊设备没有工厂等级，不能参与普通机器的等级安装。 */
 public record DeviceIdentity(Variant variant, int factoryTier) {
     /** 存档使用稳定的字符串标识，不依赖枚举次序。 */
-    public enum Variant { STANDARD, LARGE, ADVANCED_PUMP }
+    public enum Variant {
+        STANDARD("standard"), LARGE("large"), ADVANCED_PUMP("advanced_pump");
+
+        private final String key;
+        Variant(String key) { this.key = key; }
+        public String key() { return key; }
+
+        public static Variant fromKey(String key) {
+            for (var variant : values()) if (variant.key.equals(key)) return variant;
+            throw new IllegalArgumentException("Unknown device variant: " + key);
+        }
+    }
 
     public static final DeviceIdentity BASE = new DeviceIdentity(Variant.STANDARD, 0);
     public static final DeviceIdentity LARGE = new DeviceIdentity(Variant.LARGE, 0);

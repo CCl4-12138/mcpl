@@ -1,17 +1,22 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
-import cn.mcpl.network.DebugLoadout;
-import cn.mcpl.line.device.DeviceBay;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
+import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
 import cn.mcpl.config.McplConfig;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
+import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.machine.UpgradePool;
 import cn.mcpl.machine.UpgradeTarget;
+import cn.mcpl.network.DebugLoadout;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import java.util.ArrayList;
@@ -28,11 +33,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
-
-import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
-import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
-import static net.minecraft.commands.Commands.argument;
-import static net.minecraft.commands.Commands.literal;
 
 /** 注册调试命令，并校验、执行调试界面请求的批量装机。 */
 public final class LineDebugCommands {

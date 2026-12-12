@@ -1,15 +1,15 @@
 package cn.mcpl.line.device;
 
-import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Batch;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.DeviceGroup;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.integration.mekanism.SolarConditions;
 import cn.mcpl.machine.UpgradePool;

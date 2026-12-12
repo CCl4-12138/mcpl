@@ -1,9 +1,7 @@
 package cn.mcpl.integration.mekanism;
 
-import cn.mcpl.core.DeviceIdentity;
-import mekanism.common.util.ChemicalUtil;
-import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.DeviceIdentity;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
@@ -13,11 +11,12 @@ import mekanism.common.block.attribute.Attribute;
 import mekanism.common.block.attribute.AttributeEnergy;
 import mekanism.common.block.attribute.AttributeUpgradeSupport;
 import mekanism.common.config.MekanismConfig;
-import mekanism.common.tile.prefab.TileEntityElectricMachine;
 import mekanism.common.content.blocktype.FactoryType;
 import mekanism.common.registries.MekanismBlocks;
 import mekanism.common.registries.MekanismItems;
 import mekanism.common.tier.FactoryTier;
+import mekanism.common.tile.prefab.TileEntityElectricMachine;
+import mekanism.common.util.ChemicalUtil;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
@@ -29,6 +28,7 @@ import net.minecraft.world.item.Items;
 public final class MekDevices {
     private MekDevices() {}
 
+    /** 设备物品、原生工厂及升级能力。可选附属的物品在注册完成后按需查询。 */
     public enum Type {
         PUMP("electric_pump", true, true, false),
         SEPARATOR("electrolytic_separator", true, false, true),
@@ -114,6 +114,7 @@ public final class MekDevices {
             return result;
         }
 
+        @org.jetbrains.annotations.Nullable
         public DeviceIdentity identityOf(ItemStack stack) {
             if (stack.isEmpty()) return null;
             if (stack.is(item())) return DeviceIdentity.BASE;
@@ -132,8 +133,6 @@ public final class MekDevices {
             while (tier <= MekAddonFactories.MAX_TIER && factoryItem(tier) != Items.AIR) tier++;
             return tier;
         }
-
-        public int channels(int tier) { return DeviceIdentity.standard(tier).channels(); }
 
         public int installerSource(ItemStack stack) {
             for (int from = 0, last = tierCount() - 1; from < last; from++) {
@@ -423,6 +422,7 @@ public final class MekDevices {
     }
 
     public static long immediateOperations(Spec spec) {
+        // MekMM 大型即时设备先放大基础并行量，再应用速度倍率，避免在 int 中提前相乘。
         double base = spec.large() ? 4.0 * Math.max(1, spec.speed()) : 1;
         if (MekEmpowered.LOADED) return (long) base * MekEmpowered.operationBaseline(spec);
         return (long) Math.scalb(base, spec.speed());

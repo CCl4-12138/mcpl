@@ -1,6 +1,5 @@
 package cn.mcpl.line;
 
-import cn.mcpl.core.DeviceIdentity;
 import static cn.mcpl.line.LineTestFixtures.tickWithFullBattery;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
@@ -8,13 +7,14 @@ import static cn.mcpl.line.LineTestFixtures.runInstallerBatch;
 import static cn.mcpl.line.LineTestFixtures.firstGroup;
 import static cn.mcpl.line.LineTestFixtures.lastGroup;
 
+import cn.mcpl.McplMod;
+import cn.mcpl.core.DeviceIdentity;
+import cn.mcpl.graph.GraphRecipes;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
-import cn.mcpl.McplMod;
-import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
-import cn.mcpl.integration.mekanism.MekDevices.Type;
-import cn.mcpl.integration.mekanism.MekMachineItems;
 import java.util.List;
 import mekanism.api.RelativeSide;
 import mekanism.api.Upgrade;

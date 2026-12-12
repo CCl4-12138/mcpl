@@ -1,7 +1,7 @@
 package cn.mcpl.integration.mekanism;
 
-import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.core.DeviceGroup.Spec;
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import java.util.Map;
 import java.util.Set;

@@ -1,19 +1,19 @@
 package cn.mcpl.line;
 
-import cn.mcpl.line.device.DeviceBay;
-import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
-import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Machine;
 import cn.mcpl.graph.GraphDefinition.Node;
+import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphRecipes;
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.SolarConditions;
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.persistence.BatchSaves;
 import cn.mcpl.storage.ChemicalDisposal;

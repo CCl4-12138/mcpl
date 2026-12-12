@@ -1,5 +1,6 @@
 package cn.mcpl.client.screen;
 
+import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.network.DebugLoadout;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,7 +43,7 @@ final class LineDebugWindow extends GuiWindow {
         this.screen = screen;
         quantity("mcpl.debug.device_count", () -> count, "node_device_limit", delta -> count = Math.clamp(count + delta, 1, limit("node_device_limit")), "");
         if (limit("debug_factory_limit") > 0) {
-            adjustments(() -> Component.translatable("mcpl.debug.factory_tier", LineMachinePanel.tierLabel(cn.mcpl.core.DeviceIdentity.standard(factoryTier))),
+            adjustments(() -> Component.translatable("mcpl.debug.factory_tier", LineMachinePanel.tierLabel(DeviceIdentity.standard(factoryTier))),
                   delta -> factoryTier = Math.clamp(factoryTier + Integer.signum(delta), 0, limit("debug_factory_limit")), Tooltip.create(Component.translatable("mcpl.debug.factory_hint")));
         }
         if (screen.getMenu().view().getBoolean("debug_large")) {

@@ -1,7 +1,7 @@
 package cn.mcpl.line.device;
 
-import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.integration.mekanism.MekDevices;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;

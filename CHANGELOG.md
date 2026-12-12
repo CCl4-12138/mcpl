@@ -4,6 +4,7 @@
 
 ### English
 
+- Controllers and packed controllers from 1.0.0 and 1.0.1 load automatically. Saving upgrades the controller to format 13, with separate device variants and factory tiers. Back up your world before upgrading if you may roll back. Blueprints stay at format 5.
 - Item auto-ejection now follows accelerated controller ticks. Power usage and transfer rates use world ticks, and the energy tab shows the observed time multiplier. Energy intake limits are unchanged.
 - Prevented neighboring devices from extracting the same stock during automatic ejection.
 - Link and outlet rates now average the last 100 ticks, including infrequent transfers.
@@ -12,6 +13,7 @@
 
 ### 中文
 
+- 已放置和已打包的 1.0.0、1.0.1 控制器可直接载入，重新保存时升级为格式 13，分别记录设备变体和工厂等级。若可能回退旧版，请在升级前备份世界。蓝图仍为格式 5。
 - 物品主动弹出随控制器加速。整线和节点耗电、转运速率按世界 tick 统计，主界面能源标签悬停时显示实际加速倍率。进电上限保持不变。
 - 修复主动弹出期间相邻设备可能重复抽取同一份库存的问题。
 - 连线和出口按最近 100 tick 的实际转运量计算平均速率，修复低速物流读数偏低的问题。
