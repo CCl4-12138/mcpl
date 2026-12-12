@@ -87,6 +87,7 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 .\gradlew.bat build
 ```
 
+- `verifyArchitecture` 用 JDK 21 的 `jdeps` 检查正式字节码。核心只依赖 JDK 和核心自身，非客户端代码不能引用客户端类，图定义不能依赖库存实现，网络包不能依赖控制器业务层。`check` 和 `build` 自动执行此项。
 - `verifyCore` 直接运行 [CoreChecks](../src/test/java/cn/mcpl/core/CoreChecks.java)。`build` 也会运行它并编译 GameTest 源码。执行世界内的测试要运行 `runGameTestServer`。 [Gradle 任务定义](../build.gradle)
 - 按改动挑集成测试入口。编辑和换料看 `GraphEditingGameTests`、`RecipeInferenceGameTests`。槽位和传输看 `LineMenuGameTests`、`TankContainerGameTests`、`LineTransportGameTests`。设备和存档看 `EquipmentMaintenanceGameTests`、`FactoryGameTests`、`ControllerLifecycleGameTests`。 [GameTest 源码](../src/gameTest/java/cn/mcpl/line/)
 - 开发环境带上 Mekanism Generators 以运行聚变产线测试，发布时 Generators 仍是可选依赖。JEI 在开发构建中提供编译 API；要在客户端测联动，测试实例需加载 JEI。 [依赖声明](../build.gradle) · [发布元数据](../src/main/templates/META-INF/neoforge.mods.toml)

@@ -142,4 +142,11 @@ def verifyCore = tasks.register('verifyCore', JavaExec) {
     classpath = sourceSets.test.output + sourceSets.main.output
     mainClass = 'cn.mcpl.core.CoreChecks'
 }
-tasks.named('check') { dependsOn verifyCore, tasks.named('gameTestClasses') }
+def verifyArchitecture = tasks.register('verifyArchitecture', JavaExec) {
+    group = 'verification'
+    description = 'Check compiled MCPL package boundaries using JDK 21 jdeps.'
+    classpath = sourceSets.test.output + sourceSets.main.output
+    mainClass = 'cn.mcpl.ArchitectureChecks'
+    args sourceSets.main.java.classesDirectory.get().asFile.absolutePath
+}
+tasks.named('check') { dependsOn verifyCore, verifyArchitecture, tasks.named('gameTestClasses') }
