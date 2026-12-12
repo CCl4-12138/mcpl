@@ -35,7 +35,16 @@ public final class CompatibilityGameTests {
 
     @GameTest(template = "internal_test")
     public static void publicReleaseDeviceStateRestores(GameTestHelper helper) throws IOException {
-        verifyReleaseFixture(helper, "devices.nbt", (line, label) -> {
+        verifyDevices(helper, "v1.0.0");
+    }
+
+    @GameTest(template = "internal_test")
+    public static void release101DevicesRestores(GameTestHelper helper) throws IOException {
+        verifyDevices(helper, "v1.0.1");
+    }
+
+    private static void verifyDevices(GameTestHelper helper, String release) throws IOException {
+        verifyReleaseFixture(helper, release + "/devices.nbt", (line, label) -> {
             var crusher = inspectNode(line, 4);
             var bay = crusher.devices();
             var group = bay.groups().stream().filter(candidate -> candidate.spec().tier() == 1).findFirst().orElseThrow();
@@ -55,7 +64,16 @@ public final class CompatibilityGameTests {
 
     @GameTest(template = "internal_test")
     public static void publicReleaseTowerStateRestores(GameTestHelper helper) throws IOException {
-        verifyReleaseFixture(helper, "towers.nbt", (line, label) -> {
+        verifyTowers(helper, "v1.0.0");
+    }
+
+    @GameTest(template = "internal_test")
+    public static void release101TowersRestores(GameTestHelper helper) throws IOException {
+        verifyTowers(helper, "v1.0.1");
+    }
+
+    private static void verifyTowers(GameTestHelper helper, String release) throws IOException {
+        verifyReleaseFixture(helper, release + "/towers.nbt", (line, label) -> {
             var node = inspectNode(line, 5);
             var towers = node.towers();
             helper.assertTrue(towers.count() == 2 && node.input().amount() == 377 && towers.pendingInput(node.input()) == 222
@@ -96,7 +114,7 @@ public final class CompatibilityGameTests {
 
     /** 同一公开版样本分别走方块读取、打包物品放置和蓝图导入，恢复后再检查一次保存往返。 */
     private static void verifyReleaseFixture(GameTestHelper helper, String file, BiConsumer<LineBlockEntity, String> verify) throws IOException {
-        String resource = "/fixtures/mcpl/v1.0.0/" + file;
+        String resource = "/fixtures/mcpl/" + file;
         try (var input = CompatibilityGameTests.class.getResourceAsStream(resource)) {
             if (input == null) throw new IOException("Missing public release fixture " + resource);
             var fixture = NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap());
