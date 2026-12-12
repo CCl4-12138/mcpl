@@ -64,6 +64,7 @@ final class ControllerMenuSnapshot {
     private static void putGraph(LineBlockEntity line, CompoundTag view) {
         var graph = line.graph;
         boolean enabled = view.getBoolean("enabled");
+        view.putLong("work_clock", graph.workClock.rate());
         view.putInt("time_multiplier", enabled ? graph.executions() : 0);
         view.putLong("energy_used", enabled ? graph.totalEnergyUsed() : 0);
         view.putInt("device_count", line.deviceCount());
@@ -73,6 +74,7 @@ final class ControllerMenuSnapshot {
         view.put("graph", graph.definitionTag());
         var knownMaterials = graph.knownMaterials();
         var diagnostics = line.graph.diagnostics(line);
+        for (var meter : graph.meters) meter.write(diagnostics.getCompound(Integer.toString(meter.id())));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
@@ -92,6 +94,20 @@ final class ControllerMenuSnapshot {
             for (var port : ports) putContainerSlot(line, state, node.definition(), port, 0);
             if (node.devices() != null) {
                 putGroups(state, node.devices());
+                // 客户端按同步的配方参数估算设备与升级，不在客户端重新查找自动配方。
+                if (node.towers() == null && !node.definition().ports().isEmpty() && !node.execution().waitingForMaterial()) {
+                    var op = cn.mcpl.graph.GraphRecipes.storageOperation(line.getLevel(), node.execution());
+                    if (op != null) {
+                        state.putInt("duration", op.duration());
+                        state.putLong("extra", op.extraEnergy());
+                        state.putLong("mult", op.energyMultiplier());
+                        if (node.definition().machine() == GraphDefinition.Machine.ACTIVATING) {
+                            var sun = node.devices().solarRates(line.getLevel());
+                            state.putDouble("sun", sun.rate(false));
+                            state.putDouble("large_sun", sun.rate(true));
+                        }
+                    }
+                }
                 putUpgradePools(state, node.devices());
             }
             if (!node.definition().external()) {
@@ -120,6 +136,8 @@ final class ControllerMenuSnapshot {
             entry.putInt("id", group.id());
             entry.putInt("count", group.count());
             entry.putInt("idle", group.idle());
+            entry.putLong("completed_rate", group.completedRate());
+            entry.putLong("used", group.used());
             var upgrades = new CompoundTag();
             MekDevices.counts(group.spec()).forEach((upgrade, level) -> upgrades.putInt(upgrade.getSerializedName(), level));
             entry.put("effective_upgrades", upgrades);

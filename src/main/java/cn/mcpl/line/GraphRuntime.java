@@ -7,6 +7,7 @@ import cn.mcpl.line.processing.NodeStorage;
 import cn.mcpl.line.processing.GraphMachine;
 import cn.mcpl.line.processing.ItemMachineRuntime;
 import cn.mcpl.line.processing.NodeState;
+import cn.mcpl.line.diagnostics.ProductionMeter;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
@@ -49,6 +50,8 @@ final class GraphRuntime implements GraphDiagnostics.Source {
     final AutomaticMaterialLine automaticLine;
     final Object portLayout;
     private final List<Link> activeLinks;
+    final List<ProductionMeter> meters;
+    final FlowWindow workClock = new FlowWindow();
     private final List<ItemMachineRuntime> machines;
     private final List<NodeState> processors;
     private final GraphPortStorage portStorage = new GraphPortStorage();
@@ -149,6 +152,8 @@ final class GraphRuntime implements GraphDiagnostics.Source {
                   node.outputItem(), tanks.get(GraphDefinition.IN), tanks.get(GraphDefinition.OUT), retain ? old.machine() : null) : null;
             nodes.put(node.id(), new NodeState(node, execution, tanks, storage, machine, processor));
         }
+        meters = nodes.values().stream().filter(n -> n.devices() != null && n.towers() == null)
+              .map(ProductionMeter::new).toList();
         machines = nodes.values().stream().map(NodeState::machine).filter(java.util.Objects::nonNull).toList();
         processors = nodes.values().stream().filter(node -> node.processor() != null).toList();
         portStorage.bind(definition, (id, port) -> nodes.get(id).tanks().get(port));
@@ -325,6 +330,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
             }
         }
         // 汇总当 tick 各节点的供电请求后再统一结算，使遍历顺序不直接决定供电结果。
+        for (var meter : meters) meter.begin();
         var power = new LinePower();
         for (var node : definition.nodes()) power.priority(node.id(), node.powerPriority());
         for (var machine : machines) machine.collect(level, power);
@@ -340,6 +346,11 @@ final class GraphRuntime implements GraphDiagnostics.Source {
             totalEnergyUsed = 0;
             hadOutput = false;
             hadWork = false;
+        }
+        workClock.sample(1, elapsed);
+        for (var meter : meters) meter.finish(elapsed);
+        for (var state : nodes.values()) if (state.devices() != null) {
+            for (var group : state.devices().groups()) group.sampleWork(elapsed);
         }
         executions++;
         power.energyUsed().forEach((id, amount) -> energyUsed.merge(id, amount, GraphRuntime::sumUsage));

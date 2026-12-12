@@ -322,6 +322,10 @@ public final class LineDiagnosticsGameTests {
         graph.tick(line, helper.getLevel());
         var view = buildView(menu);
         var meters = view.getCompound("graph_nodes");
+        var sampled = view.getCompound("graph_diagnostics").getCompound("2").getCompound("ports");
+        helper.assertTrue(sampled.getCompound(GraphDefinition.IN).getLong("actual") == (12 - enrichment.input().amount()) * 100
+              && sampled.getCompound(GraphDefinition.OUT).getLong("actual") == 0,
+              "Starting a batch must meter consumption separately from finished output");
         long heaterUsage = first.supplied() + second.supplied();
         helper.assertTrue(heaterUsage == 3_000 && meters.getCompound("5").getLong("energy_used") == heaterUsage
               && meters.getCompound("2").getLong("energy_used") == machineUsage

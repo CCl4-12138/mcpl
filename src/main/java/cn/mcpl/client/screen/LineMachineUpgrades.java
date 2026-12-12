@@ -40,7 +40,10 @@ final class LineMachineUpgrades {
     private MekanismButton applyUpgrade, returnUpgrades;
     private Component applyHelp;
 
-    LineMachineUpgrades(MachineNodeView node) {
+    private final MachineReport report;
+
+    LineMachineUpgrades(MachineNodeView node, MachineReport report) {
+        this.report = report;
         this.node = node;
         var upgrades = supportedUpgrades();
         chooseUpgrade(upgrades.stream().filter(upgrade -> !target(upgrade).isEmpty()).findFirst()
@@ -243,6 +246,18 @@ final class LineMachineUpgrades {
         for (Upgrade upgrade : supportedUpgrades()) {
             long missing = missing(upgrade, pendingPlan(upgrade));
             if (missing > 0) help.append("\n").append(Component.translatable("mcpl.pool.missing_kind", upgradeName(upgrade), missing));
+        }
+        if (!drafts.isEmpty()) {
+            var changes = new EnumMap<Upgrade, Integer>(Upgrade.class);
+            for (var upgrade : drafts.keySet()) {
+                var plan = pendingPlan(upgrade);
+                if (plan.count() != eligible(upgrade) && plan.level() != 0) {
+                    changes.clear();
+                    break;
+                }
+                changes.put(upgrade, plan.level());
+            }
+            help.append("\n").append(changes.isEmpty() ? Component.translatable("mcpl.run.partial") : report.preview(changes));
         }
         if (!help.equals(applyHelp)) {
             applyHelp = help;

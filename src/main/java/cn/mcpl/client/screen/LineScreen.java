@@ -183,7 +183,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {
-            addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 91, () -> openPage(Page.FLOW));
+            addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 22, 62, () -> openPage(Page.FLOW));
             machine.addWidgets(this, this::addRenderableWidget);
         } else if (page == Page.TOWER) {
             addNativeControl("mcpl.navigation.flow", "mcpl.navigation.flow", 8, 21, 89, () -> openPage(Page.FLOW));

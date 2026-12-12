@@ -46,7 +46,7 @@ final class LineMachinePanel {
     private static final int TIERS_PER_PAGE = 5;
     private static final int LABEL = 0xff333333;
     /** 表示当前显示的节点标签页。 */
-    private enum Tab { MATERIALS, EQUIPMENT, UPGRADES }
+    private enum Tab { MATERIALS, EQUIPMENT, UPGRADES, RUN }
 
     private final LineMenu menu;
     private final List<Consumer<CompoundTag>> tankUpdates = new ArrayList<>();
@@ -56,12 +56,14 @@ final class LineMachinePanel {
     private LineMachineUpgrades upgrades;
     private Tab tab = Tab.MATERIALS;
     private int tierPage;
+    private MachineReport report;
     LineMachinePanel(LineMenu menu) { this.menu = menu; }
 
     void select(GraphDefinition.Node node) {
         graphNode = node;
         nodeView = new MachineNodeView(menu, node.id(), node.machine().device());
-        upgrades = new LineMachineUpgrades(nodeView);
+        report = new MachineReport(nodeView);
+        upgrades = new LineMachineUpgrades(nodeView, report);
         tab = Tab.MATERIALS;
         tierPage = 0;
     }
@@ -108,6 +110,7 @@ final class LineMachinePanel {
                 syncTanks();
             }
             case EQUIPMENT -> addEquipment(screen, addWidget);
+            case RUN -> report.addWidgets(screen, addWidget);
             case UPGRADES -> upgrades.addWidgets(screen, addWidget);
         }
     }
@@ -267,8 +270,8 @@ final class LineMachinePanel {
         return type().identities();
     }
 
-    private static int tabX(Tab page) { return 104 + 42 * page.ordinal(); }
-    private static int tabWidth(Tab page) { return page == Tab.UPGRADES ? 44 : 40; }
+    private static int tabX(Tab page) { return 73 + 41 * page.ordinal(); }
+    private static int tabWidth(Tab page) { return 39; }
     private static int machineX(int rank, int visible) { return WIDTH / 2 + 44 * rank - 22 * (visible - 1); }
     static Component tierLabel(DeviceIdentity identity) {
         int tier = identity.factoryTier();
@@ -286,6 +289,7 @@ final class LineMachinePanel {
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
               Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.buffer.item_shortcut"),
               Component.translatable("mcpl.machine.slot_energy_loss")));
+        if (stack.count() > 0) tooltip.add(2, report.summary(rank));
         if (rank.large()) {
             tooltip.add(2, Component.translatable("mcpl.machine.large_weight", rank.weight()));
         }
@@ -318,6 +322,7 @@ final class LineMachinePanel {
             case MATERIALS -> drawMaterials(graphics, font);
             case EQUIPMENT -> drawEquipment(graphics, font);
             case UPGRADES -> upgrades.draw(graphics, font);
+            case RUN -> report.draw(graphics, font, graphNode);
         }
         String power = LineDashboard.energyUsage(state().getLong("energy_used")).getString();
         int powerX = WIDTH - 8 - font.width(power);

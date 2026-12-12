@@ -126,6 +126,7 @@ public final class ItemMachineRuntime {
             // 同一节点的其他设备组可能已先处理，按当前库存收紧配额后再扣电和交付。
             int count = (int) job.process().limit(grant);
             if (count > 0 && job.process().execute(count, count * job.cost(), host.battery())) {
+                group.recordWork(count, count * job.cost());
                 advanced = true;
                 host.setChanged();
             }
@@ -139,7 +140,7 @@ public final class ItemMachineRuntime {
         int count = Math.min(grant, group.batch().remaining());
         if (host.battery().spend(count * job.cost())) {
             advanced = true;
-            group.batch().advance(count, job.period());
+            group.recordWork(group.batch().advance(count, job.period()), count * job.cost());
             if (group.batch().finished()) group.setBatch(null);
             host.setChanged();
         }

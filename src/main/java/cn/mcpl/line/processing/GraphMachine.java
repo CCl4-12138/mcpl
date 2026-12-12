@@ -157,7 +157,7 @@ public final class GraphMachine {
               ? (batch == null ? process : batch.process()).outputs().values().iterator().next() : 1;
         if (batch == null && ticks == 1) {
             power.request(node.id(), group.id(), cost, maximum, 1, output, false,
-                  () -> (int) process.limit(maximum), grant -> execute(process, grant, cost));
+                  () -> (int) process.limit(maximum), grant -> execute(group, process, grant, cost));
             return;
         }
         power.request(node.id(), group.id(), cost, maximum, ticks, output, batch != null,
@@ -186,7 +186,7 @@ public final class GraphMachine {
         int maximum = (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(work.operationsPerChannel())));
         if (maximum > 0 && expense > host.battery().stored()) reason = "power";
         power.request(node.id(), group.id(), expense, maximum, 1, 1, false,
-                  () -> (int) process.limit(maximum), grant -> execute(process, grant, expense));
+                  () -> (int) process.limit(maximum), grant -> execute(group, process, grant, expense));
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate) {
@@ -196,7 +196,7 @@ public final class GraphMachine {
         } else if (process != null) {
             var work = MachineWork.of(Machine.ACTIVATING, group.spec(), null);
             long lanes = group.theoreticalOperations(work.operationsPerChannel());
-            if (rate >= 1) execute(process, Work.scaleOperations((long) rate, lanes), 0);
+            if (rate >= 1) execute(group, process, Work.scaleOperations((long) rate, lanes), 0);
             else {
                 int count = (int) process.limit(Math.min(Integer.MAX_VALUE, lanes));
                 if (count == 0) return;
@@ -209,15 +209,16 @@ public final class GraphMachine {
 
     private void advance(DeviceBay.Group group, int steps, int period) {
         advanced = true;
-        group.batch().advance(steps, period);
+        group.recordWork(group.batch().advance(steps, period), steps * group.batch().stepCost());
         if (group.batch().finished()) group.setBatch(null);
         host.setChanged();
     }
 
-    private void execute(Process process, long grant, long cost) {
+    private void execute(DeviceBay.Group group, Process process, long grant, long cost) {
         // 即时加工按执行时的库存收紧配额，一次性结算实际产量和电量。
         long count = process.limit(grant);
         if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery())) {
+            group.recordWork(count, count * cost);
             advanced = true;
             host.setChanged();
         }

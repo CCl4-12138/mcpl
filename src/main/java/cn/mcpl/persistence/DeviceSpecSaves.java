@@ -55,6 +55,13 @@ public final class DeviceSpecSaves {
         writeIdentity(tag, identity);
     }
 
+    /** 菜单继续用槽编号表示变体，转换时不修改收到的组快照。 */
+    public static Spec menuSpec(CompoundTag entry) {
+        CompoundTag copy = entry.copy();
+        migrate12(copy);
+        return read(copy);
+    }
+
     public static Spec read(CompoundTag tag) {
         if (tag.contains("tier") || !tag.contains("factory_tier", Tag.TAG_INT)) {
             throw new IllegalArgumentException("Invalid device fields");

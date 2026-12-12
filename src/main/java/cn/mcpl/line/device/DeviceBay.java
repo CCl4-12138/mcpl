@@ -69,6 +69,25 @@ public final class DeviceBay {
     /** 将相同配置的设备合为一组，并跟踪占用加工通道的批次。 */
     public static final class Group {
         private final DeviceGroup device;
+        private final cn.mcpl.line.diagnostics.FlowWindow completed = new cn.mcpl.line.diagnostics.FlowWindow();
+        private long delivered;
+        private long spent;
+        private long used;
+
+        /** 只累计真实交付和实扣电量。外部加速引起的多次推进共用同一个世界刻。 */
+        public void recordWork(long count, long energy) {
+            delivered += count;
+            spent += energy;
+        }
+
+        public void sampleWork(long elapsed) {
+            completed.sample(delivered, elapsed);
+            used = elapsed == 0 ? used + spent : spent;
+            spent = delivered = 0;
+        }
+
+        public long completedRate() { return completed.rate(); }
+        public long used() { return used; }
         private @Nullable Batch batch;
 
         Group(DeviceGroup device) { this.device = device; }
