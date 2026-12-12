@@ -156,7 +156,16 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     /** 记录节点的稳定 ID、画布位置和所选设备、配方或外部端口设置。 */
     public record Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine,
-                       @Nullable Medium externalMedium, @Nullable RotaryMode rotaryMode) {
+                       @Nullable Medium externalMedium, @Nullable RotaryMode rotaryMode, int powerPriority) {
+        public Node(int id, Kind kind, List<Port> ports, String recipe, String face, int x, int y, @Nullable Machine machine,
+                    @Nullable Medium externalMedium, @Nullable RotaryMode rotaryMode) {
+            this(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode, 0);
+        }
+
+        public Node withPowerPriority(int value) {
+            return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode, value);
+        }
+
         static final Codec<Node> CODEC = RecordCodecBuilder.create(builder -> builder.group(
               Codec.intRange(1, 65_535).fieldOf("id").forGetter(Node::id),
               Codec.STRING.xmap(Kind::valueOf, Kind::name).fieldOf("kind").forGetter(Node::kind),
@@ -167,11 +176,15 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
               Codec.intRange(0, 4096).fieldOf("y").forGetter(Node::y),
               Codec.STRING.xmap(Machine::valueOf, Machine::name).optionalFieldOf("machine").forGetter(node -> Optional.ofNullable(node.machine())),
               Codec.STRING.xmap(Medium::valueOf, Medium::name).optionalFieldOf("medium").forGetter(node -> Optional.ofNullable(node.externalMedium())),
-              Codec.STRING.xmap(RotaryMode::valueOf, RotaryMode::name).optionalFieldOf("rotary_mode").forGetter(node -> Optional.ofNullable(node.rotaryMode()))
-        ).apply(builder, (id, kind, ports, recipe, face, x, y, machine, medium, mode) ->
-              new Node(id, kind, ports, recipe, face, x, y, machine.orElse(null), medium.orElse(null), mode.orElse(null))));
+              Codec.STRING.xmap(RotaryMode::valueOf, RotaryMode::name).optionalFieldOf("rotary_mode").forGetter(node -> Optional.ofNullable(node.rotaryMode())),
+              Link.PRIORITY_CODEC.optionalFieldOf("power_priority", 0).forGetter(Node::powerPriority)
+        ).apply(builder, (id, kind, ports, recipe, face, x, y, machine, medium, mode, priority) ->
+              new Node(id, kind, ports, recipe, face, x, y, machine.orElse(null), medium.orElse(null), mode.orElse(null), priority)));
 
         public Node {
+            if (powerPriority < Link.MIN_PRIORITY || powerPriority > Link.MAX_PRIORITY || kind != Kind.MACHINE && powerPriority != 0) {
+                throw new IllegalArgumentException("Invalid machine power priority");
+            }
             if ((kind == Kind.MACHINE) != (machine != null)) throw new IllegalArgumentException("Select a machine type only for machine nodes");
             if ((kind != Kind.MACHINE) != (externalMedium != null)) throw new IllegalArgumentException("Select a medium for external nodes");
             if ((machine == Machine.ROTARY) != (rotaryMode != null)) throw new IllegalArgumentException("Select a direction for rotary nodes");
@@ -217,10 +230,10 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
         public ItemStack inputItem() { return item(IN); }
         public ItemStack outputItem() { return item(OUT); }
 
-        public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine, externalMedium, rotaryMode); }
-        public Node withPorts(List<Port> ports, String face) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode); }
-        public Node withPosition(int x, int y) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode); }
-        public Node withRotaryMode(RotaryMode mode) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, mode); }
+        public Node withRecipe(String id) { return new Node(this.id, kind, ports, id, face, x, y, machine, externalMedium, rotaryMode, powerPriority); }
+        public Node withPorts(List<Port> ports, String face) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode, powerPriority); }
+        public Node withPosition(int x, int y) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, rotaryMode, powerPriority); }
+        public Node withRotaryMode(RotaryMode mode) { return new Node(id, kind, ports, recipe, face, x, y, machine, externalMedium, mode, powerPriority); }
         public boolean portEnabled(String key) { return rotaryMode == null || rotaryMode.owns(key); }
         public String processingInput() { return rotaryMode == null ? IN : rotaryMode.input; }
         public String processingOutput() { return rotaryMode == null ? OUT : rotaryMode.output; }

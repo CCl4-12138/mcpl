@@ -98,7 +98,9 @@ public final class ItemMachineRuntime {
             if (devices.waitingForMaintenance(group) || installers.holds(group)) continue;
             try {
                 Job job = job(group, recipe);
-                if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), grant -> advance(job, grant));
+                if (job != null) power.request(node, group.id(), job.cost(), job.maximum(), job.period(), 1,
+                      job.process() == null, () -> job.process() == null ? job.maximum() : (int) job.process().limit(job.maximum()),
+                      grant -> advance(job, grant));
             } catch (ArithmeticException overflow) {
                 power.markLimited(node);
             }

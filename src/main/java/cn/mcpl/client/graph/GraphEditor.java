@@ -47,6 +47,8 @@ public final class GraphEditor {
     private final LineMenu menu;
     private final GraphEditorDraft draft = new GraphEditorDraft();
     private final GraphWirePriority priority;
+    private GuiTextField powerField;
+    private int powerNode;
     private long revision;
     private GuiTextField nameField;
     private MekanismButton configureButton;
@@ -71,6 +73,8 @@ public final class GraphEditor {
     }
 
     private void load() {
+        // 蓝图替换时可能复用旧节点编号，必须重新读取供电优先级。
+        powerNode = 0;
         draft.load(menu.graphDefinition());
         revision = menu.view().getLong("graph_revision");
         if (nameField != null) nameField.setText(draft.name());
@@ -102,6 +106,14 @@ public final class GraphEditor {
         add.accept(removeButton);
         add.accept(portButton);
         priority.addWidgets(screen, add);
+        String pendingPower = powerNode == 0 ? null : powerField.getText();
+        powerField = new GuiTextField(screen, 265, 235, 46, 14);
+        powerField.setMaxLength(5);
+        if (pendingPower != null) powerField.setText(pendingPower);
+        powerField.setInputValidator(c -> c == '-' || c >= '0' && c <= '9');
+        powerField.setTooltip(Tooltip.create(Component.translatable("mcpl.graph.power_hint")));
+        powerField.setEnterHandler(this::commitPriority);
+        add.accept(powerField);
         add.accept(button(198, 218, 54, "mcpl.graph.energy_face", this::openEnergyFaces));
         add.accept(button(255, 218, 56, "mcpl.blueprint.menu", this::openBlueprints));
         refreshNodeButtons();
@@ -166,11 +178,32 @@ public final class GraphEditor {
         refreshNodeButtons();
     }
 
+    /** 在切换选中项或提交前校验，避免把尚未输入完整的负数写进蓝图。 */
+    private boolean commitPriority() {
+        if (!priority.commit()) return false;
+        Node node = draft.find(powerNode);
+        if (node == null) return true;
+        try {
+            draft.replace(node.withPowerPriority(Integer.parseInt(powerField.getText())));
+            status = Component.empty();
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            status = Component.translatable("mcpl.graph.priority_range", Link.MIN_PRIORITY, Link.MAX_PRIORITY);
+            return false;
+        }
+    }
+
     private void refreshNodeButtons() {
         if (configureButton == null) return;
         var node = selectedNode();
         configureButton.visible = configureButton.active = node != null;
         removeButton.visible = removeButton.active = node != null;
+        boolean showPower = node != null && !node.external() && node.machine() != Machine.ACTIVATING;
+        powerField.visible = powerField.active = showPower;
+        powerField.setVisible(showPower);
+        if (!showPower) powerField.setFocused(false);
+        if (showPower && powerNode != node.id()) powerField.setText(Integer.toString(node.powerPriority()));
+        powerNode = showPower ? node.id() : 0;
         boolean hasFace = node != null && node.external();
         var byproduct = selectedByproduct(node);
         boolean recipeMode = node != null && !node.external() && !node.ports().isEmpty();
@@ -198,7 +231,7 @@ public final class GraphEditor {
             if (wire != null) {
                 // 删除当前连线时一起丢弃它的输入值。删除另一条前，先保存正在编辑的优先级。
                 if (wire.equals(priority.selected())) select(null, null);
-                else if (!priority.commit()) return true;
+                else if (!commitPriority()) return true;
                 draft.disconnect(wire);
                 refreshPreview();
             }
@@ -208,7 +241,7 @@ public final class GraphEditor {
         }
         if (button != 0) return false;
         // 切换画布选中项前先校验输入。校验失败时保留连线选中状态，便于继续修改。
-        if (!priority.commit()) return true;
+        if (!commitPriority()) return true;
         var pin = GraphLayout.portAt(draft.nodes(), x, y);
         var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), x, y);
         if (GraphLayout.preferPin(pin, wire, x, source != null)) {
@@ -530,7 +563,7 @@ public final class GraphEditor {
 
     /** 将草稿和编辑开始时的图版本一并发给服务端。等服务端确认后，再载入新的产线定义。 */
     private void apply() {
-        if (!canSubmit() || !priority.commit()) return;
+        if (!canSubmit() || !commitPriority()) return;
         try {
             menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals());
             submit();
@@ -542,7 +575,7 @@ public final class GraphEditor {
     }
 
     private void copy() {
-        if (!priority.commit()) return;
+        if (!commitPriority()) return;
         try {
             Minecraft.getInstance().keyboardHandler.setClipboard(new LineBlueprint(draft.compile(Minecraft.getInstance().level)).encode());
             message("mcpl.blueprint.copied");
@@ -715,7 +748,8 @@ public final class GraphEditor {
             note = selectedWire == null ? Component.translatable("mcpl.graph.energy_selected", draft.energyFaces().size(), RelativeSide.values().length)
                   : Component.translatable("mcpl.graph.link_help");
         }
-        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), screen.getXSize() - 16), 8, 238, 0xff333333, false);
+        if (powerNode != 0) graphics.drawString(font, Component.translatable("mcpl.graph.power_title"), 209, 238, 0xff333333, false);
+        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), powerNode == 0 ? screen.getXSize() - 16 : 196), 8, 238, 0xff333333, false);
     }
 
     public void tooltip(GuiGraphics graphics, int x, int y) {

@@ -75,6 +75,17 @@ MekMM 大型即时设备在未装 Empowered Unleashed 时，每台每刻最多�
 
 核对代码可从 [设备通道](../src/main/java/cn/mcpl/core/DeviceIdentity.java)、[机型规则](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java)、[升级曲线](../src/main/java/cn/mcpl/integration/mekanism/MekUpgradeMath.java)、[供电分配](../src/main/java/cn/mcpl/core/LinePower.java) 和 [在制批次](../src/main/java/cn/mcpl/core/Batch.java) 入手。流程图连线统计最近 100 个世界刻的实际转运，库存积压或释放时会与同期产量不同。
 
+### 缺电、缺料同时发生时
+
+连线的 `priority` 决定物料路由，机器节点的 `power_priority` 决定供电顺序。二者独立。后者复用整数范围 -999 到 999，缺省为 0。它随图保存，未修改蓝图格式 5、控制器格式 13 和格式 12 的读取路径。只改优先级时应保留设备、在制批次和产物空间预留。
+
+1. [LinePower](../src/main/java/cn/mcpl/core/LinePower.java) 收集各组单步成本、周期、申请步数和库存复查函数。零耗电任务直接执行。
+2. [EnergyScheduler](../src/main/java/cn/mcpl/core/EnergyScheduler.java) 按优先级从高到低处理。每层先轮询节点，各预留最多一步，再顺序批量分余电。高耗电请求可等待蓄电，避免低成本请求持续耗尽电池。严格优先级允许低层饥饿。
+3. 同节点先续作，新批次按单位产物耗电排序，成本相同再轮询。共用同一配方的设备比较单步耗电乘周期，重水泵还要除以各自出水量。排序值仅用于比较，实际扣电始终用整数。
+4. 执行前重新检查原料和可用产物空间。只扣实际推进的耗电，余量可交给后续请求。每组最多执行一次，不回头重跑已推进的组。这样限制了调度开销，也避免重复推进在制批次。
+
+回归用例见 [CoreChecks](../src/test/java/cn/mcpl/core/CoreChecks.java)。节点 A 两组共用 100 份原料，节点 B 独有 100 份，每份耗电 10，余额 2000。旧逻辑下 A 两组可能合计获批 199 份但仅做 100 份，B 只做 1 份，剩余 990。现应各完成 100 份。蓝图、打包和在制批次保留由 [GraphEditingGameTests](../src/gameTest/java/cn/mcpl/line/GraphEditingGameTests.java) 验证。
+
 ## 修改常见功能时从哪里开始
 
 | 任务 | 优先查看 |

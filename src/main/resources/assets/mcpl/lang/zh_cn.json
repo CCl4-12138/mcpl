@@ -400,6 +400,8 @@
   "mcpl.graph.action_recipe": "选配方",
   "mcpl.graph.canvas_empty": "从上方添加入口、机器或出口",
   "mcpl.graph.canvas_help": "拖动卡片 · 输出连到输入 · 点击连线设置优先级",
+  "mcpl.graph.power_title": "供电优先级",
+  "mcpl.graph.power_hint": "-999 至 999，越大越优先。同级轮询，默认 0。",
   "mcpl.graph.priority_title": "优先级",
   "mcpl.graph.link_priority": "连线优先级 %s",
   "mcpl.graph.priority_range": "请输入 %s 到 %s 的整数",

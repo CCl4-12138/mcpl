@@ -400,6 +400,8 @@
   "mcpl.graph.action_recipe": "Recipe",
   "mcpl.graph.canvas_empty": "Add an input, machine, or output above.",
   "mcpl.graph.canvas_help": "Drag cards · Output → input · Click a wire to set priority",
+  "mcpl.graph.power_title": "Power rank",
+  "mcpl.graph.power_hint": "-999 to 999. Higher values go first. Equal ranks rotate. Default 0.",
   "mcpl.graph.priority_title": "Priority",
   "mcpl.graph.link_priority": "Link priority %s",
   "mcpl.graph.priority_range": "Enter a whole number from %s to %s",

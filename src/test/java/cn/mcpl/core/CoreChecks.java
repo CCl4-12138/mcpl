@@ -53,11 +53,66 @@ public final class CoreChecks {
     }
 
     private static void checkEnergyFairness() {
+        // 两组共享一百份原料，第二组空出的电量必须在本刻交给另一节点。
+        var battery = new Battery(2_000);
+        battery.restore(2_000);
+        var power = new LinePower();
+        int[] stock = {100};
+        for (int worker = 1; worker <= 2; worker++) {
+            power.request(1, worker, 10, 100, grant -> {
+                int used = Math.min(stock[0], grant);
+                stock[0] -= used;
+                battery.spend(10L * used);
+            });
+        }
+        power.request(2, 1, 10, 100, grant -> battery.spend(10L * grant));
+        power.apply(battery, new EnergyScheduler());
+        check(battery.stored() == 0 && power.energyUsed().get(2) == 1_000, "Unused shared-stock quota stranded " + battery.stored());
+
+        // 高优先级先消耗，余量留给低优先级，不能让低优先级先占一个保底步。
+        var ranked = new LinePower();
+        battery.restore(50);
+        ranked.priority(2, 10);
+        ranked.priority(1, -5);
+        ranked.request(1, 0, 10, 10, grant -> battery.spend(10L * grant));
+        ranked.request(2, 0, 10, 4, grant -> battery.spend(10L * grant));
+        ranked.apply(battery, new EnergyScheduler());
+        check(ranked.energyUsed().equals(java.util.Map.of(1, 10L, 2, 40L)), "Priority spill failed");
+
+        var mixed = new LinePower();
+        battery.restore(12);
+        int[] paid = new int[4];
+        for (int worker = 0; worker < 4; worker++) {
+            int id = worker;
+            long cost = new long[]{1, 4, 6, 2}[id];
+            mixed.request(1, id, cost, 1, id == 0 ? 20 : 1, id == 2 ? 10 : 1, id == 3,
+                  () -> 1, grant -> {
+                      paid[id] += grant;
+                      battery.spend(cost * grant);
+                  });
+        }
+        mixed.apply(battery, new EnergyScheduler());
+        check(java.util.Arrays.equals(paid, new int[]{0, 1, 1, 1}), "Full cost or output normalization ignored");
+        // 同一节点既有普通泵又有先进泵时，单次耗电高但单位出水更省的设备应优先。
+        var pumps = new LinePower();
+        battery.restore(6);
+        pumps.request(1, 0, 4, 1, 1, 1, false, () -> 1, grant -> { throw new AssertionError("Wrong pump"); });
+        pumps.request(1, 1, 6, 1, 1, 10, false, () -> 1, grant -> battery.spend(6L * grant));
+        pumps.apply(battery, new EnergyScheduler());
+        check(battery.stored() == 0, "Pump output normalization failed");
+
+        var ongoing = new LinePower();
+        battery.restore(5);
+        ongoing.request(1, 0, 1, 10, grant -> { throw new AssertionError("New work preempted batch"); });
+        ongoing.request(1, 1, 5, 1, 10, 1, true, () -> 1, grant -> battery.spend(5L * grant));
+        ongoing.apply(battery, new EnergyScheduler());
+        check(!ongoing.limitedNodes().isEmpty() && battery.stored() == 0, "In-flight work lost its grant");
+
         var scheduler = new EnergyScheduler();
         var requests = List.of(new EnergyScheduler.Request(1, 1, 5, 10), new EnergyScheduler.Request(2, 1, 10, 10));
-        check(scheduler.allocate(requests, 5, 100).grants()[0] == 1, "Affordable request should advance");
-        check(scheduler.allocate(requests, 5, 100).grants()[0] == 0, "Expensive request must be able to accumulate one step");
-        check(scheduler.allocate(requests, 10, 100).grants()[1] == 1, "Accumulated energy did not advance the expensive request");
+        check(scheduler.allocate(requests, 5, 100, i -> Integer.MAX_VALUE, (i, grant) -> grant)[0] == 1, "Affordable request should advance");
+        check(scheduler.allocate(requests, 5, 100, i -> Integer.MAX_VALUE, (i, grant) -> grant)[0] == 0, "Expensive request must be able to accumulate one step");
+        check(scheduler.allocate(requests, 10, 100, i -> Integer.MAX_VALUE, (i, grant) -> grant)[1] == 1, "Accumulated energy did not advance the expensive request");
 
         var split = new EnergyScheduler();
         var splitRequests = List.of(new EnergyScheduler.Request(1, 1, 1, 5),
@@ -69,7 +124,7 @@ public final class CoreChecks {
                 split = new EnergyScheduler();
                 split.restore(saved.cursor(), saved.waiting(), saved.workers());
             }
-            int[] grants = split.allocate(splitRequests, 1, 100).grants();
+            int[] grants = split.allocate(splitRequests, 1, 100, i -> Integer.MAX_VALUE, (i, grant) -> grant);
             for (int i = 0; i < grants.length; i++) totaled[i] += grants[i];
         }
         check(totaled[0] + totaled[1] == 60 && totaled[2] == 60,

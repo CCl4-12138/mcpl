@@ -259,7 +259,9 @@ public final class GraphEditingGameTests {
         var first = preset.links().getFirst();
         var second = preset.links().getLast();
         helper.assertTrue(first.priority() == 0 && second.priority() == 0, "An omitted priority must default to zero");
-        var graph = new GraphDefinition(preset.name(), preset.nodes(), List.of(first.withPriority(10), second.withPriority(-1)),
+        helper.assertTrue(preset.nodes().stream().allMatch(n -> n.powerPriority() == 0), "Default power rank must be zero");
+        var ranked = preset.nodes().stream().map(n -> n.external() ? n : n.withPowerPriority(-42)).toList();
+        var graph = new GraphDefinition(preset.name(), ranked, List.of(first.withPriority(10), second.withPriority(-1)),
               preset.energyFaces(), preset.inferredPorts());
         var imported = LineBlueprint.decode(new LineBlueprint(graph).encode());
         helper.assertTrue(imported.graph().equals(graph), "The blueprint lost signed priorities");
@@ -309,7 +311,9 @@ public final class GraphEditingGameTests {
 
         var definition = graph.definition;
         var links = List.of(definition.links().getFirst().withPriority(8), definition.links().getLast().withPriority(-5));
-        line.replaceGraph(new GraphDefinition(definition.name(), definition.nodes(), links, definition.energyFaces(), definition.inferredPorts()));
+        var ranked = definition.nodes().stream().map(n -> n.external() ? n : n.withPowerPriority(17)).toList();
+        line.replaceGraph(new GraphDefinition(definition.name(), ranked, links, definition.energyFaces(), definition.inferredPorts()));
+        helper.assertTrue(line.graph.nodes.get(2).definition().powerPriority() == 17, "Power priority not applied");
         var retained = line.graph.nodes.get(2);
         helper.assertTrue(line.graph.definition.links().equals(links) && retained.devices() == recipe.devices()
               && group.batch() == batch && retained.input().amount() == stock && retained.output().reserved() == reservation,

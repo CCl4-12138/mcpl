@@ -152,11 +152,16 @@ public final class GraphMachine {
         int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(operations)))
               : batch.remaining();
         if (maximum > 0 && cost > host.battery().stored()) reason = "power";
+        // 两种泵单次出水量不同，比较每 mB 耗电。其他设备组共用同一配方，按每份比较即可。
+        long output = node.machine() == Machine.PUMP
+              ? (batch == null ? process : batch.process()).outputs().values().iterator().next() : 1;
         if (batch == null && ticks == 1) {
-            power.request(node.id(), group.id(), cost, maximum, grant -> execute(process, grant, cost));
+            power.request(node.id(), group.id(), cost, maximum, 1, output, false,
+                  () -> (int) process.limit(maximum), grant -> execute(process, grant, cost));
             return;
         }
-        power.request(node.id(), group.id(), cost, maximum, grant -> {
+        power.request(node.id(), group.id(), cost, maximum, ticks, output, batch != null,
+              () -> batch == null ? (int) process.limit(maximum) : maximum, grant -> {
             if (group.batch() == null) {
                 // 等待供电期间其他组可能已动过库存，开工前再计算能预留多少份。
                 int admitted = (int) process.limit(maximum);
@@ -180,7 +185,8 @@ public final class GraphMachine {
         var work = MachineWork.of(node.machine(), group.spec(), null);
         int maximum = (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(work.operationsPerChannel())));
         if (maximum > 0 && expense > host.battery().stored()) reason = "power";
-        power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense));
+        power.request(node.id(), group.id(), expense, maximum, 1, 1, false,
+                  () -> (int) process.limit(maximum), grant -> execute(process, grant, expense));
     }
 
     private void runActivation(DeviceBay.Group group, Process process, double rate) {

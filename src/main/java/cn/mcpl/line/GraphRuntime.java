@@ -101,11 +101,14 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
         // 自动换料保留同一端口布局标识，让已取得侧面能力的管路继续使用原来的槽位顺序。
         portLayout = automaticMaterialChange ? previous.portLayout : new Object();
-        boolean sameRecipeLayout = automaticMaterialChange || previous != null && definition.nodes().equals(previous.definition.nodes());
+        // 只改供电顺序时保留自动进料已经匹配的配方，避免让在制批次重新选方。
+        boolean sameRecipeLayout = automaticMaterialChange || previous != null
+              && definition.nodes().size() == previous.nodes.size()
+              && definition.nodes().stream().allMatch(node -> sameRecipeNode(previous.nodes.get(node.id()), node));
         for (Node node : definition.nodes()) {
             var old = previous == null ? null : previous.nodes.get(node.id());
             var execution = saved != null ? restoreRecipe(node, saved)
-                  : sameRecipeLayout && old != null && old.definition().equals(node) ? old.execution()
+                  : sameRecipeLayout && sameRecipeNode(old, node) ? old.execution().withPowerPriority(node.powerPriority())
                   : GraphRecipes.executionNode(host.getLevel(), node);
             boolean retain = old != null && sameDevice(old.definition(), node);
             boolean sameStores = retain && sameMaterials(old.definition(), node);
@@ -214,6 +217,10 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         return a.ports().size() == b.ports().size() && a.ports().stream().allMatch(port -> sameMaterial(port, b.port(port.id())));
     }
 
+    private static boolean sameRecipeNode(NodeState old, Node node) {
+        return old != null && old.definition().withPowerPriority(node.powerPriority()).equals(node);
+    }
+
     private static boolean sameMaterial(GraphDefinition.Port a, GraphDefinition.Port b) {
         return b != null && a.input() == b.input() && a.material().equals(b.material());
     }
@@ -319,6 +326,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         }
         // 汇总当 tick 各节点的供电请求后再统一结算，使遍历顺序不直接决定供电结果。
         var power = new LinePower();
+        for (var node : definition.nodes()) power.priority(node.id(), node.powerPriority());
         for (var machine : machines) machine.collect(level, power);
         for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
         if (power.apply(host.battery, energy)) host.setChanged();

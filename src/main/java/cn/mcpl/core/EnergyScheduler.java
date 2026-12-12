@@ -1,6 +1,9 @@
 package cn.mcpl.core;
 
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntUnaryOperator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,20 +11,17 @@ import java.util.Map;
 /** 从控制器共享电量中分配加工步数，实际扣电由执行加工的节点完成。 */
 public final class EnergyScheduler {
     /** 记录节点、组内工作单元、单步成本及本轮最多可执行的步数。 */
-    public record Request(int node, int worker, long unitCost, int maximum) {
+    public record Request(int node, int worker, long unitCost, int maximum,
+                          int priority, boolean started, double costPerOutput) {
+        public Request(int node, int worker, long unitCost, int maximum) {
+            this(node, worker, unitCost, maximum, 0, false, unitCost);
+        }
+
         public Request {
             if (node < 0 || worker < 0 || unitCost <= 0 || maximum <= 0) throw new IllegalArgumentException("Invalid energy request");
         }
 
         public long id() { return (long) node << 32 | Integer.toUnsignedLong(worker); }
-    }
-
-    /** 按请求下标保存获准步数，并给出本轮的执行顺序。 */
-    public record Allocation(int[] grants, int[] order) {}
-
-    /** 标记同一节点在已排序请求列表中的区间，用于在节点内轮询。 */
-    private record NodeJobs(int start, int end) {
-        int index(int first, int offset) { return start + (first - start + offset) % (end - start); }
     }
 
     private final Map<Integer, Integer> workers = new HashMap<>();
@@ -44,90 +44,73 @@ public final class EnergyScheduler {
         this.workers.putAll(workers);
     }
 
-    /** 请求必须按节点和组内工作单元编号排序。计算电量配额并推进轮询状态，由调用方按执行结果扣电。 */
-    public Allocation allocate(List<Request> requests, long available, long capacity) {
+    /**
+     * 先按供电优先级分层。同层节点轮询，节点内优先续作，再按整份配方耗电从低到高排列。
+     * limit 在执行前重读库存，execute 返回实际付费步数。每组只调用一次，避免跨刻批次重复推进。
+     */
+    public int[] allocate(List<Request> requests, long available, long capacity,
+                          IntUnaryOperator limit, IntBinaryOperator execute) {
         int[] grants = new int[requests.size()];
-        if (requests.isEmpty()) {
-            if (waiting != -1) revision++;
-            waiting = -1;
-            return new Allocation(grants, new int[0]);
-        }
-        var nodes = new ArrayList<NodeJobs>();
-        int firstNode = -1;
-        int waitingNode = -1;
-        int waitingWorker = -1;
+        Integer[] order = new Integer[requests.size()];
+        Arrays.setAll(order, i -> i);
         long payable = Math.max(capacity, available);
-        for (int i = 0; i < requests.size();) {
-            int start = i;
-            int node = requests.get(i).node();
-            if (firstNode < 0 && node >= cursor) firstNode = nodes.size();
-            while (i < requests.size() && requests.get(i).node() == node) {
-                Request request = requests.get(i);
-                if (request.id() == waiting && request.unitCost() <= payable) {
-                    // 为上轮没能获准的高耗电任务留电，避免便宜的任务持续耗尽余额。
-                    if (request.unitCost() > available) return new Allocation(grants, new int[0]);
-                    waitingNode = nodes.size();
-                    waitingWorker = i;
-                }
-                i++;
-            }
-            nodes.add(new NodeJobs(start, i));
-        }
-        if (waitingNode >= 0) firstNode = waitingNode;
-        else if (firstNode < 0) firstNode = 0;
-
-        int[] order = new int[requests.size()];
-        int ordered = 0;
-        long firstServed = -1;
+        long waitingFor = waiting;
+        Comparator<Request> rank = Comparator.comparingInt(Request::priority).reversed()
+              .thenComparingInt(r -> r.node() == (waitingFor >> 32) ? 0 : r.node() >= cursor ? 1 : 2)
+              .thenComparingInt(Request::node)
+              .thenComparingInt(r -> r.id() == waitingFor ? 0 : r.started() ? 1 : 2)
+              .thenComparingDouble(Request::costPerOutput)
+              .thenComparingInt(r -> r.worker() >= workers.getOrDefault(r.node(), 0) ? 0 : 1)
+              .thenComparingInt(Request::worker);
+        Arrays.sort(order, Comparator.comparing(requests::get, rank));
         long nextWaiting = -1;
-        for (int offset = 0; offset < nodes.size(); offset++) {
-            int index = (firstNode + offset) % nodes.size();
-            NodeJobs jobs = nodes.get(index);
-            int node = requests.get(jobs.start()).node();
-            int first = jobs.start();
-            if (index == waitingNode) first = waitingWorker;
-            else {
-                int worker = workers.getOrDefault(node, 0);
-                while (first < jobs.end() && requests.get(first).worker() < worker) first++;
-                if (first == jobs.end()) first = jobs.start();
-            }
-            boolean served = false;
-            // 第一轮每个节点最多分到一步。设备组只在节点内部轮询，拆组不会增加这一轮的份额。
-            for (int step = 0; step < jobs.end() - jobs.start(); step++) {
-                int i = jobs.index(first, step);
-                order[ordered++] = i;
-                if (served) continue;
-                Request request = requests.get(i);
-                if (request.unitCost() > payable) continue;
-                if (available < request.unitCost()) {
-                    if (nextWaiting < 0) nextWaiting = request.id();
+        long nextCursor = cursor;
+        for (int start = 0; start < order.length;) {
+            int end = start;
+            int priority = requests.get(order[start]).priority();
+            int reservedNode = -1;
+            int first = -1;
+            // 先为每个节点保留一步，避免拆成多个设备组就能多拿保底份额。
+            while (end < order.length && requests.get(order[end]).priority() == priority) {
+                int i = order[end++];
+                Request r = requests.get(i);
+                if (r.node() == reservedNode || r.unitCost() > payable) continue;
+                if (r.unitCost() > available) {
+                    if (nextWaiting < 0) nextWaiting = r.id();
+                    if (r.id() == waitingFor) break;
                     continue;
                 }
-                available -= request.unitCost();
+                available -= r.unitCost();
                 grants[i] = 1;
-                served = true;
-                if (firstServed < 0) firstServed = node;
-                int nextWorker = request.worker() == Integer.MAX_VALUE ? 0 : request.worker() + 1;
-                if (workers.getOrDefault(node, 0) != nextWorker) {
-                    workers.put(node, nextWorker);
+                reservedNode = r.node();
+                if (first < 0) first = reservedNode;
+                int next = r.worker() == Integer.MAX_VALUE ? 0 : r.worker() + 1;
+                if (workers.getOrDefault(reservedNode, 0) != next) {
+                    workers.put(reservedNode, next);
                     revision++;
                 }
             }
-        }
-        // 有任务在等电时保留剩余余额。没有等待任务时才继续分配余电。
-        if (nextWaiting < 0) {
-            for (int i : order) {
-                Request request = requests.get(i);
-                int extra = (int) Math.min(request.maximum() - grants[i], available / request.unitCost());
-                if (extra <= 0) continue;
-                grants[i] += extra;
-                available -= extra * request.unitCost();
+            if (first >= 0) nextCursor = first + 1L;
+            boolean blocked = false;
+            for (int k = start; k < end; k++) {
+                int i = order[k];
+                Request r = requests.get(i);
+                int demand = Math.min(r.maximum(), limit.applyAsInt(i));
+                int reserved = grants[i];
+                int extra = nextWaiting >= 0 ? 0 : (int) Math.min(Math.max(0, demand - reserved), available / r.unitCost());
+                int approved = Math.min(demand, reserved + extra);
+                int used = approved == 0 ? 0 : execute.applyAsInt(i, approved);
+                // 只结算实际消耗，原料或空间被同节点前一组占用时，余额立即可供后续组使用。
+                available += (reserved - (long) used) * r.unitCost();
+                grants[i] = used;
+                if (approved < demand && r.unitCost() <= payable) blocked = true;
             }
+            if (blocked || nextWaiting >= 0) break;
+            start = end;
         }
-        long nextCursor = firstServed < 0 ? cursor : firstServed + 1;
         if (cursor != nextCursor || waiting != nextWaiting) revision++;
         cursor = nextCursor;
         waiting = nextWaiting;
-        return new Allocation(grants, order);
+        return grants;
     }
 }
