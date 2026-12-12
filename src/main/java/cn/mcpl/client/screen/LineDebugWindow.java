@@ -25,6 +25,7 @@ final class LineDebugWindow extends GuiWindow {
     private final MekanismButton install;
     private final int feedbackY;
     private int nextY = 25;
+    private static DebugLoadout recent;
     private int count = 1;
     private int factoryTier;
     private boolean preferLarge;
@@ -41,6 +42,16 @@ final class LineDebugWindow extends GuiWindow {
     LineDebugWindow(LineScreen screen) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - height(screen)) / 2, WIDTH, height(screen), WindowType.UNSPECIFIED);
         this.screen = screen;
+        // 更换服务器后配置和附属可能变化，恢复上次提交值时重新按当前上限裁剪。
+        if (recent != null) {
+            count = Math.clamp(recent.count(), 1, Math.max(1, limit("node_device_limit")));
+            factoryTier = Math.min(recent.factoryTier(), limit("debug_factory_limit"));
+            preferLarge = recent.preferLarge() && screen.getMenu().view().getBoolean("debug_large");
+            speed = Math.min(recent.speed(), limit("debug_speed_limit"));
+            energy = Math.min(recent.energy(), limit("debug_energy_limit"));
+            empoweredSpeed = Math.min(recent.empoweredSpeed(), limit("debug_empowered_speed_limit"));
+            empoweredEnergy = Math.min(recent.empoweredEnergy(), limit("debug_empowered_energy_limit"));
+        }
         quantity("mcpl.debug.device_count", () -> count, "node_device_limit", delta -> count = Math.clamp(count + delta, 1, limit("node_device_limit")), "");
         if (limit("debug_factory_limit") > 0) {
             adjustments(() -> Component.translatable("mcpl.debug.factory_tier", LineMachinePanel.tierLabel(DeviceIdentity.standard(factoryTier))),
@@ -111,7 +122,8 @@ final class LineDebugWindow extends GuiWindow {
     private void install() {
         var menu = screen.getMenu();
         if (!menu.view().getBoolean("debug_enabled") || requestedSequence > receivedSequence) return;
-        var packet = menu.debugFillRequest(new DebugLoadout(count, factoryTier, preferLarge, speed, energy, empoweredSpeed, empoweredEnergy));
+        recent = new DebugLoadout(count, factoryTier, preferLarge, speed, energy, empoweredSpeed, empoweredEnergy);
+        var packet = menu.debugFillRequest(recent);
         requestedSequence = packet.sequence();
         feedback = List.of();
         install.setTooltip((Tooltip) null);

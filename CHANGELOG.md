@@ -4,6 +4,7 @@
 
 ### English
 
+- Added blueprint port summaries, built-in recipe previews, priority hints, selected face outlines and session history for materials and debug loadouts.
 - Cycle between transfer, capacity, diagnostics and simple views. Hover a node to highlight neighbors.
 - Manage tower heaters together, set inherited power and optionally assemble towers with heaters.
 - Added per-port work rates, group details, and full-load and upgrade estimates.
@@ -19,6 +20,7 @@
 
 ### 中文
 
+- 增加蓝图端口说明、内置配方预览和连线优先级提示，突出已选侧面，本次游戏内记住最近物料与调试装机设置。
 - 流程图可切换流量、理论产能、诊断和简洁视图，悬停节点突出相邻工序。
 - 蒸馏节点可批量装卸加热器、统一功率并让后续加热器继承，组装时也可直接带加热器。
 - 新增运行页与设备组明细，显示近百刻实际加工、耗电、满载估算和升级预览。

@@ -87,7 +87,14 @@ final class GraphPickerWindow<T> extends GuiWindow {
             if (button.visible) {
                 var option = filtered.get(index);
                 button.setMessage(Component.literal(gui().font().plainSubstrByWidth(option.title().getString(), WIDTH - 30)));
-                button.setTooltip(Tooltip.create(option.title().copy().append("\n").append(option.key())));
+                var preview = option.title().copy();
+                if (option.value() instanceof cn.mcpl.graph.GraphRecipes.Choice recipe) {
+                    preview = Component.empty();
+                    for (var port : recipe.ports()) {
+                        preview.append(port.input() ? "→ " : "← ").append(port.material().name()).append("\n");
+                    }
+                } else preview.append("\n");
+                button.setTooltip(Tooltip.create(preview.append(option.key())));
             }
         }
     }

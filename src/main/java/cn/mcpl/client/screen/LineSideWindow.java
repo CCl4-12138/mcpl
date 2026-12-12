@@ -138,6 +138,11 @@ public final class LineSideWindow extends GuiWindow {
                 var item = neighbor(face);
                 int left = getRelativeX(), top = getRelativeY();
                 int count = bindingCount(face);
+                if (selection != null && selection.isCurrent(face) || powerFaces != null && powerFaces.contains(face)) {
+                    graphics.renderOutline(left - 1, top - 1, 24, 24, 0xfffce083);
+                } else if (count > 0 && selection == null && powerFaces == null) {
+                    graphics.renderOutline(left, top, 22, 22, 0xff323232);
+                }
                 if (!item.isEmpty()) {
                     if (selection == null && powerFaces == null && count == 0) GuiUtils.renderItem(graphics, item, left + 3, top + 3, 1, font(), null, true);
                     else GuiUtils.renderItem(graphics, item, left + 4, top + 2, 0.625F, font(), null, false);

@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
+/** 从内置蓝图本身生成端口说明，避免在提示中锁定自动配方的示例物料。 */
 final class GraphBlueprintWindow extends GuiWindow {
     private static final int WIDTH = 176;
     private static final int EXAMPLE_ROW_HEIGHT = 21;
@@ -25,13 +26,24 @@ final class GraphBlueprintWindow extends GuiWindow {
         var examples = LineBlueprint.examples();
         for (int i = 0; i < examples.size(); i++) {
             var example = examples.get(i);
-            addAction(screen, 8 + i % 2 * 82, 43 + i / 2 * EXAMPLE_ROW_HEIGHT, example.labelKey(), empty,
+            var button = addAction(screen, 8 + i % 2 * 82, 43 + i / 2 * EXAMPLE_ROW_HEIGHT, example.labelKey(), empty,
                   () -> loadExample.accept(example.id()));
+            if (empty) {
+                var graph = LineBlueprint.builtin(example.id()).graph();
+                var text = Component.translatable(example.labelKey());
+                for (var node : graph.nodes()) {
+                    if (!node.external()) continue;
+                    var name = graph.automaticPort(node.id()) || node.ports().isEmpty()
+                          ? Component.translatable("mcpl.graph.auto_material") : node.externalPort().material().name();
+                    text.append("\n").append(GraphPanel.externalTitle(node.kind(), node.externalMedium())).append(" · ").append(name);
+                }
+                button.setTooltip(Tooltip.create(text));
+            }
         }
         addAction(screen, 49, CLEAR_Y, "mcpl.blueprint.clear", canClear, clear);
     }
 
-    private void addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {
+    private MekanismButton addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {
         var button = new MekanismButton(screen, relativeX + x, relativeY + y, 78, 16, Component.translatable(label),
               (element, mouseX, mouseY) -> {
                   close();
@@ -43,6 +55,7 @@ final class GraphBlueprintWindow extends GuiWindow {
             button.setTooltip(Tooltip.create(Component.translatable("mcpl.blueprint.import_requires_empty")));
         }
         addChild(button);
+        return button;
     }
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {

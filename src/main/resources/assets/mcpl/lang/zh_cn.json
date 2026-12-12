@@ -1,4 +1,5 @@
 {
+  "mcpl.graph.priority_help": "数值高的线路优先，同级尽量均分。",
   "mcpl.views.help": "点击切换视图。流量为实际转运，理论产能按主产物显示。悬停节点高亮相邻工序。",
   "mcpl.views.simple": "简洁",
   "mcpl.views.diagnostic": "诊断",

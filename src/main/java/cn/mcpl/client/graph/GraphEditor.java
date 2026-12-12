@@ -41,6 +41,8 @@ import net.minecraft.world.level.material.Fluids;
 
 /** 管理产线编辑画布的交互、选中状态，以及草稿提交后的服务端反馈。 */
 public final class GraphEditor {
+    // 客户端本次启动内保留最近选择。只给当前注册表中仍存在的候选排序。
+    private static final List<GraphMaterial> RECENT = new ArrayList<>();
     public static final int HEIGHT = 250;
 
     private final LineScreen screen;
@@ -345,7 +347,12 @@ public final class GraphEditor {
             choices.addFirst(new GraphPickerWindow.Option<>(null, Component.translatable(clear), "auto"));
             showPicker("mcpl.graph.material", "mcpl.graph.search_material", choices, material -> {
                 if (material == null) clearMaterial(node);
-                else bindMaterial(node.id(), material);
+                else {
+                    RECENT.remove(material);
+                    RECENT.addFirst(material);
+                    if (RECENT.size() > 12) RECENT.removeLast();
+                    bindMaterial(node.id(), material);
+                }
             });
             return;
         }
@@ -378,7 +385,10 @@ public final class GraphEditor {
             var material = new GraphMaterial(GraphMaterial.Medium.CHEMICAL, entry.getKey().location());
             if (!entry.getKey().equals(MekanismAPI.EMPTY_CHEMICAL_KEY)) options.add(materialOption(material));
         });
-        options.sort(Comparator.comparing(option -> option.title().getString()));
+        options.sort(Comparator.comparingInt((GraphPickerWindow.Option<GraphMaterial> option) -> {
+            int index = RECENT.indexOf(option.value());
+            return index < 0 ? Integer.MAX_VALUE : index;
+        }).thenComparing(option -> option.title().getString()));
         return options;
     }
 
@@ -762,7 +772,7 @@ public final class GraphEditor {
         } else if (wire != null) {
             var issue = wireProblem(wire);
             var detail = issue == null ? Component.translatable("mcpl.graph.link_help") : problemLabel(issue);
-            graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail), x, y);
+            graphics.renderComponentTooltip(screen.font(), List.of(GraphPanel.priorityLabel(wire), detail, Component.translatable("mcpl.graph.priority_help")), x, y);
         } else {
             var node = GraphLayout.hit(draft.nodes(), localX, localY);
             var issue = node == null ? null : nodeProblem(node.id());
