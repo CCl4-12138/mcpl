@@ -4,6 +4,7 @@
 
 ### English
 
+- Shortened English machine controls and fitted tier and upgrade names to their slots.
 - Graph and machine status tooltips show simultaneous shortages, full outputs and insufficient power separately from ongoing work.
 - Rearranged all eight built-in blueprints to separate processing stages and leave room for branches. Saved layouts stay unchanged.
 - Material and processing rates use compact SI prefixes. Hold Shift over graphs, tanks or runtime tables to see full rates.
@@ -24,6 +25,7 @@
 
 ### 中文
 
+- 缩短机器页英文按钮文字，较长的设备等级和升级名称会随槽宽缩放。
 - 流程图与机器状态悬停提示同时列出缺料、产物空间不足和额外供电不足，区分运行中与下一批限制。
 - 重新排列八张内置蓝图，按工序分行并为分支留出走线空间。已保存的产线布局保持不变。
 - 物料与加工速率统一使用 K、M、G 等缩写。按住 Shift 悬停流程图、储罐或运行表格查看完整速率。

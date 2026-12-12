@@ -453,8 +453,14 @@ final class LineMachinePanel {
     }
 
     static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {
-        String label = font.plainSubstrByWidth(text.getString(), width);
-        graphics.drawString(font, label, x - font.width(label) / 2, y, LABEL, false);
+        // 等级和升级名必须与各自的槽居中对齐。先缩小长译名，超长资源包文本再截断。
+        float scale = Math.max(0.75F, Math.min(1F, (float) width / Math.max(1, font.width(text))));
+        String label = font.plainSubstrByWidth(text.getString(), (int) (width / scale));
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y + (1F - scale) * font.lineHeight / 2, 0);
+        graphics.pose().scale(scale, scale, 1F);
+        graphics.drawString(font, label, -font.width(label) / 2, 0, LABEL, false);
+        graphics.pose().popPose();
     }
 
     static void label(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {
