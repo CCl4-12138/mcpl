@@ -3,6 +3,8 @@ package cn.mcpl.line.diagnostics;
 import net.minecraft.world.level.Level;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
+import cn.mcpl.graph.GraphRecipes;
+import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.processing.GraphCapacity;
 import cn.mcpl.line.processing.NodeState;
 import cn.mcpl.core.Tank;
@@ -23,7 +25,7 @@ public final class GraphDiagnostics {
 
     private GraphDiagnostics() {}
 
-    public static CompoundTag snapshot(Source graph, Level level, boolean running, GraphDraft.Problem issue) {
+    public static CompoundTag snapshot(Source graph, Level level, boolean running, GraphDraft.Problem issue, long energy) {
         var view = new CompoundTag();
         for (var node : graph.states()) {
             var diagnostics = new CompoundTag();
@@ -41,21 +43,25 @@ public final class GraphDiagnostics {
             diagnostics.put("ports", ports);
             String reason = reason(level, running, node, graph);
             // 本批已预扣原料、预留产物空间。结算后的库存只决定下一批能否开工。
-            String next = "";
-            if (running && node.advanced()) {
-                if (reason.equals("recipe")) next = "recipe";
+            if (!node.definition().external()) {
+                boolean missing = false, full = false;
                 for (var port : node.definition().ports()) {
                     if (!ports.getCompound(port.id()).getBoolean("blocked")) continue;
-                    if (port.input()) {
-                        next = "input";
-                        break;
-                    }
-                    next = "output";
+                    if (port.input()) missing = true;
+                    else full = true;
                 }
-                reason = graph.powerLimited(node.definition().id()) ? "power_limited" : "running";
+                String next = "";
+                if (running && node.advanced()) {
+                    next = reason.equals("recipe") ? "recipe" : missing && full ? "both" : missing ? "input" : full ? "output" : "";
+                    reason = graph.powerLimited(node.definition().id()) ? "power_limited" : "running";
+                }
+                // 缺料或满罐时调度器不会申请电量。独立检查能否支付任意一组的一步，避免遗漏同时缺电。
+                boolean alsoPower = running && !node.advanced() && (missing || full)
+                      && !reason.equals("power") && !reason.equals("maintenance") && shortOfPower(node, level, energy);
+                // 保持字段集合稳定，限制消失时也能用差量清空旧值。
+                diagnostics.putString("next", next);
+                diagnostics.putBoolean("also_power", alsoPower);
             }
-            // 增量协议遇到字段集合变化会回退全量快照。用空字符串清除旧提示，保持字段稳定。
-            if (!node.definition().external()) diagnostics.putString("next", next);
             diagnostics.putString("reason", reason);
             if (issue != null && issue.node() == node.definition().id()) {
                 diagnostics.putString("feed_issue", issue.key());
@@ -77,6 +83,32 @@ public final class GraphDiagnostics {
 
     private static CompoundTag port(CompoundTag view, int id, String key) {
         return view.getCompound(Integer.toString(id)).getCompound("ports").getCompound(key);
+    }
+
+    /** 只检查可参与当前配方的设备组。蒸馏靠热量、活化靠日照，均不以电池余额判断能否开工。 */
+    private static boolean shortOfPower(NodeState node, Level level, long energy) {
+        var machine = node.definition().machine();
+        if (node.towers() != null || machine == GraphDefinition.Machine.ACTIVATING || node.execution().waitingForMaterial()) return false;
+        var op = node.machine() == null ? GraphRecipes.resolve(level, node.execution()) : null;
+        if (node.machine() == null && op == null) return false;
+        boolean eligible = false;
+        for (var group : node.devices().groups()) {
+            var spec = group.spec();
+            if (node.devices().waitingForMaintenance(group) || node.installers() != null && node.installers().holds(group)) continue;
+            if (machine == GraphDefinition.Machine.PUMP && !GraphRecipes.eligiblePump(node.execution(), spec)) continue;
+            eligible = true;
+            try {
+                long cost = group.batch() != null ? group.batch().stepCost()
+                      : op == null ? MekDevices.stepCost(machine.device(), spec)
+                      : machine.model() == GraphDefinition.ProcessingModel.IMMEDIATE
+                      ? MekDevices.immediateCost(machine.device(), spec, op.energyMultiplier())
+                      : MekDevices.stepCost(machine.device(), spec, op.extraEnergy());
+                if (cost <= energy) return false;
+            } catch (ArithmeticException overflow) {
+                // 与加工调度一致，本组超出可支付范围时继续检查其他组。
+            }
+        }
+        return eligible;
     }
 
     private static String reason(Level level, boolean running, NodeState node, Source graph) {

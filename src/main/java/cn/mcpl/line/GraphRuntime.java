@@ -466,7 +466,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
     }
 
     CompoundTag diagnostics(LineBlockEntity host) {
-        return GraphDiagnostics.snapshot(this, host.getLevel(), host.canRun(), host.feedProblem());
+        return GraphDiagnostics.snapshot(this, host.getLevel(), host.canRun(), host.feedProblem(), host.battery.stored());
     }
 
     @Override public GraphDefinition definition() { return definition; }

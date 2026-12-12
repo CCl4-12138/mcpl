@@ -245,6 +245,13 @@ public final class LineDiagnosticsGameTests {
         // 同一在制批次仅改变备料量，提示的出现与消失都应只发差量，且能清掉上一帧的提示。
         var menu = LineTestFixtures.openMenu(line, helper.makeMockPlayer(GameType.SURVIVAL));
         var missing = buildView(menu);
+        // 本批仍在运行，下一批同时受输入和输出限制。留给本批的空间不能被测试数据占用。
+        long filled = node.output().insert(node.output().space(), false);
+        var both = buildView(menu);
+        var delta = LinePackets.View.update(1, missing, both);
+        helper.assertTrue(both.getCompound("graph_nodes").getCompound("2").getString("next").equals("both")
+              && delta.delta() && delta.resolve(missing).equals(both), "Combined next-batch warning broke incremental updates");
+        node.output().extract(filled, false);
         node.input().insert(3, false);
         var supplied = buildView(menu);
         node.input().extract(3, false);
@@ -381,6 +388,20 @@ public final class LineDiagnosticsGameTests {
             graph.tick(line, world);
             var view = line.graph.diagnostics(line);
             var state = view.getCompound("3").getCompound("ports");
+            separator.input().extract(separator.input().amount(), false);
+            line.battery.spend(line.battery.stored());
+            graph.tick(line, world);
+            var blocked = graph.diagnostics(line).getCompound("3");
+            helper.assertTrue(blocked.getCompound("ports").getCompound(GraphDefinition.IN).getBoolean("blocked")
+                  && blocked.getCompound("ports").getCompound(GraphRecipes.SECONDARY).getBoolean("blocked")
+                  && blocked.getBoolean("also_power"), "Missing concurrent feed, space or power warning");
+            line.battery.add(line.battery.capacity(), false);
+            helper.assertTrue(!graph.diagnostics(line).getCompound("3").getBoolean("also_power"), "Stale power warning after refill");
+            line.togglePause();
+            var paused = graph.diagnostics(line).getCompound("3");
+            helper.assertTrue(!paused.getBoolean("also_power") && !paused.getCompound("ports").getCompound(GraphDefinition.IN).getBoolean("blocked"),
+                  "Paused machine retained stale limitations");
+            line.togglePause();
             helper.assertTrue(state.getCompound(GraphRecipes.SECONDARY).getBoolean("blocked")
                   && !state.getCompound(GraphDefinition.OUT).getBoolean("blocked"),
                   "The oxygen byproduct was not distinguished from the main product");

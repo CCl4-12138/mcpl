@@ -437,7 +437,19 @@ final class LineMachinePanel {
         int available = WIDTH - 21 - powerWidth;
         if (mouseX >= left + 8 + available) return;
         Component message = status();
-        if (message != null && font.width(message) > available) graphics.renderTooltip(font, message, mouseX, mouseY);
+        var diagnostic = menu.view().getCompound("graph_diagnostics").getCompound(Integer.toString(graphNode.id()));
+        var lines = new ArrayList<Component>();
+        if (message != null) lines.add(message);
+        if (diagnostic.getBoolean("also_power")) lines.add(Component.translatable("mcpl.reason.power").withStyle(net.minecraft.ChatFormatting.YELLOW));
+        var ports = diagnostic.getCompound("ports");
+        for (var port : graphNode.ports()) {
+            if (!graphNode.portEnabled(port.id()) || !ports.getCompound(port.id()).getBoolean("blocked")) continue;
+            lines.add(GraphPanel.materialLabel(menu, graphNode, port).copy().append(" · ")
+                  .append(Component.translatable(port.input() ? "mcpl.tip.short" : "mcpl.tip.full").withStyle(net.minecraft.ChatFormatting.RED)));
+        }
+        if (!lines.isEmpty() && (lines.size() > 1 || message == null || font.width(message) > available)) {
+            graphics.renderComponentTooltip(font, lines, mouseX, mouseY);
+        }
     }
 
     static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {

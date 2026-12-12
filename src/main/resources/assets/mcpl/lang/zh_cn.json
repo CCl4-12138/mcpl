@@ -1,4 +1,5 @@
 {
+  "mcpl.next.both": "下一批缺料且空间不足",
   "mcpl.run.rates": "实际 / 理论速率",
   "mcpl.tip.full": "空间不足",
   "mcpl.tip.short": "缺料",

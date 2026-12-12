@@ -250,6 +250,7 @@ public final class GraphPanel {
             }
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(reasonLabel(reason));
+            if (state.getBoolean("also_power")) tooltip.add(reasonLabel("power"));
             String next = state.getString("next");
             if (!next.isEmpty()) tooltip.add(Component.translatable("mcpl.next." + next).withStyle(ChatFormatting.YELLOW));
             int width = Math.max(100, Math.min(210, graphics.guiWidth() / 2 - 18));
