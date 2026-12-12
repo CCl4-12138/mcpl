@@ -68,7 +68,9 @@ final class GraphRuntime {
     private final FlowWindow[] flows;
     private final Map<Integer, OutletFlow> outlets = new LinkedHashMap<>();
     private java.util.Set<Integer> powerLimited = java.util.Set.of();
-    private Map<Integer, Long> energyUsed = Map.of();
+    private final Map<Integer, Long> energyUsed = new HashMap<>();
+    private long sampleTick = Long.MIN_VALUE;
+    private int executions;
     private long totalEnergyUsed;
     private boolean hadWork;
     private boolean hadOutput;
@@ -308,6 +310,10 @@ final class GraphRuntime {
     }
 
     void tick(LineBlockEntity host, Level level) {
+        tick(host, level, level.getGameTime());
+    }
+
+    void tick(LineBlockEntity host, Level level, long gameTime) {
         for (var machine : machines) machine.devices.finishMaintenance();
         System.arraycopy(directMoved, 0, moved, 0, moved.length);
         java.util.Arrays.fill(directMoved, 0);
@@ -325,21 +331,30 @@ final class GraphRuntime {
         for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
         if (power.apply(host.battery, energy)) host.setChanged();
         powerLimited = power.limitedNodes();
-        energyUsed = power.energyUsed();
-        totalEnergyUsed = power.totalEnergyUsed();
+        // 时间道具会在同一世界刻重复调用控制器。加工照常执行，仪表按世界刻合并实际扣款。
+        long elapsed = executions == 0 ? 1 : gameTime - sampleTick;
+        if (elapsed != 0) {
+            sampleTick = gameTime;
+            executions = 0;
+            energyUsed.clear();
+            totalEnergyUsed = 0;
+            hadOutput = false;
+            hadWork = false;
+        }
+        executions++;
+        power.energyUsed().forEach((id, amount) -> energyUsed.merge(id, amount, GraphRuntime::sumUsage));
+        totalEnergyUsed = sumUsage(totalEnergyUsed, power.totalEnergyUsed());
         for (var outlet : outlets.values()) {
-            outlet.flow.sample(outlet.extracted);
+            outlet.flow.sample(outlet.extracted, elapsed);
             outlet.extracted = 0;
         }
         for (var node : processors) node.processor().finish(level);
-        hadOutput = false;
-        hadWork = false;
         for (var node : nodes.values()) if (node.advanced()) {
             hadWork = true;
             break;
         }
         for (int i = 0; i < moved.length; i++) {
-            flows[i].sample(moved[i]);
+            flows[i].sample(moved[i], elapsed);
             // 工作指示只看当前事件，停机后速率窗口仍可保留历史。
             if (moved[i] > 0) {
                 hadWork = true;
@@ -439,14 +454,25 @@ final class GraphRuntime {
         energy.restore(tag.getLong("power_node_cursor"), tag.getLong("power_waiting"), workers);
     }
 
-    /** 最近 100 个运行图 tick 的实际流量。仅随运行图采样，查看菜单不会推进窗口。 */
+    /** 最近 100 个世界 tick 的实际流量。仅随运行图采样，查看菜单不会推进窗口。 */
     private static final class FlowWindow {
         private final long[] samples = new long[100];
         private int cursor;
         private int size;
         private long total;
 
-        void sample(long amount) {
+        void sample(long amount, long elapsed) {
+            if (elapsed == 0) {
+                samples[(cursor + samples.length - 1) % samples.length] += amount;
+                total += amount;
+                return;
+            }
+            // 暂停后只补窗口能覆盖的空刻，避免长暂停产生无界循环。
+            for (long gap = Math.min(elapsed, samples.length); gap > 1; gap--) push(0);
+            push(amount);
+        }
+
+        private void push(long amount) {
             total += amount - samples[cursor];
             samples[cursor] = amount;
             cursor = (cursor + 1) % samples.length;
@@ -468,6 +494,11 @@ final class GraphRuntime {
     long extractionRate(int node) { return outlets.get(node).flow.rate(); }
     boolean powerLimited(int node) { return powerLimited.contains(node); }
     long energyUsed(int node) { return energyUsed.getOrDefault(node, 0L); }
+    private static long sumUsage(long a, long b) {
+        return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    int executions() { return executions; }
     long totalEnergyUsed() { return totalEnergyUsed; }
 
     long moved(int link) { return moved[link]; }

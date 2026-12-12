@@ -146,8 +146,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 }
             };
             addRenderableWidget(redstone);
-            addRenderableWidget(new GuiEnergyTab(this, () -> List.of(LineDashboard.energyLabel(menu.view()),
-                  LineDashboard.energyUsage(menu.view().getLong("energy_used")))));
+            addRenderableWidget(new GuiEnergyTab(this, () -> LineDashboard.energyTooltip(menu.view())));
             addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 44) / 2, 121, 44, () -> openPage(Page.FLOW));
             addNativeControl("mcpl.dashboard.pack", "mcpl.control.pack", 8, 121, 56, () -> send(LineMenu.PACK, 0, 0, 0));
             addNativeControl("mcpl.dashboard.pause", "mcpl.control.pause", imageWidth - 64, 121, 56, () -> send(LineMenu.PAUSE, 0, 0, 0));

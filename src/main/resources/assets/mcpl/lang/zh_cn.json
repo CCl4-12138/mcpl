@@ -96,6 +96,7 @@
   "mcpl.dashboard.inputs": "原料输入",
   "mcpl.dashboard.outputs": "产物输出",
   "mcpl.dashboard.energy": "储能",
+  "mcpl.energy.multiplier": "时间加速 ×%s",
   "mcpl.energy.usage": "耗电 %s/t",
   "mcpl.dashboard.redstone_wait": "等待红石信号",
   "mcpl.dashboard.direct_stock": "直连库存 · %s",

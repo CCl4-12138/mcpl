@@ -87,7 +87,7 @@ public final class LineDiagnosticsGameTests {
                 for (int port = 4; port <= 6; port++) products += line.graph.nodes.get(port).input().extract(512, false);
                 line.battery.add(line.battery.capacity(), false);
                 long start = System.nanoTime();
-                line.graph.tick(line, world);
+                line.graph.tick(line, world, tick + 40L);
                 if (tick < 0) continue;
                 workTimes[tick] = System.nanoTime() - start;
                 if (tick % 5 == 0) {
@@ -134,10 +134,36 @@ public final class LineDiagnosticsGameTests {
             com.mojang.logging.LogUtils.getLogger().info(
                   "MCPL full graph profile: outputs={}, tick_p95_us={}, view_p95_us={}, max_view_bytes={}, max_delta_bytes={}, mean_delta_bytes={}, packed_bytes={}",
                   products, workTimes[189] / 1_000, menuTimes[37] / 1_000, viewBytes, maxDelta, sumDelta / (menuTimes.length - 1), packedBytes);
+            if (Boolean.parseBoolean(System.getenv("MCPL_PROFILE_ACCELERATION"))) profileAcceleration(line);
         } finally {
             bytes.release();
         }
         helper.succeed();
+    }
+
+    // 仅按需压测，避免常规回归长时间占用服务端线程。模拟时间道具反复调用真实 ticker，
+    // 每次调用前补料、供电和抽走产物，计时只包含控制器自身。
+    private static void profileAcceleration(LineBlockEntity line) {
+        var world = line.getLevel();
+        var state = line.getBlockState();
+        var ticker = state.getTicker(world, McplMod.LINE_ENTITY.get());
+        for (int factor : new int[]{1, 8, 32, 64, 256}) {
+            var times = new long[100];
+            long products = 0;
+            for (int sample = -20; sample < times.length; sample++) {
+                for (int step = 0; step < factor; step++) {
+                    for (int port = 1; port <= 3; port++) line.graph.nodes.get(port).output().insert(512, false);
+                    for (int port = 4; port <= 6; port++) products += line.graph.nodes.get(port).input().extract(512, false);
+                    line.battery.add(line.battery.capacity(), false);
+                    long start = System.nanoTime();
+                    ticker.tick(world, line.getBlockPos(), state, line);
+                    if (sample >= 0) times[sample] += System.nanoTime() - start;
+                }
+            }
+            java.util.Arrays.sort(times);
+            com.mojang.logging.LogUtils.getLogger().info("MCPL acceleration x{}: median_us={}, p95_us={}, products_with_warmup={}",
+                  factor, times[49] / 1_000, times[94] / 1_000, products);
+        }
     }
 
     @GameTest(template = "internal_test")
@@ -150,7 +176,8 @@ public final class LineDiagnosticsGameTests {
         var spec = Type.ENRICHER.spec(0, 0, false, false).withTier(1);
         helper.assertTrue(node.devices().installShared(new ItemStack(Type.ENRICHER.item(1)), 1, Type.ENRICHER)
               .equals("mcpl.ok.installed"), "Could not install diagnostic fixture");
-        graph.tick(line, helper.getLevel());
+        long now = 0;
+        graph.tick(line, helper.getLevel(), now++);
         var view = GraphDiagnostics.snapshot(line);
         var machine = view.getCompound("2");
         long inputRate = Math.round(300.0 * 3 / MekDevices.itemProcessingPeriod(spec));
@@ -163,7 +190,7 @@ public final class LineDiagnosticsGameTests {
 
         var input = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
         helper.assertTrue(input.insertItem(0, new ItemStack(Items.RAW_IRON, 6), false).isEmpty(), "Could not feed the direct inlet");
-        graph.tick(line, helper.getLevel());
+        graph.tick(line, helper.getLevel(), now++);
         helper.assertTrue(graph.moved(0) == 6 && graph.average(0) > 0
               && GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
               "Actual input transport and insufficient power were not recorded");
@@ -175,23 +202,27 @@ public final class LineDiagnosticsGameTests {
               && view.getCompound("3").getLong("extracted") == 0, "A full outlet should ask for external extraction");
         var handler = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
         handler.extractItem(0, 8, true);
-        graph.tick(line, helper.getLevel());
+        graph.tick(line, helper.getLevel(), now++);
         helper.assertTrue(graph.extractionRate(3) == 0, "Simulated extraction affected diagnostics");
         helper.assertTrue(handler.extractItem(0, 8, false).getCount() == 8, "Could not execute outlet extraction");
-        graph.tick(line, helper.getLevel());
+        graph.tick(line, helper.getLevel(), now++);
         helper.assertTrue(graph.extractionRate(3) == 200 && graph.moved(1) == 8 && graph.average(1) == 200,
               "Eight items across four sampled ticks must average two on both the direct link and outlet");
+        helper.assertTrue(handler.extractItem(0, 4, false).getCount() == 4, "Could not repeat extraction");
+        graph.tick(line, helper.getLevel(), now - 1);
+        helper.assertTrue(graph.extractionRate(3) == 300 && graph.average(1) == 300,
+              "Extra ticks must add transfers without advancing the rolling window");
         for (int interval : new int[]{1, 19, 20, 100}) {
             for (int tick = 0; tick < 210; tick++) {
                 if (tick % interval == 0) graph.recordExtraction(3, 1);
-                graph.tick(line, helper.getLevel());
+                graph.tick(line, helper.getLevel(), now++);
                 if (tick >= 100) {
                     long expected = tick / interval - (tick - 100) / interval;
                     helper.assertTrue(graph.extractionRate(3) == expected, "Incorrect rolling flow for interval " + interval);
                 }
             }
         }
-        for (int tick = 0; tick < 100; tick++) graph.tick(line, helper.getLevel());
+        for (int tick = 0; tick < 100; tick++) graph.tick(line, helper.getLevel(), now++);
         helper.assertTrue(graph.extractionRate(3) == 0 && !graph.hadOutput(), "Expired samples kept the outlet active");
         helper.succeed();
     }
@@ -299,6 +330,14 @@ public final class LineDiagnosticsGameTests {
         helper.assertTrue(LinePackets.View.update(1, previous, view).resolve(previous).equals(view),
               "The menu update must synchronize both power readings");
 
+        for (int i = 1; i < 32; i++) graph.tick(line, helper.getLevel());
+        var accelerated = buildView(menu);
+        var readings = accelerated.getCompound("graph_nodes");
+        helper.assertTrue(accelerated.getInt("time_multiplier") == 32
+              && accelerated.getLong("energy_used") == before - line.battery.stored()
+              && readings.getCompound("2").getLong("energy_used") == machineUsage * 32
+              && readings.getCompound("5").getLong("energy_used") == heaterUsage * 32,
+              "Accelerated readings must sum machine and heater debits across the world tick");
         line.togglePause();
         var paused = buildView(menu);
         helper.assertTrue(paused.getLong("energy_used") == 0 && paused.getCompound("graph_nodes").getCompound("2").getLong("energy_used") == 0,
@@ -306,7 +345,7 @@ public final class LineDiagnosticsGameTests {
         graph.tick(line, helper.getLevel());
         line.togglePause();
         line.battery.spend(line.battery.stored());
-        graph.tick(line, helper.getLevel());
+        graph.tick(line, helper.getLevel(), helper.getLevel().getGameTime() + 1);
         helper.assertTrue(graph.totalEnergyUsed() == 0 && graph.energyUsed(2) == 0 && graph.energyUsed(5) == 0,
               "Power requests with an empty battery must produce a zero reading");
         helper.succeed();

@@ -64,6 +64,7 @@ final class ControllerMenuSnapshot {
     private static void putGraph(LineBlockEntity line, CompoundTag view) {
         var graph = line.graph;
         boolean enabled = view.getBoolean("enabled");
+        view.putInt("time_multiplier", enabled ? graph.executions() : 0);
         view.putLong("energy_used", enabled ? graph.totalEnergyUsed() : 0);
         view.putInt("device_count", line.deviceCount());
         view.putInt("device_slots_used", line.deviceSlotsUsed());

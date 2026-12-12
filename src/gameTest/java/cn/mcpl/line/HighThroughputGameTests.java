@@ -442,7 +442,7 @@ public final class HighThroughputGameTests {
               && line.battery.stored() == initialEnergy - cost * operations,
               "One tick must settle all 73,728 operations with exact water, products and energy");
         separator.input().insert(2L * operations, false);
-        line.graph.tick(line, level);
+        line.graph.tick(line, level, level.getGameTime() + 1);
         var batch = reactor.devices().groups().iterator().next().batch();
         helper.assertTrue(separator.input().amount() == 0 && batch != null
               && line.graph.totalEnergyUsed() == cost * operations + batch.stepCost(),
@@ -489,7 +489,7 @@ public final class HighThroughputGameTests {
                 helper.assertTrue(open.standard() > 0 && covered.standard() == 0 && covered.large() > 0 && covered.large() < open.large(),
                       "A roof over the center must stop the standard activator and slow the partly shaded large activator: " + open + " -> " + covered);
                 node.input().insert(1_000, false);
-                for (int tick = 0; tick < Work.ticks(covered.large()) + 1; tick++) line.graph.tick(line, level);
+                for (int tick = 0; tick < Work.ticks(covered.large()) + 1; tick++) line.graph.tick(line, level, tick);
                 helper.assertTrue(node.output().amount() > 0 && line.graph.totalEnergyUsed() == 0,
                       "The partly covered large activator must process with sunlight alone");
             } finally {

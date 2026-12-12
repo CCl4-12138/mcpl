@@ -96,6 +96,7 @@
   "mcpl.dashboard.inputs": "Input",
   "mcpl.dashboard.outputs": "Outputs",
   "mcpl.dashboard.energy": "Power",
+  "mcpl.energy.multiplier": "Time acceleration ×%s",
   "mcpl.energy.usage": "Usage %s/t",
   "mcpl.dashboard.redstone_wait": "Waiting for redstone signal",
   "mcpl.dashboard.direct_stock": "Direct storage · %s",

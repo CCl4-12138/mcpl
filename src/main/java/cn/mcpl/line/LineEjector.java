@@ -22,7 +22,7 @@ final class LineEjector {
     private static final EnumSet<TransmissionType> MATERIALS = EnumSet.of(TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL);
     private final EnumSet<TransmissionType> enabled = EnumSet.noneOf(TransmissionType.class);
     private Tank sending;
-    private long nextItemEject = Long.MIN_VALUE;
+    private int itemCooldown;
 
     void toggle(TransmissionType type) {
         if (!enabled.remove(type)) enabled.add(type);
@@ -39,14 +39,15 @@ final class LineEjector {
         for (var type : MATERIALS) {
             if (state.getBoolean(type.getTransmission())) enabled.add(type);
         }
-        nextItemEject = Long.MIN_VALUE;
+        itemCooldown = 0;
     }
 
     void tick(LineBlockEntity host, ServerLevel level) {
         if (enabled.isEmpty()) return;
-        long now = level.getGameTime();
-        boolean ejectItems = enabled.contains(TransmissionType.ITEM) && now >= nextItemEject;
-        if (ejectItems) nextItemEject = now + MekanismUtils.TICKS_PER_HALF_SECOND;
+        // 与加工共用控制器时钟，额外 tick 也推进冷却，暂停时不补发。
+        boolean ejectItems = enabled.contains(TransmissionType.ITEM) && itemCooldown == 0;
+        if (ejectItems) itemCooldown = MekanismUtils.TICKS_PER_HALF_SECOND - 1;
+        else if (itemCooldown > 0) itemCooldown--;
         for (var port : host.ports()) {
             if (port.input() || !enabled.contains(port.medium()) || port.medium() == TransmissionType.ITEM && !ejectItems
                   || host.tank(port).amount() == 0) continue;

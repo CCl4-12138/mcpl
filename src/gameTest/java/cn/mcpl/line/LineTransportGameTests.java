@@ -300,6 +300,14 @@ public final class LineTransportGameTests {
             LineBlockEntity.tick(world, line.getBlockPos(), line.getBlockState(), line);
             helper.assertTrue(items.amount() == 128 && chest.getItem(0).getCount() == 64
                   && water.amount() == 600 && oxygen.amount() == 1_234, "Item eject lost rejected items or enabled another medium");
+            chest.setItem(0, ItemStack.EMPTY);
+            var ticker = line.getBlockState().getTicker(world, McplMod.LINE_ENTITY.get());
+            for (int i = 0; i < 9; i++) ticker.tick(world, line.getBlockPos(), line.getBlockState(), line);
+            helper.assertTrue(items.amount() == 128, "Item ejection ignored its cooldown");
+            ticker.tick(world, line.getBlockPos(), line.getBlockState(), line);
+            helper.assertTrue(items.amount() == 64 && chest.getItem(0).getCount() == 64,
+                  "Extra controller ticks did not accelerate item ejection");
+            items.restore(128);
             line.toggleEjector(TransmissionType.CHEMICAL.ordinal());
             line.toggleEjector(TransmissionType.FLUID.ordinal());
             line.togglePause();

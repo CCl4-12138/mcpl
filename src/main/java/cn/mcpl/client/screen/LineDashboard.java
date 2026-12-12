@@ -154,6 +154,13 @@ final class LineDashboard {
         return tooltip;
     }
 
+    static List<Component> energyTooltip(CompoundTag view) {
+        var usage = energyUsage(view.getLong("energy_used"));
+        int multiplier = view.getInt("time_multiplier");
+        return multiplier > 1 ? List.of(energyLabel(view), usage, Component.translatable("mcpl.energy.multiplier", multiplier))
+              : List.of(energyLabel(view), usage);
+    }
+
     static Component energyLabel(CompoundTag view) {
         return EnergyDisplay.of(LinePort.ENERGY.amount(view), LinePort.ENERGY.capacity(view)).getTextComponent();
     }

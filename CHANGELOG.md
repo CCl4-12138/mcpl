@@ -4,6 +4,7 @@
 
 ### English
 
+- Item auto-ejection now follows accelerated controller ticks. Power usage and transfer rates use world ticks, and the energy tab shows the observed time multiplier. Energy intake limits are unchanged.
 - Prevented neighboring devices from extracting the same stock during automatic ejection.
 - Link and outlet rates now average the last 100 ticks, including infrequent transfers.
 - Machine and graph views distinguish active processing from missing inputs or output space for the next batch.
@@ -11,6 +12,7 @@
 
 ### 中文
 
+- 物品主动弹出随控制器加速。整线和节点耗电、转运速率按世界 tick 统计，主界面能源标签悬停时显示实际加速倍率。进电上限保持不变。
 - 修复主动弹出期间相邻设备可能重复抽取同一份库存的问题。
 - 连线和出口按最近 100 tick 的实际转运量计算平均速率，修复低速物流读数偏低的问题。
 - 机器页和流程图分开显示当前加工状态与下一批的缺料、空间不足等限制。
