@@ -7,6 +7,7 @@ import static cn.mcpl.client.graph.GraphLayout.LEFT;
 import static cn.mcpl.client.graph.GraphLayout.RIGHT;
 import static cn.mcpl.client.graph.GraphLayout.TOP;
 
+import cn.mcpl.client.RateDisplay;
 import cn.mcpl.client.graph.GraphLayout.PortPin;
 import cn.mcpl.client.graph.GraphLayout.Segment;
 import cn.mcpl.graph.GraphDefinition;
@@ -23,6 +24,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import net.minecraft.ChatFormatting;
 import net.minecraft.world.item.ItemStack;
 import mekanism.client.gui.GuiUtils;
 import net.minecraft.client.gui.Font;
@@ -159,7 +161,7 @@ public final class GraphPanel {
                 adjacent.add(link.to());
             }
             paint(graphics, segments, color);
-            if (mode == Mode.FLOW) flows.add(new Flow(rateText(rate, from.port(link.fromPort()).material().medium()), color, segments));
+            if (mode == Mode.FLOW) flows.add(new Flow(RateDisplay.material(rate, from.port(link.fromPort()).material().medium(), false), color, segments));
         }
         for (var node : graph.nodes()) {
             int x = node.x(), y = node.y();
@@ -176,13 +178,19 @@ public final class GraphPanel {
                 detail = "mcpl.reason." + state.getString("reason");
             }
             // 产能按主产物口展示，分流后的单条线不能代表整台机器产量。
+            boolean numeric = false;
             Component caption = detail == null ? null : Component.translatable(detail);
             if (!rejected && mode == Mode.CAPACITY && !node.external() && port != null && !materialPending(menu, node, port)) {
                 var values = state.getCompound("ports").getCompound(port.id());
-                if (values.contains("nominal")) caption = Component.literal(rateText(values.getLong("nominal"), port.material().medium()));
+                if (values.contains("nominal")) {
+                    numeric = true;
+                    String rate = RateDisplay.material(values.getLong("nominal"), port.material().medium(), false);
+                    // 先去掉单位前的空格，较宽的字体再按卡片宽度等比缩小。
+                    caption = Component.literal(font.width(rate) > CARD_WIDTH - 6 ? rate.replace(" ", "") : rate);
+                }
             }
             drawCard(graphics, font, node, focus == node ? 0xffe5e5e5 : adjacent.contains(node.id()) ? 0xffc2dae6 : 0xffc4c4c4,
-                  rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, caption);
+                  rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, caption, numeric);
             if (rejected) {
                 var pin = GraphLayout.pin(node, state.getString("feed_port"));
                 if (pin != null) graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, problemColor(detail));
@@ -215,8 +223,7 @@ public final class GraphPanel {
     }
 
     private static String rateText(long rate, Medium medium) {
-        String unit = medium == Medium.ITEM ? "/t" : " mB/t";
-        return (rate == 0 ? "0" : String.format(Locale.ROOT, "%.2f", rate / 100.0)) + unit;
+        return RateDisplay.material(rate, medium, net.minecraft.client.gui.screens.Screen.hasShiftDown());
     }
 
     public static void diagnosticsTooltip(GuiGraphics graphics, Font font, LineMenu menu, int left, int top, int mouseX, int mouseY) {
@@ -228,38 +235,32 @@ public final class GraphPanel {
             var state = diagnostics(menu, node);
             if (state.isEmpty()) return;
             var tooltip = new ArrayList<Component>();
-            tooltip.add(node.external() ? materialLabel(menu, node, node.externalPort()) : GraphEditor.machineTitle(node.machine()));
+            tooltip.add((node.external() ? materialLabel(menu, node, node.externalPort()) : GraphEditor.machineTitle(node.machine()))
+                  .copy().withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
             if (state.contains("feed_issue")) {
                 var title = node.external() ? externalTitle(node.kind(), node.externalMedium()) : GraphEditor.machineTitle(node.machine());
                 var pin = GraphLayout.pin(node, state.getString("feed_port"));
                 var materialId = net.minecraft.resources.ResourceLocation.tryParse(state.getString("feed_material"));
                 if (pin != null && state.contains("feed_material") && materialId != null) {
                     var material = new cn.mcpl.graph.GraphMaterial(pin.port().media().iterator().next(), materialId);
-                    tooltip.add(Component.translatable("mcpl.graph.draft_rejects_material", title, material.name()));
+                    tooltip.add(Component.translatable("mcpl.graph.draft_rejects_material", title, material.name()).withStyle(ChatFormatting.RED));
                 } else {
-                    tooltip.add(Component.translatable(state.getString("feed_issue"), title));
+                    tooltip.add(Component.translatable(state.getString("feed_issue"), title).withStyle(ChatFormatting.RED));
                 }
             }
             String reason = state.getString("reason");
-            if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
+            if (!reason.isEmpty()) tooltip.add(reasonLabel(reason));
             String next = state.getString("next");
-            if (!next.isEmpty()) tooltip.add(Component.translatable("mcpl.next." + next));
-            for (var port : node.ports()) {
-                if (!node.portEnabled(port.id())) continue;
+            if (!next.isEmpty()) tooltip.add(Component.translatable("mcpl.next." + next).withStyle(ChatFormatting.YELLOW));
+            int width = Math.max(100, Math.min(210, graphics.guiWidth() / 2 - 18));
+            if (node.external()) {
+                var port = node.externalPort();
                 var values = state.getCompound("ports").getCompound(port.id());
-                var medium = port.material().medium();
-                if (!node.external()) tooltip.add(materialLabel(menu, node, port));
-                if (materialPending(menu, node, port)) {
-                    tooltip.add(bufferFlow(menu, node, port));
-                    continue;
-                }
-                if (values.contains("nominal")) tooltip.add(Component.translatable(
-                      port.input() ? "mcpl.diagnostic.nominal_input" : "mcpl.diagnostic.nominal_output",
-                      rateText(values.getLong("nominal"), medium)));
-                if (values.contains("demand")) tooltip.add(Component.translatable("mcpl.diagnostic.demand", rateText(values.getLong("demand"), medium)));
-                tooltip.add(bufferFlow(menu, node, port));
-                if (values.getBoolean("blocked")) tooltip.add(Component.translatable(
-                      port.input() ? "mcpl.diagnostic.missing" : "mcpl.diagnostic.full", port.material().name()));
+                tooltip.add(bufferFlow(menu, node, port).copy().withStyle(ChatFormatting.AQUA));
+                if (!materialPending(menu, node, port)) appendDemand(tooltip, values, port);
+            } else {
+                appendPorts(tooltip, menu, node, state.getCompound("ports"), true, font, width);
+                appendPorts(tooltip, menu, node, state.getCompound("ports"), false, font, width);
             }
             if (node.kind() == GraphDefinition.Kind.OUTPUT) tooltip.add(Component.translatable("mcpl.diagnostic.extracted",
                   rateText(state.getLong("extracted"), node.externalPort().material().medium())));
@@ -291,8 +292,52 @@ public final class GraphPanel {
             tooltip.add(Component.translatable("mcpl.diagnostic.demand", rateText(input.getLong("nominal"), medium)));
         }
         String reason = state.getString("reason");
-        if (!reason.isEmpty() && !reason.equals("ready")) tooltip.add(Component.translatable("mcpl.reason." + reason));
+        if (!reason.isEmpty() && !reason.equals("ready")) tooltip.add(reasonLabel(reason));
         graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+    }
+
+    private static Component reasonLabel(String reason) {
+        return Component.translatable("mcpl.reason." + reason).withStyle(switch (reason) {
+            case "running", "ready" -> ChatFormatting.GREEN;
+            case "recipe", "output", "extraction" -> ChatFormatting.RED;
+            default -> ChatFormatting.YELLOW;
+        });
+    }
+
+    // 分方向列出端口。分子是线上实际转运，分母是配方理论值，未匹配时不能拿示例配方补数。
+    private static void appendPorts(List<Component> lines, LineMenu menu, Node node, net.minecraft.nbt.CompoundTag ports, boolean input, Font font, int width) {
+        boolean first = true;
+        for (var port : node.ports()) {
+            if (port.input() != input || !node.portEnabled(port.id())) continue;
+            if (first) {
+                lines.add(Component.translatable(input ? "mcpl.tip.inputs" : "mcpl.tip.outputs")
+                      .withStyle(input ? ChatFormatting.AQUA : ChatFormatting.GREEN));
+                first = false;
+            }
+            var values = ports.getCompound(port.id());
+            var medium = port.material().medium();
+            boolean pending = materialPending(menu, node, port);
+            long rate = transferRate(menu, node, port);
+            var row = Component.literal("  ").append(materialLabel(menu, node, port)).append("  ");
+            var numbers = Component.empty().append(rate < 0 ? Component.translatable("mcpl.graph.buffer_unlinked").withStyle(ChatFormatting.YELLOW)
+                  : Component.literal(rateText(rate, medium)).withStyle(input ? ChatFormatting.AQUA : ChatFormatting.GREEN));
+            numbers.append(Component.literal(" / " + (!pending && values.contains("nominal")
+                  ? rateText(values.getLong("nominal"), medium) : "—")).withStyle(ChatFormatting.GRAY));
+            if (!pending && values.getBoolean("blocked")) {
+                numbers.append("  ").append(Component.translatable(input ? "mcpl.tip.short" : "mcpl.tip.full").withStyle(ChatFormatting.RED));
+            }
+            // 名称过长或 Shift 展开时，优先保证两项数值不会挤掉物料名。
+            if (font.width(row) + font.width(numbers) > width) {
+                lines.add(row);
+                lines.add(Component.literal("    ").append(numbers));
+            } else lines.add(row.append(numbers));
+            if (!pending) appendDemand(lines, values, port);
+        }
+    }
+
+    private static void appendDemand(List<Component> lines, net.minecraft.nbt.CompoundTag values, Port port) {
+        if (values.contains("demand")) lines.add(Component.translatable("mcpl.diagnostic.demand",
+              rateText(values.getLong("demand"), port.material().medium())).withStyle(ChatFormatting.GRAY));
     }
 
     static Component priorityLabel(Link link) { return Component.translatable("mcpl.graph.link_priority", link.priority()); }
@@ -325,6 +370,13 @@ public final class GraphPanel {
     }
 
     public static Component bufferFlow(LineMenu menu, Node node, Port port) {
+        long total = transferRate(menu, node, port);
+        if (total < 0) return Component.translatable("mcpl.graph.buffer_unlinked");
+        return Component.translatable(port.input() ? "mcpl.graph.buffer_in" : "mcpl.graph.buffer_out", rateText(total, port.material().medium()));
+    }
+
+    /** 汇总同端口的分支流量，-1 表示未连接，区别于已连接但没有转运。 */
+    private static long transferRate(LineMenu menu, Node node, Port port) {
         long[] rates = menu.view().getLongArray("graph_flows");
         var links = menu.graphDefinition().links();
         long total = 0;
@@ -337,8 +389,7 @@ public final class GraphPanel {
                 if (i < rates.length) total += rates[i];
             }
         }
-        if (!connected) return Component.translatable("mcpl.graph.buffer_unlinked");
-        return Component.translatable(port.input() ? "mcpl.graph.buffer_in" : "mcpl.graph.buffer_out", rateText(total, port.material().medium()));
+        return connected ? total : -1;
     }
 
     private static ScreenRectangle findLabelPosition(Flow flow, int width, List<ScreenRectangle> occupied) {
@@ -396,10 +447,10 @@ public final class GraphPanel {
     }
 
     private static void drawNode(GuiGraphics graphics, Font font, Node node, int background, int border, String detailKey) {
-        drawCard(graphics, font, node, background, border, detailKey == null ? null : Component.translatable(detailKey));
+        drawCard(graphics, font, node, background, border, detailKey == null ? null : Component.translatable(detailKey), false);
     }
 
-    private static void drawCard(GuiGraphics graphics, Font font, Node node, int background, int border, Component caption) {
+    private static void drawCard(GuiGraphics graphics, Font font, Node node, int background, int border, Component caption, boolean numeric) {
         int x = node.x(), y = node.y();
         graphics.fill(x, y, x + CARD_WIDTH, y + CARD_HEIGHT, background);
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
@@ -412,6 +463,15 @@ public final class GraphPanel {
         String detail = caption != null ? caption.getString()
               : port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
               : port.material().name().getString();
+        if (numeric && font.width(detail) > CARD_WIDTH - 6) {
+            float scale = (CARD_WIDTH - 6F) / font.width(detail);
+            graphics.pose().pushPose();
+            graphics.pose().translate(x + 3, y + 14, 0);
+            graphics.pose().scale(scale, scale, 1);
+            graphics.drawString(font, detail, 0, 0, 0xff333333, false);
+            graphics.pose().popPose();
+            return;
+        }
         graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
               x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
     }

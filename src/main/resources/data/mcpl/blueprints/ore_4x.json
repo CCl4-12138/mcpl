@@ -5,15 +5,15 @@
     "inferred_ports": [1, 14],
     "energy_faces": ["front", "back", "left", "right", "top", "bottom"],
     "nodes": [
-      {"id":1,"kind":"INPUT","face":"left","x":8,"y":65,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM"}}],"medium":"ITEM"},
-      {"id":2,"kind":"INPUT","face":"right","x":8,"y":127,"ports":[{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}],"medium":"CHEMICAL"},
-      {"id":3,"kind":"INPUT","face":"back","x":8,"y":99,"ports":[{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen_chloride"}}],"medium":"CHEMICAL"},
-      {"id":9,"kind":"MACHINE","machine":"INJECTING","x":86,"y":65,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen_chloride"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
-      {"id":10,"kind":"MACHINE","machine":"PURIFYING","x":165,"y":65,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
-      {"id":11,"kind":"MACHINE","machine":"CRUSHING","x":243,"y":65,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
-      {"id":12,"kind":"MACHINE","machine":"ENRICHING","x":85,"y":157,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
-      {"id":13,"kind":"MACHINE","machine":"SMELTING","x":164,"y":157,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
-      {"id":14,"kind":"OUTPUT","face":"front","x":243,"y":157,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}}],"medium":"ITEM"}
+      {"id":1,"kind":"INPUT","face":"left","x":12,"y":54,"ports":[{"id":"output","input":false,"type":{"medium":"ITEM"}}],"medium":"ITEM"},
+      {"id":2,"kind":"INPUT","face":"right","x":100,"y":94,"ports":[{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}}],"medium":"CHEMICAL"},
+      {"id":3,"kind":"INPUT","face":"back","x":12,"y":94,"ports":[{"id":"output","input":false,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen_chloride"}}],"medium":"CHEMICAL"},
+      {"id":9,"kind":"MACHINE","machine":"INJECTING","x":91,"y":59,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:hydrogen_chloride"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
+      {"id":10,"kind":"MACHINE","machine":"PURIFYING","x":170,"y":59,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"second_input","input":true,"type":{"medium":"CHEMICAL","material":"mekanism:oxygen"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
+      {"id":11,"kind":"MACHINE","machine":"CRUSHING","x":249,"y":59,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
+      {"id":12,"kind":"MACHINE","machine":"ENRICHING","x":91,"y":179,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
+      {"id":13,"kind":"MACHINE","machine":"SMELTING","x":170,"y":179,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}},{"id":"output","input":false,"type":{"medium":"ITEM"}}]},
+      {"id":14,"kind":"OUTPUT","face":"front","x":249,"y":179,"ports":[{"id":"input","input":true,"type":{"medium":"ITEM"}}],"medium":"ITEM"}
     ],
     "links": [
       {"from":1,"from_port":"output","to":9,"to_port":"input"},

@@ -428,6 +428,10 @@ final class LineMachinePanel {
     }
 
     void statusTooltip(GuiGraphics graphics, Font font, int left, int top, int mouseX, int mouseY) {
+        if (tab == Tab.RUN && mouseX >= left + 8 && mouseX < left + WIDTH - 8 && mouseY >= top + 58 && mouseY < top + 137) {
+            report.tooltip(graphics, font, graphNode, mouseX, mouseY);
+            return;
+        }
         if (mouseX < left + 8 || mouseY < top + 137 || mouseY >= top + 148) return;
         int powerWidth = font.width(LineDashboard.energyUsage(state().getLong("energy_used")));
         int available = WIDTH - 21 - powerWidth;

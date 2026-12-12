@@ -8,7 +8,8 @@ import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.processing.MachineWork;
 import cn.mcpl.persistence.DeviceSpecSaves;
-import java.util.Locale;
+import cn.mcpl.client.RateDisplay;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.function.Consumer;
 import mekanism.api.Upgrade;
@@ -71,13 +72,11 @@ final class MachineReport {
         }
     }
 
-    private static String number(double n) {
-        return n >= 1000 ? LineDashboard.compactCount((long) n) : String.format(Locale.ROOT, "%.2f", n);
-    }
+    private static boolean expanded() { return net.minecraft.client.gui.screens.Screen.hasShiftDown(); }
 
     private double multiplier() { return Math.max(1, node.menu().view().getLong("work_clock") / 100.0); }
 
-    private Component total(DeviceIdentity filter, Map<Upgrade, Integer> changes) {
+    private Component total(DeviceIdentity filter, Map<Upgrade, Integer> changes, boolean full) {
         double energy = 0, rate = 0;
         try {
             for (var tag : node.state().getList("groups", Tag.TAG_COMPOUND)) {
@@ -96,13 +95,46 @@ final class MachineReport {
         } catch (ArithmeticException invalid) {
             return Component.translatable("mcpl.error.limit");
         }
-        return Component.translatable("mcpl.run.speed", number(rate * multiplier()), LineDashboard.energyUsage((long) (energy * multiplier())));
+        return Component.translatable("mcpl.run.speed", RateDisplay.estimate(rate * multiplier(), full), LineDashboard.energyUsage((long) (energy * multiplier())));
     }
 
-    Component summary(DeviceIdentity filter) { return total(filter, Map.of()); }
+    Component summary(DeviceIdentity filter) { return total(filter, Map.of(), expanded()); }
 
     Component preview(Map<Upgrade, Integer> changes) {
-        return Component.translatable("mcpl.run.change").append("\n").append(summary(null)).append("\n→ ").append(total(null, changes));
+        return Component.translatable("mcpl.run.change").append("\n").append(summary(null)).append("\n→ ").append(total(null, changes, expanded()));
+    }
+
+    /** 固定宽度表格保留短格式，按住 Shift 在表格上显示完整数值，避免覆盖利用率列。 */
+    void tooltip(GuiGraphics g, Font f, GraphDefinition.Node machine, int x, int y) {
+        if (!expanded()) return;
+        var lines = new ArrayList<Component>();
+        var groups = node.state().getList("groups", Tag.TAG_COMPOUND);
+        if (page > 0 && page <= groups.size()) {
+            var group = groups.getCompound(page - 1);
+            try {
+                var work = estimate(DeviceSpecSaves.menuSpec(group), group.getInt("count"));
+                lines.add(Component.translatable("mcpl.run.cycle", work.period(), work.lanes(), work.cost()));
+                lines.add(Component.translatable("mcpl.run.done", RateDisplay.measured(group.getLong("completed_rate"), true),
+                      RateDisplay.estimate(work.rate() * multiplier(), true)));
+            } catch (ArithmeticException invalid) {
+                lines.add(Component.translatable("mcpl.error.limit"));
+            }
+        } else {
+            var ports = node.menu().view().getCompound("graph_diagnostics").getCompound(Integer.toString(node.id())).getCompound("ports");
+            lines.add(Component.translatable("mcpl.run.rates").withStyle(net.minecraft.ChatFormatting.GOLD));
+            for (var port : machine.ports()) {
+                if (!machine.portEnabled(port.id()) || port.discard()) continue;
+                var data = ports.getCompound(port.id());
+                var medium = port.material().medium();
+                var theoretical = multiplier() == 1 ? RateDisplay.measured(data.getLong("nominal"), true)
+                      : RateDisplay.estimate(data.getLong("nominal") / 100.0 * multiplier(), true);
+                lines.add(Component.literal(port.input() ? "↓ " : "↑ ").append(GraphPanel.materialLabel(node.menu(), machine, port))
+                      .append("  " + RateDisplay.measured(data.getLong("actual"), true) + " / " + theoretical
+                            + (medium == cn.mcpl.graph.GraphMaterial.Medium.ITEM ? "/t" : " mB/t")));
+            }
+            lines.add(summary(null));
+        }
+        g.renderComponentTooltip(f, lines, x, y);
     }
 
     void draw(GuiGraphics g, Font f, GraphDefinition.Node machine) {
@@ -116,8 +148,8 @@ final class MachineReport {
             try {
                 var estimate = estimate(spec, count);
                 label(g, f, Component.translatable("mcpl.run.cycle", estimate.period(), estimate.lanes(), estimate.cost()), 9, 72, 222);
-                label(g, f, Component.translatable("mcpl.run.done", number(group.getLong("completed_rate") / 100.0),
-                      number(estimate.rate() * multiplier())), 9, 85, 140);
+                label(g, f, Component.translatable("mcpl.run.done", RateDisplay.measured(group.getLong("completed_rate"), false),
+                      RateDisplay.estimate(estimate.rate() * multiplier(), false)), 9, 85, 140);
             } catch (ArithmeticException invalid) {
                 label(g, f, Component.translatable("mcpl.error.limit"), 9, 72, 222);
             }
@@ -145,11 +177,12 @@ final class MachineReport {
             double actual = data.getLong("actual") / 100.0;
             double nominal = data.getLong("nominal") / 100.0 * multiplier();
             label(g, f, Component.literal(port.input() ? "↓ " : "↑ ").append(GraphPanel.materialLabel(node.menu(), machine, port)), 9, y, 72);
-            label(g, f, Component.literal(number(actual) + " / " + number(nominal)
-                  + (port.material().medium() == cn.mcpl.graph.GraphMaterial.Medium.ITEM ? "/t" : " mB/t")), 82, y, 109);
+            String rates = RateDisplay.measured(data.getLong("actual"), false) + " / " + RateDisplay.estimate(nominal, false)
+                  + (port.material().medium() == cn.mcpl.graph.GraphMaterial.Medium.ITEM ? "/t" : " mB/t");
+            label(g, f, Component.literal(f.width(rates) > 109 ? rates.replace(" ", "") : rates), 82, y, 109);
             label(g, f, Component.literal(!port.input() && nominal > 0 ? Math.round(100 * actual / nominal) + "%" : "—"), 194, y, 37);
             y += 11;
         }
-        label(g, f, Component.translatable("mcpl.run.cost", summary(null)), 9, 126, 222);
+        label(g, f, Component.translatable("mcpl.run.cost", total(null, Map.of(), false)), 9, 126, 222);
     }
 }
