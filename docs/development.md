@@ -108,6 +108,31 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 
 两个实例各用一种加速附属，配置与日志分别保存在实例的 `config/` 和 `logs/`。Unleashed 的 32 件用例使用默认的 `maxUpgrades = 32`，在实例中的 `config/mekanism_unleashed-startup.toml` 可以核对。GameTest 会检查所选组合的附属已加载，并检查高倍率或强化升级条件是否生效。 [环境校验用例](../src/gameTest/java/cn/mcpl/compatibility/CompatibilityGameTests.java)
 
+### 负载与同步检查
+
+运行上述三组 GameTest 后，在日志中查找 `MCPL full graph profile` 和 `MCPL mixed profile`。两项均预热 40 tick，再记录 200 tick，每 5 tick 采一份菜单。耗时只用于同机对照，避免用固定毫秒数判断测试成败。
+
+- [满规模测试](../src/gameTest/java/cn/mcpl/line/LineDiagnosticsGameTests.java) 使用一台控制器、24 个节点、48 条连线和 1,024 台工厂。
+- [混合负载测试](../src/gameTest/java/cn/mcpl/line/MixedLoadGameTests.java) 同时推进四台控制器，每台混装普通富集仓与基础工厂、两档速度升级和双塔加热器。每 10 tick 切换一次供电量，检查进度分组、菜单差量还原和存档重载后的产物预留。
+- 混合场景的 `tick_p95_us` 为四张运行图的合计，`menus_p95_us` 为四份菜单快照、差量计算及编码的合计，`encode_p95_us` 单独统计其中的差量计算及编码。各项独立取 P95，不能直接相减。字节数取单份最大值。测试不含整服调度、网络传输或客户端渲染。
+
+2026-12-12 本地复测，时间单位为毫秒，字节数为混合场景中的单份最大值。三组环境各通过 132 个必测用例。
+
+| 环境 | 满规模单图 P95 | 四图合计 P95 | 四菜单合计 P95 | 其中差量与编码 P95 | 完整 / 增量 / 打包字节 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 0.153 | 0.186 | 2.449 | 0.985 | 3768 / 1333 / 2829 |
+| unleashed-both | 0.274 | 0.255 | 2.181 | 1.012 | 3827 / 1333 / 2829 |
+| empowered-both | 0.321 | 0.230 | 3.158 | 1.103 | 3998 / 1333 / 2829 |
+
+注意菜单节点的字段集合变化会让 [View.update](../src/main/java/cn/mcpl/network/LinePackets.java) 回退到完整快照。频繁出现和消失的短提示可用固定字段和空值表示，客户端收到空值要清除提示。修改时同时检查差量能否还原和完整包的大小。
+
+两组混装环境均报告 Extras 的 absolute、supreme、cosmic、infinite 四种化学灌注工厂掉落表引用未注册物品。独立空白测试模组替换 MCPL 后，保持相同的 Mek 和附属组合，仍分别出现这四条报错。该对照没有区分 Extras 自身和其他附属的影响。
+
+### 扩充机型前的设计边界
+
+- 在 [GraphDefinition.Machine](../src/main/java/cn/mcpl/graph/GraphDefinition.java) 保留图中稳定的机器身份。下一次增加机型时，可以先让一个机型集中声明设备、端口、配方类别和加工方式，再检查目录、执行与诊断是否共用这些信息。配方内容继续从运行时配方管理器读取。周期和单通道批量沿用 [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java)，日照、重水泵和蒸馏塔仍需各自的环境或物料规则。
+- [DeviceGroup.Spec](../src/main/java/cn/mcpl/core/DeviceGroup.java) 的 `tier` 目前同时表达工厂等级和设备变体。9 表示大型设备，10 表示先进泵。增加工厂等级前务必排查编号冲突。将来若拆成独立字段，先在 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 明确映射，补齐大型设备、先进泵的公开版读取、取回、重存和菜单测试。不要直接用新等级覆盖已有编号。
+
 ### 公开版存档兼容
 
 普通 `runGameTestServer` 就会读取仓库自带的两个存档样本。它们由 CurseForge 首发版对应的 Git 标签 `v1.0.0`（`50dc2ce`）生成，覆盖控制器格式 12 和蓝图格式 5。每个样本都含方块 NBT、打包物品和导出蓝图。 [旧版样本](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)
