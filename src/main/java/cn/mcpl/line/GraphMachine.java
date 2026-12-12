@@ -20,7 +20,6 @@ import cn.mcpl.storage.ChemicalDisposal;
 import cn.mcpl.storage.ChemicalStore;
 import java.util.HashMap;
 import java.util.Map;
-import mekanism.common.util.ChemicalUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -170,9 +169,7 @@ final class GraphMachine {
         Type type = node.machine().device();
         long expense;
         try {
-            expense = type == Type.SEPARATOR ? MekDevices.separatorStepCost(group.spec(),
-                  Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), multiplier))
-                  : MekDevices.stepCost(type, group.spec());
+            expense = MekDevices.immediateCost(type, group.spec(), multiplier);
         } catch (ArithmeticException error) {
             reason = "power";
             return;

@@ -1,5 +1,8 @@
 package cn.mcpl.graph;
 
+import java.util.function.Supplier;
+import mekanism.common.recipe.IMekanismRecipeTypeProvider;
+import mekanism.common.recipe.MekanismRecipeType;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekChemicals;
@@ -71,45 +74,49 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
 
     /** 将产线工序对应到可安装的设备种类。 */
     public enum Machine {
-        ENRICHING(Type.ENRICHER, ProcessingModel.ITEM),
-        PUMP(Type.PUMP, ProcessingModel.PUMP),
-        EVAPORATING(null, ProcessingModel.TOWER),
-        SEPARATING(Type.SEPARATOR, ProcessingModel.IMMEDIATE),
-        ROTARY(Type.ROTARY, ProcessingModel.IMMEDIATE),
-        ACTIVATING(Type.ACTIVATOR, ProcessingModel.SOLAR),
-        INFUSING(Type.INFUSER, ProcessingModel.IMMEDIATE),
-        OXIDIZING(Type.OXIDIZER, ProcessingModel.TIMED, TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED),
-        DISSOLVING(Type.DISSOLUTION, ProcessingModel.TIMED, TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED),
-        CENTRIFUGING(Type.CENTRIFUGE, ProcessingModel.IMMEDIATE),
-        CRUSHING(Type.CRUSHER, ProcessingModel.ITEM),
-        REACTING(Type.REACTION_CHAMBER, ProcessingModel.RECIPE_TIMED),
-        PURIFYING(Type.PURIFIER, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
-        INJECTING(Type.INJECTOR, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
-        WASHING(Type.WASHER, ProcessingModel.IMMEDIATE),
-        CRYSTALLIZING(Type.CRYSTALLIZER, ProcessingModel.TIMED, TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED),
-        SMELTING(Type.SMELTER, ProcessingModel.ITEM),
-        COMPRESSING(Type.COMPRESSOR, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
-        METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER, ProcessingModel.TIMED, TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED),
-        COMBINING(Type.COMBINER, ProcessingModel.TIMED, TileEntityCombiner.BASE_TICKS_REQUIRED),
-        SAWING(Type.SAWMILL, ProcessingModel.TIMED, TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED),
-        PIGMENT_EXTRACTING(Type.PIGMENT_EXTRACTOR, ProcessingModel.TIMED, TileEntityPigmentExtractor.BASE_TICKS_REQUIRED),
-        PIGMENT_MIXING(Type.PIGMENT_MIXER, ProcessingModel.IMMEDIATE),
-        PAINTING(Type.PAINTER, ProcessingModel.TIMED, TileEntityPaintingMachine.BASE_TICKS_REQUIRED),
-        NUCLEOSYNTHESIZING(Type.NUCLEOSYNTHESIZER, ProcessingModel.RECIPE_TIMED);
+        ENRICHING(Type.ENRICHER, () -> MekanismRecipeType.ENRICHING, ProcessingModel.ITEM),
+        PUMP(Type.PUMP, () -> null, ProcessingModel.PUMP),
+        EVAPORATING(null, () -> MekanismRecipeType.EVAPORATING, ProcessingModel.TOWER),
+        SEPARATING(Type.SEPARATOR, () -> MekanismRecipeType.SEPARATING, ProcessingModel.IMMEDIATE),
+        ROTARY(Type.ROTARY, () -> MekanismRecipeType.ROTARY, ProcessingModel.IMMEDIATE),
+        ACTIVATING(Type.ACTIVATOR, () -> MekanismRecipeType.ACTIVATING, ProcessingModel.SOLAR),
+        INFUSING(Type.INFUSER, () -> MekanismRecipeType.CHEMICAL_INFUSING, ProcessingModel.IMMEDIATE),
+        OXIDIZING(Type.OXIDIZER, () -> MekanismRecipeType.OXIDIZING, ProcessingModel.TIMED, TileEntityChemicalOxidizer.BASE_TICKS_REQUIRED),
+        DISSOLVING(Type.DISSOLUTION, () -> MekanismRecipeType.DISSOLUTION, ProcessingModel.TIMED, TileEntityChemicalDissolutionChamber.BASE_TICKS_REQUIRED),
+        CENTRIFUGING(Type.CENTRIFUGE, () -> MekanismRecipeType.CENTRIFUGING, ProcessingModel.IMMEDIATE),
+        CRUSHING(Type.CRUSHER, () -> MekanismRecipeType.CRUSHING, ProcessingModel.ITEM),
+        REACTING(Type.REACTION_CHAMBER, () -> MekanismRecipeType.REACTION, ProcessingModel.RECIPE_TIMED),
+        PURIFYING(Type.PURIFIER, () -> MekanismRecipeType.PURIFYING, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        INJECTING(Type.INJECTOR, () -> MekanismRecipeType.INJECTING, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        WASHING(Type.WASHER, () -> MekanismRecipeType.WASHING, ProcessingModel.IMMEDIATE),
+        CRYSTALLIZING(Type.CRYSTALLIZER, () -> MekanismRecipeType.CRYSTALLIZING, ProcessingModel.TIMED, TileEntityChemicalCrystallizer.BASE_TICKS_REQUIRED),
+        SMELTING(Type.SMELTER, () -> MekanismRecipeType.SMELTING, ProcessingModel.ITEM),
+        COMPRESSING(Type.COMPRESSOR, () -> MekanismRecipeType.COMPRESSING, ProcessingModel.TIMED, TileEntityAdvancedElectricMachine.BASE_TICKS_REQUIRED),
+        METALLURGIC_INFUSING(Type.METALLURGIC_INFUSER, () -> MekanismRecipeType.METALLURGIC_INFUSING, ProcessingModel.TIMED, TileEntityMetallurgicInfuser.BASE_TICKS_REQUIRED),
+        COMBINING(Type.COMBINER, () -> MekanismRecipeType.COMBINING, ProcessingModel.TIMED, TileEntityCombiner.BASE_TICKS_REQUIRED),
+        SAWING(Type.SAWMILL, () -> MekanismRecipeType.SAWING, ProcessingModel.TIMED, TileEntityPrecisionSawmill.BASE_TICKS_REQUIRED),
+        PIGMENT_EXTRACTING(Type.PIGMENT_EXTRACTOR, () -> MekanismRecipeType.PIGMENT_EXTRACTING, ProcessingModel.TIMED, TileEntityPigmentExtractor.BASE_TICKS_REQUIRED),
+        PIGMENT_MIXING(Type.PIGMENT_MIXER, () -> MekanismRecipeType.PIGMENT_MIXING, ProcessingModel.IMMEDIATE),
+        PAINTING(Type.PAINTER, () -> MekanismRecipeType.PAINTING, ProcessingModel.TIMED, TileEntityPaintingMachine.BASE_TICKS_REQUIRED),
+        NUCLEOSYNTHESIZING(Type.NUCLEOSYNTHESIZER, () -> MekanismRecipeType.NUCLEOSYNTHESIZING, ProcessingModel.RECIPE_TIMED);
 
         private final Type device;
         private final ProcessingModel model;
+        private final Supplier<IMekanismRecipeTypeProvider<?, ?, ?>> recipes;
         private final int fixedTicks;
 
-        Machine(Type device, ProcessingModel model) { this(device, model, 0); }
+        Machine(Type device, Supplier<IMekanismRecipeTypeProvider<?, ?, ?>> recipes, ProcessingModel model) { this(device, recipes, model, 0); }
 
-        Machine(Type device, ProcessingModel model, int fixedTicks) {
+        Machine(Type device, Supplier<IMekanismRecipeTypeProvider<?, ?, ?>> recipes, ProcessingModel model, int fixedTicks) {
             if ((model == ProcessingModel.TIMED) != (fixedTicks > 0)) throw new IllegalArgumentException(name());
             this.device = device;
             this.model = model;
+            this.recipes = recipes;
             this.fixedTicks = fixedTicks;
         }
 
+        // 延迟访问 Mek 注册表，配方本身仍由当前世界读取。泵的转换工况没有配方注册项。
+        @Nullable IMekanismRecipeTypeProvider<?, ?, ?> recipeProvider() { return recipes.get(); }
         public Type device() { return device; }
         public ProcessingModel model() { return model; }
         public boolean itemProcessor() { return model == ProcessingModel.ITEM; }

@@ -21,7 +21,7 @@ import mekanism.common.tile.machine.TileEntitySolarNeutronActivator;
 import mekanism.common.tile.prefab.TileEntityAdvancedElectricMachine;
 import net.neoforged.neoforge.fluids.FluidType;
 
-/** Capacity of the material slots and tanks on one installed Mek device. */
+/** 统一计算单台设备的物品槽和储罐容量，节点按安装台数汇总。 */
 public final class MekStorage {
     private static final int ADVANCED_FACTORY_TANK = 10 * FluidType.BUCKET_VOLUME;
     private static final int EXTRA_TANK_MULTIPLIER = 256;
@@ -32,7 +32,7 @@ public final class MekStorage {
         long slots = type == Type.COMBINER && secondary ? 1 : type.channels(spec.tier());
         long limit = stackSize;
         if (extraFactory(spec) && (type != Type.PAINTER || input)) {
-            // Extras has four tiers, with 8, 16, 32 and 64 stacks per processing slot.
+            // Extras 四档高阶工厂每个加工槽依次容纳 8、16、32、64 组。
             limit *= 8L << (spec.tier() - 5);
         }
         return slots * limit;
@@ -44,25 +44,7 @@ public final class MekStorage {
             if (input) return FluidType.BUCKET_VOLUME;
             return spec.advancedPump() ? 10_000L * FluidType.BUCKET_VOLUME : TileEntityElectricPump.MAX_FLUID;
         }
-        long channels = type.channels(spec.tier());
-        if (spec.tier() != 0) {
-            boolean extras = extraFactory(spec);
-            long shared = ADVANCED_FACTORY_TANK * channels;
-            long extraShared = shared * (extras ? EXTRA_TANK_MULTIPLIER : 1);
-            return switch (type) {
-                case PURIFIER, INJECTOR, COMPRESSOR -> TileEntityAdvancedElectricMachine.MAX_GAS * channels
-                      * (extras ? EXTRA_TANK_MULTIPLIER : 1);
-                case METALLURGIC_INFUSER -> TileEntityMetallurgicInfuser.MAX_INFUSE * channels
-                      * (extras ? EXTRA_TANK_MULTIPLIER : 1);
-                case PAINTER -> extraShared;
-                case REACTION_CHAMBER -> extras && !input ? shared * channels : extraShared;
-                case WASHER -> fluid && extras ? extraShared : shared * channels;
-                case CENTRIFUGE, CRYSTALLIZER -> shared * channels;
-                case OXIDIZER, PIGMENT_EXTRACTOR -> shared * channels * (extras ? channels : 1);
-                case DISSOLUTION -> input ? extraShared : shared * channels * (extras ? channels : 1);
-                default -> throw new IllegalArgumentException("No material tank on factory " + type);
-            };
-        }
+        if (spec.tier() != 0) return factoryTank(type, spec, fluid, input);
         return switch (type) {
             case SEPARATOR -> fluid ? TileEntityElectrolyticSeparator.MAX_FLUID : TileEntityElectrolyticSeparator.MAX_GAS;
             case ROTARY -> TileEntityRotaryCondensentrator.CAPACITY;
@@ -81,6 +63,27 @@ public final class MekStorage {
             case PAINTER -> TileEntityPaintingMachine.MAX_PIGMENT;
             case NUCLEOSYNTHESIZER -> TileEntityAntiprotonicNucleosynthesizer.MAX_GAS;
             default -> throw new IllegalArgumentException("No material tank on " + type);
+        };
+    }
+
+    // 工厂有的罐由所有通道共享，有的按通道独立扩容，不能直接乘普通机容量。
+    private static long factoryTank(Type type, Spec spec, boolean fluid, boolean input) {
+        long channels = type.channels(spec.tier());
+        boolean extras = extraFactory(spec);
+        long shared = ADVANCED_FACTORY_TANK * channels;
+        long extraShared = shared * (extras ? EXTRA_TANK_MULTIPLIER : 1);
+        return switch (type) {
+            case PURIFIER, INJECTOR, COMPRESSOR -> TileEntityAdvancedElectricMachine.MAX_GAS * channels
+                  * (extras ? EXTRA_TANK_MULTIPLIER : 1);
+            case METALLURGIC_INFUSER -> TileEntityMetallurgicInfuser.MAX_INFUSE * channels
+                  * (extras ? EXTRA_TANK_MULTIPLIER : 1);
+            case PAINTER -> extraShared;
+            case REACTION_CHAMBER -> extras && !input ? shared * channels : extraShared;
+            case WASHER -> fluid && extras ? extraShared : shared * channels;
+            case CENTRIFUGE, CRYSTALLIZER -> shared * channels;
+            case OXIDIZER, PIGMENT_EXTRACTOR -> shared * channels * (extras ? channels : 1);
+            case DISSOLUTION -> input ? extraShared : shared * channels * (extras ? channels : 1);
+            default -> throw new IllegalArgumentException("No material tank on factory " + type);
         };
     }
 

@@ -1,5 +1,6 @@
 package cn.mcpl.integration.mekanism;
 
+import mekanism.common.util.ChemicalUtil;
 import cn.mcpl.core.DeviceGroup;
 import cn.mcpl.core.DeviceGroup.Spec;
 import java.util.Arrays;
@@ -34,21 +35,21 @@ public final class MekDevices {
         ACTIVATOR("solar_neutron_activator", false, false, false),
         INFUSER("chemical_infuser", true, false, true),
         HEATER("resistive_heater", false, false, true),
-        ENRICHER("enrichment_chamber", true, false, true),
+        ENRICHER("enrichment_chamber", true, false, true, FactoryType.ENRICHING),
         OXIDIZER("chemical_oxidizer", true, false, true),
         DISSOLUTION("chemical_dissolution_chamber", true, false, true),
         CENTRIFUGE("isotopic_centrifuge", true, false, true),
-        CRUSHER("crusher", true, false, true),
+        CRUSHER("crusher", true, false, true, FactoryType.CRUSHING),
         REACTION_CHAMBER("pressurized_reaction_chamber", true, false, true),
-        PURIFIER("purification_chamber", true, false, true),
-        INJECTOR("chemical_injection_chamber", true, false, true),
+        PURIFIER("purification_chamber", true, false, true, FactoryType.PURIFYING),
+        INJECTOR("chemical_injection_chamber", true, false, true, FactoryType.INJECTING),
         WASHER("chemical_washer", true, false, true),
         CRYSTALLIZER("chemical_crystallizer", true, false, true),
-        SMELTER("energized_smelter", true, false, true),
-        COMPRESSOR("osmium_compressor", true, false, true),
-        METALLURGIC_INFUSER("metallurgic_infuser", true, false, true),
-        COMBINER("combiner", true, false, true),
-        SAWMILL("precision_sawmill", true, false, true),
+        SMELTER("energized_smelter", true, false, true, FactoryType.SMELTING),
+        COMPRESSOR("osmium_compressor", true, false, true, FactoryType.COMPRESSING),
+        METALLURGIC_INFUSER("metallurgic_infuser", true, false, true, FactoryType.INFUSING),
+        COMBINER("combiner", true, false, true, FactoryType.COMBINING),
+        SAWMILL("precision_sawmill", true, false, true, FactoryType.SAWING),
         PIGMENT_EXTRACTOR("pigment_extractor", true, false, true),
         PIGMENT_MIXER("pigment_mixer", true, false, true),
         PAINTER("painting_machine", true, false, true),
@@ -59,7 +60,14 @@ public final class MekDevices {
         private final boolean filter;
         private final boolean muffling;
 
+        private final FactoryType factoryType;
+
         Type(String path, boolean standard, boolean filter, boolean muffling) {
+            this(path, standard, filter, muffling, null);
+        }
+
+        Type(String path, boolean standard, boolean filter, boolean muffling, FactoryType factoryType) {
+            this.factoryType = factoryType;
             this.path = path;
             this.standard = standard;
             this.filter = filter;
@@ -68,24 +76,10 @@ public final class MekDevices {
 
         public String key() { return path; }
         public Item item() { return BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mekanism", path)); }
-        private FactoryType factoryType() {
-            return switch (this) {
-                case ENRICHER -> FactoryType.ENRICHING;
-                case CRUSHER -> FactoryType.CRUSHING;
-                case PURIFIER -> FactoryType.PURIFYING;
-                case INJECTOR -> FactoryType.INJECTING;
-                case SMELTER -> FactoryType.SMELTING;
-                case COMPRESSOR -> FactoryType.COMPRESSING;
-                case METALLURGIC_INFUSER -> FactoryType.INFUSING;
-                case COMBINER -> FactoryType.COMBINING;
-                case SAWMILL -> FactoryType.SAWING;
-                default -> null;
-            };
-        }
         public boolean supportsFactories() { return factoryItem(1) != Items.AIR; }
 
         private Item factoryItem(int tier) {
-            FactoryType nativeFactory = factoryType();
+            FactoryType nativeFactory = factoryType;
             if (tier <= MekAddonFactories.STANDARD_COUNT && nativeFactory != null) {
                 return MekanismBlocks.getFactory(FactoryTier.values()[tier - 1], nativeFactory).asItem();
             }
@@ -448,6 +442,13 @@ public final class MekDevices {
         long base = spec.tier() == 0 ? baseUsage(type) : energy == null ? 0 : energy.getUsage();
         long cost = MekUpgradeMath.stepCost(Math.addExact(base, recipeEnergy), spec);
         return MekEmpowered.LOADED ? empoweredStepCost(type, spec, cost) : cost;
+    }
+
+    /** 电解的固定单次费用取自氢气能量密度和当前配方倍率，不能套用普通升级耗电公式。 */
+    public static long immediateCost(Type type, Spec spec, long multiplier) {
+        return type == Type.SEPARATOR ? separatorStepCost(spec,
+                  Math.multiplyExact(Math.multiplyExact(2L, ChemicalUtil.hydrogenEnergyDensity()), multiplier))
+                  : stepCost(type, spec);
     }
 
     public static long separatorStepCost(Spec spec, long base) {

@@ -31,8 +31,6 @@ import mekanism.api.recipes.ItemStackToItemStackRecipe;
 import mekanism.api.recipes.PressurizedReactionRecipe;
 import mekanism.api.recipes.RotaryRecipe;
 import mekanism.api.recipes.SawmillRecipe;
-import mekanism.common.recipe.IMekanismRecipeTypeProvider;
-import mekanism.common.recipe.MekanismRecipeType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -54,12 +52,12 @@ final class GraphRecipeCatalog {
     }
 
     static List<? extends RecipeHolder<?>> recipes(Level level, Machine machine) {
-        var provider = recipeProvider(machine);
+        var provider = machine.recipeProvider();
         return provider == null ? List.of() : provider.getRecipes(level);
     }
 
     static RecipeType<?> recipeType(Machine machine) {
-        var provider = recipeProvider(machine);
+        var provider = machine.recipeProvider();
         return provider == null ? null : provider.getRecipeType();
     }
 
@@ -67,36 +65,6 @@ final class GraphRecipeCatalog {
         var choices = new ArrayList<Choice>();
         collectChoices(choices, machine, holder);
         return choices.stream().distinct().toList();
-    }
-
-    private static IMekanismRecipeTypeProvider<?, ?, ?> recipeProvider(Machine machine) {
-        return switch (machine) {
-            case ENRICHING -> MekanismRecipeType.ENRICHING;
-            case CRUSHING -> MekanismRecipeType.CRUSHING;
-            case REACTING -> MekanismRecipeType.REACTION;
-            case EVAPORATING -> MekanismRecipeType.EVAPORATING;
-            case SEPARATING -> MekanismRecipeType.SEPARATING;
-            case ROTARY -> MekanismRecipeType.ROTARY;
-            case ACTIVATING -> MekanismRecipeType.ACTIVATING;
-            case OXIDIZING -> MekanismRecipeType.OXIDIZING;
-            case DISSOLVING -> MekanismRecipeType.DISSOLUTION;
-            case CENTRIFUGING -> MekanismRecipeType.CENTRIFUGING;
-            case INFUSING -> MekanismRecipeType.CHEMICAL_INFUSING;
-            case PURIFYING -> MekanismRecipeType.PURIFYING;
-            case INJECTING -> MekanismRecipeType.INJECTING;
-            case COMPRESSING -> MekanismRecipeType.COMPRESSING;
-            case METALLURGIC_INFUSING -> MekanismRecipeType.METALLURGIC_INFUSING;
-            case COMBINING -> MekanismRecipeType.COMBINING;
-            case PIGMENT_EXTRACTING -> MekanismRecipeType.PIGMENT_EXTRACTING;
-            case PIGMENT_MIXING -> MekanismRecipeType.PIGMENT_MIXING;
-            case PAINTING -> MekanismRecipeType.PAINTING;
-            case NUCLEOSYNTHESIZING -> MekanismRecipeType.NUCLEOSYNTHESIZING;
-            case SAWING -> MekanismRecipeType.SAWING;
-            case WASHING -> MekanismRecipeType.WASHING;
-            case CRYSTALLIZING -> MekanismRecipeType.CRYSTALLIZING;
-            case SMELTING -> MekanismRecipeType.SMELTING;
-            case PUMP -> null;
-        };
     }
 
     private static void collectChoices(List<Choice> choices, Machine machine, RecipeHolder<?> holder) {
