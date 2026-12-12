@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.core.Tank;
 import cn.mcpl.graph.LinePort;
 import java.util.EnumSet;
 import mekanism.api.Action;
@@ -20,6 +21,7 @@ import net.neoforged.neoforge.items.ItemHandlerHelper;
 final class LineEjector {
     private static final EnumSet<TransmissionType> MATERIALS = EnumSet.of(TransmissionType.ITEM, TransmissionType.FLUID, TransmissionType.CHEMICAL);
     private final EnumSet<TransmissionType> enabled = EnumSet.noneOf(TransmissionType.class);
+    private Tank sending;
     private long nextItemEject = Long.MIN_VALUE;
 
     void toggle(TransmissionType type) {
@@ -51,36 +53,52 @@ final class LineEjector {
             var side = port.face().getDirection(host.facing());
             var target = host.getBlockPos().relative(side);
             if (!level.hasChunkAt(target)) continue;
-            long accepted = eject(host, level, port, target, side.getOpposite());
-            if (accepted > 0) host.extractPort(port, accepted, false);
+            long limit = switch (port.medium()) {
+                case ITEM -> port.item().getMaxStackSize();
+                case FLUID -> MekanismConfig.general.fluidAutoEjectRate.get();
+                case CHEMICAL -> MekanismConfig.general.chemicalAutoEjectRate.get();
+                default -> 0;
+            };
+            transfer(host, port, limit, offered -> eject(level, port, target, side.getOpposite(), offered));
         }
     }
 
-    private static long eject(LineBlockEntity host, ServerLevel level, LinePort port, BlockPos target, Direction incoming) {
+    boolean sending(Tank tank) { return sending == tank; }
+
+    /** 邻居查询能力或接收时可能同步反抽。按库存身份保护直连别名，回调结束后只扣实收量。 */
+    void transfer(LineBlockEntity host, LinePort port, long limit, java.util.function.LongUnaryOperator receive) {
+        if (sending != null) return;
+        long offered = host.extractPort(port, limit, true);
+        if (offered <= 0) return;
+        sending = host.tank(port);
+        long accepted;
+        try {
+            accepted = Math.clamp(receive.applyAsLong(offered), 0, offered);
+        } finally {
+            sending = null;
+        }
+        if (accepted > 0) host.extractPort(port, accepted, false);
+    }
+
+    private static long eject(ServerLevel level, LinePort port, BlockPos target, Direction incoming, long offered) {
         return switch (port.medium()) {
             case ITEM -> {
                 var stack = port.item();
                 var handler = level.getCapability(Capabilities.ItemHandler.BLOCK, target, incoming);
                 if (stack.isEmpty() || handler == null) yield 0;
-                int offered = (int) host.extractPort(port, stack.getMaxStackSize(), true);
-                if (offered == 0) yield 0;
-                var remaining = ItemHandlerHelper.insertItemStacked(handler, stack.copyWithCount(offered), false);
-                yield Math.clamp(offered - remaining.getCount(), 0, offered);
+                var remaining = ItemHandlerHelper.insertItemStacked(handler, stack.copyWithCount((int) offered), false);
+                yield offered - remaining.getCount();
             }
             case FLUID -> {
                 var handler = level.getCapability(Capabilities.FluidHandler.BLOCK, target, incoming);
                 if (handler == null || port.fluid() == null) yield 0;
-                int offered = (int) host.extractPort(port, MekanismConfig.general.fluidAutoEjectRate.get(), true);
-                if (offered == 0) yield 0;
-                yield Math.clamp(handler.fill(new FluidStack(port.fluid(), offered), FluidAction.EXECUTE), 0, offered);
+                yield handler.fill(new FluidStack(port.fluid(), (int) offered), FluidAction.EXECUTE);
             }
             case CHEMICAL -> {
                 var handler = level.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.block(), target, incoming);
                 if (handler == null || port.chemical() == null) yield 0;
-                long offered = host.extractPort(port, MekanismConfig.general.chemicalAutoEjectRate.get(), true);
-                if (offered == 0) yield 0;
                 var remaining = handler.insertChemical(new ChemicalStack(port.chemical(), offered), Action.EXECUTE);
-                yield Math.clamp(offered - remaining.getAmount(), 0, offered);
+                yield offered - remaining.getAmount();
             }
             default -> 0;
         };

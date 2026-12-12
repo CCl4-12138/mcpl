@@ -492,6 +492,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     /** 对外抽取时给已安装的收料容器留出装填所需的产物。 */
     long extractPort(LinePort port, long amount, boolean simulate) {
         Tank tank = tank(port);
+        if (ejector.sending(tank)) return 0;
         long reserved = canRun() ? containerSlots.reservedForContainers(this, tank) : 0;
         long taken = tank.extract(reserved == 0 ? amount : Math.min(amount, tank.amount() - reserved), simulate);
         if (!simulate && taken > 0) {

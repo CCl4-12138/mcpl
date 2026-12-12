@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### English
+
+- Prevented neighboring devices from extracting the same stock during automatic ejection.
+
+### 中文
+
+- 修复主动弹出期间相邻设备可能重复抽取同一份库存的问题。
+
 ## 1.0.1
 
 ### English

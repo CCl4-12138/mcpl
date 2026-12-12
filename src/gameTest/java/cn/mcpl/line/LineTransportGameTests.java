@@ -255,6 +255,32 @@ public final class LineTransportGameTests {
         items.restore(129);
         product.insert(600, false);
         oxygen.insert(1_234, false);
+        // 接收端在返回实收数量前，借同一面的能力再次抽取同一份库存。
+        for (var port : line.ports()) {
+            var tank = line.tank(port);
+            long before = tank.amount();
+            long[] extra = {0};
+            try {
+                line.ejector.transfer(line, port, before, offered -> { throw new IllegalStateException("receiver"); });
+                helper.fail("Expected receiver failure");
+            } catch (IllegalStateException expected) {
+                helper.assertTrue(line.extractPort(port, before, true) == before, "Receiver failure left outlet locked");
+            }
+            line.ejector.transfer(line, port, before, offered -> {
+                extra[0] = switch (port.medium()) {
+                    case ITEM -> line.itemPort(itemSide).extractItem(0, 64, false).getCount();
+                    case FLUID -> line.fluidPort(fluidSide).drain(600,
+                          net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE).getAmount();
+                    case CHEMICAL -> line.chemicalPort(chemicalSide).extractChemical(1_234, mekanism.api.Action.EXECUTE).getAmount();
+                    default -> 0;
+                };
+                return offered;
+            });
+            helper.assertTrue(extra[0] + tank.amount() == 0, "Reentrant extraction duplicated " + port.medium());
+            if (tank == items) items.restore(before);
+            else if (tank == water) product.insert(before, false);
+            else oxygen.insert(before, false);
+        }
         int waterSelection = fluid.portSelection(fluid.externalPort());
         helper.assertTrue(LineRecovery.graphContainer(line, waterSelection, 0, new ItemStack(Items.BUCKET), ignored -> {}).isEmpty(),
               "Could not install a collection bucket on the fluid outlet");
