@@ -1,5 +1,12 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.diagnostics.GraphDiagnostics;
+import cn.mcpl.line.diagnostics.FlowWindow;
+import cn.mcpl.line.transport.GraphTransport;
+import cn.mcpl.line.processing.NodeStorage;
+import cn.mcpl.line.processing.GraphMachine;
+import cn.mcpl.line.processing.ItemMachineRuntime;
+import cn.mcpl.line.processing.NodeState;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
@@ -33,22 +40,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 /** 持有已应用产线的节点状态，并调度物流、加工和供电结算。 */
-final class GraphRuntime {
-    /** 将节点定义和实际配方关联到当前库存、设备和加工状态。 */
-    record NodeState(Node definition, Node execution, Map<String, Tank> tanks, NodeStorage storage,
-                     ItemMachineRuntime machine, GraphMachine processor) {
-        Tank input() { return tanks.get(definition.processingInput()); }
-        Tank output() { return tanks.get(definition.processingOutput()); }
-        DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
-        TowerRuntime towers() { return processor == null ? null : processor.towers(); }
-        FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
-        boolean advanced() { return machine != null ? machine.advanced() : processor != null && processor.advanced(); }
-        boolean acceptsInput() {
-            if (machine != null) return !machine.devices.groups().isEmpty();
-            return processor == null || processor.acceptsInput(execution);
-        }
-    }
-
+final class GraphRuntime implements GraphDiagnostics.Source {
     final GraphDefinition definition;
     private CompoundTag definitionTag;
     final TreeMap<Integer, NodeState> nodes = new TreeMap<>();
@@ -128,11 +120,11 @@ final class GraphRuntime {
             }
             if (retain) requireRetuneReady(old, node, sameStores);
             boolean itemMachine = !node.external() && node.machine().itemProcessor();
-            var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host, node) : null;
+            var processor = node.kind() == Kind.MACHINE && !itemMachine ? retain ? old.processor() : new GraphMachine(host.processingHost(), host.deviceHost(), node) : null;
             var devices = itemMachine ? retain ? old.devices() : new DeviceBay(host.deviceHost(), node.machine().device())
-                  : processor == null ? null : processor.devices;
+                  : processor == null ? null : processor.devices();
             var towers = processor == null ? null : processor.towers();
-            var storage = devices == null ? null : new NodeStorage(host, execution, devices);
+            var storage = devices == null ? null : new NodeStorage(host.processingHost(), execution, devices);
             Map<String, Tank> tanks = new LinkedHashMap<>();
             for (var port : node.ports()) {
                 Tank tank;
@@ -149,7 +141,7 @@ final class GraphRuntime {
                 }
                 tanks.put(port.id(), tank);
             }
-            var machine = itemMachine ? new ItemMachineRuntime(host, devices, node.id(), node.machine(),
+            var machine = itemMachine ? new ItemMachineRuntime(host.processingHost(), devices, node.id(), node.machine(),
                   execution.recipe().isEmpty() ? null : ResourceLocation.parse(execution.recipe()), node.inputItem(),
                   node.outputItem(), tanks.get(GraphDefinition.IN), tanks.get(GraphDefinition.OUT), retain ? old.machine() : null) : null;
             nodes.put(node.id(), new NodeState(node, execution, tanks, storage, machine, processor));
@@ -292,7 +284,7 @@ final class GraphRuntime {
     }
 
     Tank tank(LinePort port) { return portTank(Integer.parseInt(port.key())); }
-    Tank portTank(int node) { return portStorage.tank(node); }
+    @Override public Tank portTank(int node) { return portStorage.tank(node); }
     Tank visibleTank(NodeState node, String port) {
         return node.definition().external() ? portTank(node.definition().id()) : node.tanks().get(port);
     }
@@ -314,12 +306,12 @@ final class GraphRuntime {
     }
 
     void tick(LineBlockEntity host, Level level, long gameTime) {
-        for (var machine : machines) machine.devices.finishMaintenance();
+        for (var machine : machines) machine.devices().finishMaintenance();
         System.arraycopy(directMoved, 0, moved, 0, moved.length);
         java.util.Arrays.fill(directMoved, 0);
         if (host.canRun()) {
             var waitingForBuckets = host.containerSlots.waitingForBuckets(host);
-            if (transport.transfer(host, moved, waitingForBuckets)) host.setChanged();
+            if (transport.transfer(level, moved, waitingForBuckets)) host.setChanged();
             checkPortStorage(host);
             for (var output : overflowOutputs) {
                 if (!waitingForBuckets.contains(output) && ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();
@@ -379,7 +371,7 @@ final class GraphRuntime {
             }
             if (node.machine() != null) {
                 entry.put("machine", node.machine().save());
-                entry.put("devices", node.machine().devices.save());
+                entry.put("devices", node.devices().save());
             } else if (node.processor() != null) {
                 var inventory = new CompoundTag();
                 var towers = node.towers();
@@ -423,7 +415,7 @@ final class GraphRuntime {
         nodes.forEach((id, node) -> {
             var entry = state.getCompound(Integer.toString(id));
             if (node.machine() != null) {
-                node.machine().devices.load(entry.getCompound("devices"));
+                node.devices().load(entry.getCompound("devices"));
                 node.machine().load(entry.getCompound("machine"));
             } else if (node.processor() != null) {
                 var inventory = entry.getCompound("inventory");
@@ -454,45 +446,21 @@ final class GraphRuntime {
         energy.restore(tag.getLong("power_node_cursor"), tag.getLong("power_waiting"), workers);
     }
 
-    /** 最近 100 个世界 tick 的实际流量。仅随运行图采样，查看菜单不会推进窗口。 */
-    private static final class FlowWindow {
-        private final long[] samples = new long[100];
-        private int cursor;
-        private int size;
-        private long total;
-
-        void sample(long amount, long elapsed) {
-            if (elapsed == 0) {
-                samples[(cursor + samples.length - 1) % samples.length] += amount;
-                total += amount;
-                return;
-            }
-            // 暂停后只补窗口能覆盖的空刻，避免长暂停产生无界循环。
-            for (long gap = Math.min(elapsed, samples.length); gap > 1; gap--) push(0);
-            push(amount);
-        }
-
-        private void push(long amount) {
-            total += amount - samples[cursor];
-            samples[cursor] = amount;
-            cursor = (cursor + 1) % samples.length;
-            if (size < samples.length) size++;
-        }
-
-        // 保持菜单的百分之一单位。窗口填满后，累计量恰好就是编码值。
-        long rate() {
-            if (size == samples.length) return total;
-            return size == 0 ? 0 : Math.round(total * 100.0 / size);
-        }
+    CompoundTag diagnostics(LineBlockEntity host) {
+        return GraphDiagnostics.snapshot(this, host.getLevel(), host.canRun(), host.feedProblem());
     }
+
+    @Override public GraphDefinition definition() { return definition; }
+    @Override public java.util.Collection<NodeState> states() { return java.util.Collections.unmodifiableCollection(nodes.values()); }
+    @Override public NodeState node(int id) { return nodes.get(id); }
 
     void recordExtraction(int node, long amount) {
         var outlet = outlets.get(node);
         if (outlet != null) outlet.extracted += amount;
     }
 
-    long extractionRate(int node) { return outlets.get(node).flow.rate(); }
-    boolean powerLimited(int node) { return powerLimited.contains(node); }
+    @Override public long extractionRate(int node) { return outlets.get(node).flow.rate(); }
+    @Override public boolean powerLimited(int node) { return powerLimited.contains(node); }
     long energyUsed(int node) { return energyUsed.getOrDefault(node, 0L); }
     private static long sumUsage(long a, long b) {
         return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;

@@ -72,7 +72,7 @@ final class ControllerMenuSnapshot {
         view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
         view.put("graph", graph.definitionTag());
         var knownMaterials = graph.knownMaterials();
-        var diagnostics = GraphDiagnostics.snapshot(line);
+        var diagnostics = line.graph.diagnostics(line);
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();

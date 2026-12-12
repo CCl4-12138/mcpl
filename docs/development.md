@@ -26,7 +26,11 @@ MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个�
 | --- | --- |
 | `core` | 独立于 Minecraft 的库存、批次和结算规则。读 [Process](../src/main/java/cn/mcpl/core/Process.java)、[Batch](../src/main/java/cn/mcpl/core/Batch.java)、[Tank](../src/main/java/cn/mcpl/core/Tank.java) 和 [EnergyScheduler](../src/main/java/cn/mcpl/core/EnergyScheduler.java)。 |
 | `graph` | 产线的节点、端口、连线、配方、自动推断和蓝图格式。读 [GraphDefinition](../src/main/java/cn/mcpl/graph/GraphDefinition.java)、[GraphDraft](../src/main/java/cn/mcpl/graph/GraphDraft.java)、[GraphRecipes](../src/main/java/cn/mcpl/graph/GraphRecipes.java) 和 [AutomaticMaterialLine](../src/main/java/cn/mcpl/graph/AutomaticMaterialLine.java)。 |
-| `line` | 控制器方块实体与运行图，负责 tick、加工和转运，也承接管道能力、容器操作、菜单库存事务与快照采集。读 [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java)、[GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 和 [GraphTransport](../src/main/java/cn/mcpl/line/GraphTransport.java)。 |
+| `line` | [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java) 负责控制器生命周期、外部能力与库存事务。[GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 持有运行图，协调各阶段。 |
+| `line.processing` | 节点库存、加工批次、机器运行和产能估算。转运和诊断共用 [GraphCapacity](../src/main/java/cn/mcpl/line/processing/GraphCapacity.java) 的估算，实际扣料与扣电由加工逻辑决定。 |
+| `line.transport` | [GraphTransport](../src/main/java/cn/mcpl/line/transport/GraphTransport.java) 负责图内物料转运、优先级和同级分配。 |
+| `line.diagnostics` | [GraphDiagnostics](../src/main/java/cn/mcpl/line/diagnostics/GraphDiagnostics.java) 从运行图读取状态，结合按世界 tick 汇总的流量解释瓶颈。 |
+| `line.recovery` | [ForcedNodeRemoval](../src/main/java/cn/mcpl/line/recovery/ForcedNodeRemoval.java) 处理强制删除节点的物品返还和储罐清理。 |
 | `line.menu` | 服务端菜单会话、玩家槽位、请求校验和快照组装。菜单通过 `ServerAccess` 请求控制器操作，实际存取走 `line.ControllerInventory`。读 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java)。 |
 | `line.device` | 在节点中管理设备组、升级池、取回预检和工厂转级。控制器向设备仓提供装机额度、能源及缩容校验。读 [DeviceBay](../src/main/java/cn/mcpl/line/device/DeviceBay.java) 和 [FactoryInstallers](../src/main/java/cn/mcpl/line/device/FactoryInstallers.java)。 |
 | `line.tower` | 蒸馏塔的装拆、单塔状态、分料、汇总端口、热交换和存档。图层通过 `TowerRuntime` 使用这些功能。读 [TowerRuntime](../src/main/java/cn/mcpl/line/tower/TowerRuntime.java)。 |
@@ -50,11 +54,26 @@ MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个�
 
 1. `LineBlockEntity` 先处理供料和装填容器，再运行 `GraphRuntime.tick`，最后执行对外主动弹出。暂停或红石条件会影响加工、物流和对外弹出。 [LineBlockEntity](../src/main/java/cn/mcpl/line/LineBlockEntity.java)
 2. 运行图处理节点间转运和配置为溢出处理的产物，再汇总机器和蒸馏塔的供电请求。供电由 `LinePower` 与 `EnergyScheduler` 统一分配，随后蒸馏塔完成热交换。 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) · [LinePower](../src/main/java/cn/mcpl/core/LinePower.java)
-3. `MachineWork` 给出周期、单通道次数和试剂耗量，供实际加工、产能诊断和可选扩容共用。确定性配方按设备能力、物料、产物空间和可用电量限制加工份数，再批量结算。跨 tick 的工作由 `Batch` 保存进度和库存预留。 [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java) · [ItemMachineRuntime](../src/main/java/cn/mcpl/line/ItemMachineRuntime.java) · [GraphMachine](../src/main/java/cn/mcpl/line/GraphMachine.java)
+3. `MachineWork` 给出周期、单通道次数和试剂耗量，供实际加工、产能诊断和可选扩容共用。确定性配方按设备能力、物料、产物空间和可用电量限制加工份数，再批量结算。跨 tick 的工作由 `Batch` 保存进度和库存预留。 [MachineWork](../src/main/java/cn/mcpl/line/processing/MachineWork.java) · [ItemMachineRuntime](../src/main/java/cn/mcpl/line/processing/ItemMachineRuntime.java) · [GraphMachine](../src/main/java/cn/mcpl/line/processing/GraphMachine.java)
 
 ### 菜单或管道访问库存
 
 菜单的存取请求经 `LineMenu` 校验后交给 `ControllerInventory` 或 `LineRecovery`。服务端通过 `ControllerMenuSnapshot` 采集库存，再由 `LineMenuView` 附上会话信息和操作结果。管道从 `LineCapabilities` 进入，按侧面和介质访问已绑定端口。主界面显示的对外库存可能映射到机器节点，排查数量差异时可沿 `GraphPortStorage` 找到实际读写的罐或物品库存。 [ControllerInventory](../src/main/java/cn/mcpl/line/ControllerInventory.java) · [ControllerMenuSnapshot](../src/main/java/cn/mcpl/line/ControllerMenuSnapshot.java) · [LineCapabilities](../src/main/java/cn/mcpl/line/LineCapabilities.java)
+
+### 怎样核算一组设备的产量和耗电
+
+同一节点按设备身份和升级配置分组。对每组分别求出每批可并行的配方份数，再汇总各组实际交付量。以下按一次控制器推进计算，假设没有外部时间加速。
+
+- 每批理论份数为 `设备数 × 每台通道数 × 单通道份数`。普通机器为 1 通道，工厂等级 L 对应 `1 + 2L` 个通道。大型设备占用的控制器额度与通道数无关。
+- 即时配方先用每种原料和每个保留产物的剩余空间限制份数，再请求供电。执行时按获批份数复查库存，防止不同设备组同时使用同一份库存。每个产物的交付量为 `实际份数 × 配方该产物数量`。
+- 多刻配方在首次获电时按库存允许的参与份数预扣原料、预留产物空间。每刻只推进获电的份数，每份累计推进满周期才交付。缺电时部分在制品会等待。满载稳态平均产量为 `每批份数 × 每份产量 ÷ 周期`。
+- 每刻实际扣电为各组 `实际推进份数 × 每份每步费用` 之和。一般机器从对应设备读取基础费用，加压反应另加配方费用，再套用升级曲线。电解按 `2 × 氢气能量密度 × 配方倍率` 单独定价。费用以内部能源单位计算，界面再做单位换算。
+
+例如两台基础粉碎工厂，每台 3 通道，无堆叠升级且每通道每批 1 份，满载一批完成 6 份。若周期 200 刻，每份产出 2 件，则每批交付 12 件，平均 0.06 件/刻。每份每步耗电 C，满载每刻耗电 6C，每批合计 1200C。
+
+MekMM 大型即时设备在未装 Empowered Unleashed 时，每台每刻最多处理 `4 × max(1, 速度件数) × 2^速度件数` 份。8 件速度下为 8192 份。大型太阳能中子活化器还要看光照，大型反质子核合成器按 64 份和配方周期处理。强化升级环境另查并行倍率和大型设备费用修正。
+
+核对代码可从 [设备通道](../src/main/java/cn/mcpl/core/DeviceIdentity.java)、[机型规则](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java)、[升级曲线](../src/main/java/cn/mcpl/integration/mekanism/MekUpgradeMath.java)、[供电分配](../src/main/java/cn/mcpl/core/LinePower.java) 和 [在制批次](../src/main/java/cn/mcpl/core/Batch.java) 入手。流程图连线统计最近 100 个世界刻的实际转运，库存积压或释放时会与同期产量不同。
 
 ## 修改常见功能时从哪里开始
 
@@ -63,7 +82,7 @@ MCPL 是一个 NeoForge Gradle 项目，使用 Java 21，发布时构建一个�
 | 改内置蓝图或增加示例 | [蓝图 JSON](../src/main/resources/data/mcpl/blueprints/) 和 [LineBlueprint](../src/main/java/cn/mcpl/graph/LineBlueprint.java) 的示例注册与附属加载条件。 |
 | 增加机器或支持新的配方类型 | 从 [GraphRecipeCatalog](../src/main/java/cn/mcpl/graph/GraphRecipeCatalog.java) 的配方候选与端口定义、[GraphRecipeRules](../src/main/java/cn/mcpl/graph/GraphRecipeRules.java) 的配方过滤查起，再核对 [GraphRecipes](../src/main/java/cn/mcpl/graph/GraphRecipes.java) 的实际配方解析和对应运行类。整合包修改后的配方走同一条运行时解析路径。 |
 | 改装机数量、升级件或工厂等级 | 原机和附属参数看 [Mekanism 适配](../src/main/java/cn/mcpl/integration/mekanism/)，装拆与升级事务看 [设备维护子包](../src/main/java/cn/mcpl/line/device/)。 |
-| 查容量、连线限速或对外出入料 | [NodeStorage](../src/main/java/cn/mcpl/line/NodeStorage.java) 算节点容量，[GraphCapacity](../src/main/java/cn/mcpl/line/GraphCapacity.java) 估算产能和需求，[GraphTransport](../src/main/java/cn/mcpl/line/GraphTransport.java) 执行连线转运，[LineEjector](../src/main/java/cn/mcpl/line/LineEjector.java) 处理主动弹出。 |
+| 查容量、连线限速或对外出入料 | [NodeStorage](../src/main/java/cn/mcpl/line/processing/NodeStorage.java) 算节点容量，[GraphCapacity](../src/main/java/cn/mcpl/line/processing/GraphCapacity.java) 估算产能和需求，[GraphTransport](../src/main/java/cn/mcpl/line/transport/GraphTransport.java) 执行连线转运，[LineEjector](../src/main/java/cn/mcpl/line/LineEjector.java) 处理主动弹出。 |
 | 改主界面或槽位手势 | 从 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java) 找控件，再检查 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java) 的请求及服务端存取。新增提示时同步中英文语言文件。 [语言资源](../src/main/resources/assets/mcpl/lang/) |
 | 改打包或存档结构 | 从 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 和 [PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 追到 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 的节点状态恢复。 |
 
@@ -133,7 +152,7 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 ### 扩展机器时从哪里开始
 
 1. 在 [GraphDefinition.Machine](../src/main/java/cn/mcpl/graph/GraphDefinition.java) 声明设备、配方来源、加工模型和固定周期。枚举名写入蓝图，已发布的名称要保持稳定。配方来源延迟访问注册表，具体配方仍从当前世界读取。泵使用自定义工况。新增配方结构时同步检查端口校验、候选配方和实际配方解析。
-2. [MachineWork](../src/main/java/cn/mcpl/line/MachineWork.java) 和 [GraphMachine](../src/main/java/cn/mcpl/line/GraphMachine.java) 共用加工模型。普通物品和蒸馏塔保留各自的运行时。加压反应和反质子核合成读取配方周期，加压反应额外耗电在升级计算前计入。电解的单次耗电按氢气能量密度和配方倍率单独计算。
+2. [MachineWork](../src/main/java/cn/mcpl/line/processing/MachineWork.java) 和 [GraphMachine](../src/main/java/cn/mcpl/line/processing/GraphMachine.java) 共用加工模型。普通物品和蒸馏塔保留各自的运行时。加压反应和反质子核合成读取配方周期，加压反应额外耗电在升级计算前计入。电解的单次耗电按氢气能量密度和配方倍率单独计算。
 3. 在 [MekDevices.Type](../src/main/java/cn/mcpl/integration/mekanism/MekDevices.java) 核对设备物品、工厂类型和升级支持。通道数和设备额度由 [DeviceIdentity](../src/main/java/cn/mcpl/core/DeviceIdentity.java) 给出。单通道批量还要考虑堆叠升级、大型即时并行、大型核合成的 64 并行或日照条件。容量规则集中在 [MekStorage](../src/main/java/cn/mcpl/integration/mekanism/MekStorage.java)，按槽位区分工厂共享罐与独立通道。
 4. 新增变体时检查设备识别、可用设备列表、槽位编号、安装器适用性及 [机器覆盖测试](../src/gameTest/java/cn/mcpl/line/MachineDefinitionGameTests.java)。普通设备的工厂等级为 0，工厂为 1～8。大型机器和先进泵的工厂等级均为 0，安装器必须同时检查变体。
 

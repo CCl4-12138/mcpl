@@ -204,7 +204,7 @@ public final class RecipeInferenceGameTests {
               "A simulated attempt must leave the graph and diagnostics unchanged");
         helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.ALLIUM), false).is(Items.ALLIUM)
               && restored.feedProblem() != null && restored.feedProblem().node() == 3
-              && GraphDiagnostics.snapshot(restored).getCompound("3").getString("feed_port").equals(GraphDefinition.IN)
+              && restored.graph.diagnostics(restored).getCompound("3").getString("feed_port").equals(GraphDefinition.IN)
               && inlet.getStackInSlot(0).isEmpty() && restored.graph.definition.equals(complete),
               "Real incompatible feed must report the crusher input without taking the item or binding a recipe");
         helper.assertTrue(inlet.insertItem(0, new ItemStack(Items.ANDESITE), false).isEmpty() && restored.feedProblem() == null,

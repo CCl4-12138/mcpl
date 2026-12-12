@@ -1,5 +1,6 @@
-package cn.mcpl.line;
+package cn.mcpl.line.processing;
 
+import net.minecraft.world.level.Level;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
@@ -12,16 +13,22 @@ import java.util.HashMap;
 import java.util.Map;
 
 /** 按当前装机、配方和环境估算各端口的理论流量及下一批加工所需库存。 */
-final class GraphCapacity {
+public final class GraphCapacity {
     /** 汇总多个设备组在同一端口的速率、库存需求和供料检查结果。 */
-    static final class PortStatus {
-        double rate;
-        boolean checked;
-        boolean fits;
-        long batchStock;
-        long unitsPerOperation;
+    public static final class PortStatus {
+        private double rate;
+        private boolean checked;
+        private boolean fits;
+        private long batchStock;
+        private long unitsPerOperation;
 
-        void sample(double operations, long units, long available, double required) {
+        public double rate() { return rate; }
+        public boolean checked() { return checked; }
+        public boolean fits() { return fits; }
+        public long batchStock() { return batchStock; }
+        public long unitsPerOperation() { return unitsPerOperation; }
+
+        private void sample(double operations, long units, long available, double required) {
             rate += operations * units;
             checked = true;
             fits |= available >= units;
@@ -32,11 +39,10 @@ final class GraphCapacity {
 
     private GraphCapacity() {}
 
-    static Map<String, PortStatus> estimates(LineBlockEntity host, GraphRuntime.NodeState node) {
+    public static Map<String, PortStatus> estimates(Level level, NodeState node) {
         var estimates = new HashMap<String, PortStatus>();
         var definition = node.definition();
         if (definition.external()) return estimates;
-        var level = host.getLevel();
         if (node.machine() != null) {
             var recipe = node.machine().recipe(level);
             if (recipe != null) for (var group : node.devices().groups()) {
@@ -95,7 +101,7 @@ final class GraphCapacity {
         return estimates;
     }
 
-    private static void addRecipeRates(Map<String, PortStatus> estimates, GraphRuntime.NodeState node,
+    private static void addRecipeRates(Map<String, PortStatus> estimates, NodeState node,
           GraphRecipes.Operation operation, DeviceBay.Group group, MachineWork work, double operations, double batch) {
         for (Port port : node.definition().ports()) {
             var units = (port.input() ? operation.inputs() : operation.outputs()).get(port.id());

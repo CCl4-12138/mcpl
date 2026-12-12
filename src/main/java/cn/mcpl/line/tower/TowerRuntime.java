@@ -1,5 +1,6 @@
 package cn.mcpl.line.tower;
 
+import cn.mcpl.machine.ProcessingHost;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Battery;
 import cn.mcpl.core.LinePower;
@@ -28,15 +29,10 @@ import org.jetbrains.annotations.Nullable;
 /** 提供蒸馏塔节点的运行、端口和维护入口，并保管各塔的实际状态。 */
 public final class TowerRuntime {
     /** 蒸馏塔使用的控制器环境、供电与装机校验。 */
-    public interface Host {
-        Level level();
-        BlockPos position();
-        Battery battery();
-        boolean canRun();
+    public interface Host extends ProcessingHost {
         boolean acceptHeaterEnergy(long energy);
         int towerCount();
         boolean hasTowerContainer(int node, int tower);
-        void setChanged();
     }
 
     /** 提供单塔的原始速率、在库原料和剩余产物空间，供图层估算批次需求。 */

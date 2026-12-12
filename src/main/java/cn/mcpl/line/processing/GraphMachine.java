@@ -1,5 +1,6 @@
-package cn.mcpl.line;
+package cn.mcpl.line.processing;
 
+import cn.mcpl.machine.ProcessingHost;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
@@ -27,8 +28,8 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /** 调度气液转换、化学加工和蒸馏等节点，协调批次推进、供电请求和设备维护。 */
-final class GraphMachine {
-    private final LineBlockEntity host;
+public final class GraphMachine {
+    private final ProcessingHost host;
     final DeviceBay devices;
     private final @Nullable TowerRuntime towerRuntime;
     final FactoryInstallers installers;
@@ -36,13 +37,15 @@ final class GraphMachine {
     private boolean advanced;
     private String reason = "machine";
 
-    GraphMachine(LineBlockEntity host, Node node) {
+    public GraphMachine(TowerRuntime.Host host, DeviceBay.Host devicesHost, Node node) {
         this.host = host;
         Type device = node.machine().device();
-        devices = device == null ? null : new DeviceBay(host.deviceHost(), device);
-        towerRuntime = device == null ? new TowerRuntime(host.towerHost(), node.id()) : null;
+        devices = device == null ? null : new DeviceBay(devicesHost, device);
+        towerRuntime = device == null ? new TowerRuntime(host, node.id()) : null;
         installers = device != null && device.supportsFactories() ? devices.createInstallers() : null;
     }
+
+    public DeviceBay devices() { return devices; }
 
     boolean acceptsInput(Node node) {
         if (towerRuntime != null) return towerRuntime.count() != 0;
@@ -51,12 +54,12 @@ final class GraphMachine {
 
     boolean advanced() { return towerRuntime != null ? towerRuntime.advanced() : advanced; }
 
-    String reason() { return reason; }
+    public String reason() { return reason; }
 
-    @Nullable TowerRuntime towers() { return towerRuntime; }
+    public @Nullable TowerRuntime towers() { return towerRuntime; }
 
     /** 更新节点诊断并提交本轮供电请求。太阳能活化与蒸馏的加工进度由各自的速率驱动。 */
-    void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
+    public void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
         advanced = false;
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
@@ -148,7 +151,7 @@ final class GraphMachine {
         // 新批次先按装机、原料和产物空间算上限，旧批次只申请推进剩余操作所需的电力。
         int maximum = batch == null ? (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(operations)))
               : batch.remaining();
-        if (maximum > 0 && cost > host.battery.stored()) reason = "power";
+        if (maximum > 0 && cost > host.battery().stored()) reason = "power";
         if (batch == null && ticks == 1) {
             power.request(node.id(), group.id(), cost, maximum, grant -> execute(process, grant, cost));
             return;
@@ -161,7 +164,7 @@ final class GraphMachine {
                 group.setBatch(Batch.start(process, admitted, ticks, cost));
             }
             int steps = Math.min(grant, group.batch().remaining());
-            if (host.battery.spend(Math.multiplyExact(cost, steps))) advance(group, steps, ticks);
+            if (host.battery().spend(Math.multiplyExact(cost, steps))) advance(group, steps, ticks);
         });
     }
 
@@ -176,7 +179,7 @@ final class GraphMachine {
         }
         var work = MachineWork.of(node.machine(), group.spec(), null);
         int maximum = (int) process.limit(Math.min(Integer.MAX_VALUE, group.theoreticalOperations(work.operationsPerChannel())));
-        if (maximum > 0 && expense > host.battery.stored()) reason = "power";
+        if (maximum > 0 && expense > host.battery().stored()) reason = "power";
         power.request(node.id(), group.id(), expense, maximum, grant -> execute(process, grant, expense));
     }
 
@@ -208,7 +211,7 @@ final class GraphMachine {
     private void execute(Process process, long grant, long cost) {
         // 即时加工按执行时的库存收紧配额，一次性结算实际产量和电量。
         long count = process.limit(grant);
-        if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) {
+        if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery())) {
             advanced = true;
             host.setChanged();
         }
@@ -234,11 +237,11 @@ final class GraphMachine {
         return new Process(inputs, outputs);
     }
 
-    void finish(Level level) {
+    public void finish(Level level) {
         if (towerRuntime != null) towerRuntime.finish(level);
     }
 
-    CompoundTag save(Map<String, Tank> tanks) {
+    public CompoundTag save(Map<String, Tank> tanks) {
         if (towerRuntime != null) return towerRuntime.save();
         var state = new CompoundTag();
         state.put("devices", devices.save());
@@ -254,7 +257,7 @@ final class GraphMachine {
         return state;
     }
 
-    void spillChemicals(CompoundTag state, java.util.function.DoubleConsumer release) {
+    public void spillChemicals(CompoundTag state, java.util.function.DoubleConsumer release) {
         if (devices == null) return;
         state.getList("batches", Tag.TAG_COMPOUND).removeIf(raw -> {
             var group = devices.group(((CompoundTag) raw).getInt("group"));
@@ -265,7 +268,7 @@ final class GraphMachine {
         });
     }
 
-    void load(Node node, Map<String, Tank> tanks, CompoundTag state) {
+    public void load(Node node, Map<String, Tank> tanks, CompoundTag state) {
         if (towerRuntime != null) {
             towerRuntime.load(state);
             return;

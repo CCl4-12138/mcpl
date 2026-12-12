@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.processing.GraphCapacity;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.external;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
@@ -58,7 +59,7 @@ public final class LineTransportGameTests {
         var outlet = graph.nodes.get(4).input();
         installMachine(helper, line, 2);
         installMachine(helper, line, 3);
-        long needed = GraphCapacity.estimates(line, consumer).get(GraphDefinition.IN).batchStock;
+        long needed = GraphCapacity.estimates(line.getLevel(), consumer).get(GraphDefinition.IN).batchStock();
         helper.assertTrue(needed > 0, "Expected a positive requirement for an electrolyzer batch");
         source.insert(needed + 6, false);
         graph.tick(line, helper.getLevel());
@@ -115,7 +116,7 @@ public final class LineTransportGameTests {
         helper.assertTrue(first.input().amount() == 2 && second.input().amount() == 2, "The single-unit feeds were not shared evenly");
         first.input().extract(2, false);
         second.input().extract(2, false);
-        long batch = GraphCapacity.estimates(line, second).get(GraphDefinition.IN).batchStock;
+        long batch = GraphCapacity.estimates(line.getLevel(), second).get(GraphDefinition.IN).batchStock();
         line.replaceGraph(new GraphDefinition("Water priority", nodes, List.of(links.getFirst(), links.getLast().withPriority(10))));
         inlet = line.graph.portTank(1);
         inlet.insert(batch + 1, false);

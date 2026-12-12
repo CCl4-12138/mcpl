@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.processing.NodeState;
 import static cn.mcpl.line.menu.LineMenu.DASHBOARD_MOVE;
 import static cn.mcpl.line.menu.LineMenu.GRAPH_TARGET;
 import static cn.mcpl.line.menu.LineMenu.NODE_MOVE;
@@ -98,7 +99,7 @@ final class ControllerInventory {
     }
 
     private void quickMoveDashboard(Slot source) {
-        var ordered = line.graph.nodes.values().stream().map(GraphRuntime.NodeState::definition).filter(GraphDefinition.Node::external)
+        var ordered = line.graph.nodes.values().stream().map(NodeState::definition).filter(GraphDefinition.Node::external)
               .sorted(Comparator.comparing((GraphDefinition.Node node) -> node.kind() == Kind.OUTPUT)
                     .thenComparing(node -> line.isAutomaticInput(node.id()))
                     .thenComparingInt(GraphDefinition.Node::id)).toList();
@@ -142,7 +143,7 @@ final class ControllerInventory {
         return type.identityOf(stack) == null ? null : installMachine(target, 0, source.index);
     }
 
-    private void quickMovePort(Slot source, GraphRuntime.NodeState state, GraphDefinition.Port port) {
+    private void quickMovePort(Slot source, NodeState state, GraphDefinition.Port port) {
         var node = state.definition();
         if (!node.portEnabled(port.id())) return;
         if (port.material().medium() != Medium.ITEM) {
@@ -200,7 +201,7 @@ final class ControllerInventory {
         return upgradeFeedback(node, node.devices().returnUpgrades(settings == 1));
     }
 
-    private static Feedback upgradeFeedback(GraphRuntime.NodeState node, String status) {
+    private static Feedback upgradeFeedback(NodeState node, String status) {
         Component detail = status.equals("mcpl.error.energy") ? Component.translatable("mcpl.error.upgrade_energy_excess",
               EnergyDisplay.of(node.devices().upgradeEnergyShortfall()).getTextComponent()) : null;
         return Feedback.atNode(status, node.definition().id(), detail);
@@ -252,7 +253,7 @@ final class ControllerInventory {
         return Feedback.atNode(transferGraphItem(player, node, port, options), id);
     }
 
-    private String transferGraphItem(Player player, GraphRuntime.NodeState node, GraphDefinition.Port port, int options) {
+    private String transferGraphItem(Player player, NodeState node, GraphDefinition.Port port, int options) {
         int id = node.definition().id();
         var tank = line.graph.visibleTank(node, port.id());
         var prototype = port.material().item();
@@ -289,7 +290,7 @@ final class ControllerInventory {
         return "";
     }
 
-    private int insertGraphItem(GraphRuntime.NodeState state, GraphDefinition.Port port, ItemStack source, boolean reportMismatch) {
+    private int insertGraphItem(NodeState state, GraphDefinition.Port port, ItemStack source, boolean reportMismatch) {
         var node = state.definition();
         if (!ItemStack.isSameItemSameComponents(port.material().item(), source)) {
             return node.kind() == Kind.INPUT ? line.insertAutomaticItem(node.id(), source, reportMismatch) : 0;
@@ -383,7 +384,7 @@ final class ControllerInventory {
         return "";
     }
 
-    private @Nullable GraphRuntime.NodeState nodeAt(int target) {
+    private @Nullable NodeState nodeAt(int target) {
         return target < GRAPH_TARGET ? null : line.graph.nodes.get(target - GRAPH_TARGET);
     }
 
@@ -392,7 +393,7 @@ final class ControllerInventory {
         return node == null ? null : node.towers();
     }
 
-    private static @Nullable Type machineType(@Nullable GraphRuntime.NodeState node) {
+    private static @Nullable Type machineType(@Nullable NodeState node) {
         return node == null || node.devices() == null ? null : node.definition().machine().device();
     }
 

@@ -1,5 +1,8 @@
-package cn.mcpl.line;
+package cn.mcpl.line.transport;
 
+import net.minecraft.world.level.Level;
+import cn.mcpl.line.processing.GraphCapacity;
+import cn.mcpl.line.processing.NodeState;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition;
@@ -17,14 +20,15 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /** 按连线优先级转运物料，在同级来源和目标之间轮换分配库存与容量。 */
-final class GraphTransport {
+public final class GraphTransport {
     /** 保存一条启用连线对应的来源罐、目标罐和下游节点。 */
-    private record Edge(int index, Tank source, Tank target, GraphRuntime.NodeState destination, String port, int priority) {
+    private record Edge(int index, Tank source, Tank target, NodeState destination, String port, int priority) {
         boolean isOutlet() { return destination.definition().kind() == Kind.OUTPUT; }
     }
     /** 提供同一优先级按来源和目标分组的连线，供分配和接收两阶段使用。 */
     private record Tier(List<List<Edge>> sources, List<List<Edge>> sinks, int size) {}
 
+    private final Map<Integer, NodeState> nodes;
     private final List<Tier> tiers;
     private final Map<Integer, List<GraphDefinition.Link>> internalLinks = new HashMap<>();
     private final long[] offers;
@@ -33,7 +37,8 @@ final class GraphTransport {
     private final int[] rotation;
     private final Set<Tank> batchLimited;
 
-    GraphTransport(GraphDefinition graph, Map<Integer, GraphRuntime.NodeState> nodes, GraphPortStorage portStorage) {
+    public GraphTransport(GraphDefinition graph, Map<Integer, NodeState> nodes, GraphPortStorage portStorage) {
+        this.nodes = nodes;
         var byPriority = new TreeMap<Integer, List<Edge>>(Comparator.reverseOrder());
         var firstBySource = new HashMap<Tank, Edge>();
         var firstByTarget = new HashMap<Tank, Edge>();
@@ -80,10 +85,10 @@ final class GraphTransport {
     }
 
     /** 推进一轮物流，将各连线的实际转运量累计到 moved。已为容器留料的来源暂缓转运。 */
-    boolean transfer(LineBlockEntity host, long[] moved, Set<Tank> waitingForBuckets) {
+    public boolean transfer(Level level, long[] moved, Set<Tank> waitingForBuckets) {
         if (tiers.isEmpty()) return false;
         Arrays.fill(batchLimits, Long.MAX_VALUE);
-        if (!batchLimited.isEmpty()) reserveBatches(host);
+        if (!batchLimited.isEmpty()) reserveBatches(level);
         boolean transferred = false;
         // 第一遍按加工需求给受限输入供料；处理完所有优先级后，再用余料继续填充这些输入罐。
         for (var tier : tiers) transferred |= transfer(tier, moved, false, waitingForBuckets);
@@ -118,13 +123,13 @@ final class GraphTransport {
         return anyMoved;
     }
 
-    private void reserveBatches(LineBlockEntity host) {
+    private void reserveBatches(Level level) {
         var capacities = new HashMap<Integer, Map<String, GraphCapacity.PortStatus>>();
         var targets = new HashMap<Input, Long>();
         for (var tier : tiers) for (var sink : tier.sinks()) {
             var edge = sink.getFirst();
             if (batchLimited.contains(edge.target())) {
-                batchLimits[edge.index()] = stockTarget(host, edge.destination(), edge.port(), capacities, targets);
+                batchLimits[edge.index()] = stockTarget(level, edge.destination(), edge.port(), capacities, targets);
             }
         }
     }
@@ -132,32 +137,32 @@ final class GraphTransport {
     /** 用节点 ID 和端口 ID 标识一个需要计算备料量的入口。 */
     private record Input(int node, String port) {}
 
-    private long stockTarget(LineBlockEntity host, GraphRuntime.NodeState node, String port,
+    private long stockTarget(Level level, NodeState node, String port,
           Map<Integer, Map<String, GraphCapacity.PortStatus>> capacities, Map<Input, Long> targets) {
         int id = node.definition().id();
         var key = new Input(id, port);
         var known = targets.get(key);
         if (known != null) return known;
-        var ports = capacities.computeIfAbsent(id, ignored -> GraphCapacity.estimates(host, node));
+        var ports = capacities.computeIfAbsent(id, ignored -> GraphCapacity.estimates(level, node));
         var input = ports.get(port);
         if (input == null) return 0;
 
         // 沿加工链按配方用量回算，使上游能备足下游完成一批所需的物料。
         var productDemand = new HashMap<String, Long>();
         for (var link : internalLinks.getOrDefault(id, List.of())) {
-            var downstream = host.graph.nodes.get(link.to());
-            long target = stockTarget(host, downstream, link.toPort(), capacities, targets);
+            var downstream = nodes.get(link.to());
+            long target = stockTarget(level, downstream, link.toPort(), capacities, targets);
             long deficit = Math.max(0, target - downstream.tanks().get(link.toPort()).amount());
             productDemand.merge(link.fromPort(), deficit, Long::sum);
         }
-        long stock = input.batchStock;
+        long stock = input.batchStock();
         for (var entry : productDemand.entrySet()) {
             var output = ports.get(entry.getKey());
             if (output == null) continue;
             Tank tank = node.tanks().get(entry.getKey());
             long needed = Math.max(0, entry.getValue() - tank.amount() - tank.reserved());
-            double operations = Math.ceilDiv(needed, output.unitsPerOperation);
-            stock = Math.max(stock, Math.round(Math.min(Integer.MAX_VALUE, operations * input.unitsPerOperation)));
+            double operations = Math.ceilDiv(needed, output.unitsPerOperation());
+            stock = Math.max(stock, Math.round(Math.min(Integer.MAX_VALUE, operations * input.unitsPerOperation())));
         }
         targets.put(key, stock);
         return stock;
@@ -220,9 +225,9 @@ final class GraphTransport {
 
     private static int rotationIndex(List<Edge> edges, int direction) { return edges.getFirst().index() * 2 + direction; }
 
-    int[] saveRotation() { return rotation.clone(); }
+    public int[] saveRotation() { return rotation.clone(); }
 
-    void loadRotation(int[] saved) {
+    public void loadRotation(int[] saved) {
         if (saved.length == rotation.length) {
             for (int i = 0; i < rotation.length; i++) rotation[i] = Math.max(0, saved[i]) % Integer.MAX_VALUE;
         }

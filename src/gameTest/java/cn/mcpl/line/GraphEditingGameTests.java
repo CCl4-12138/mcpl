@@ -58,8 +58,8 @@ public final class GraphEditingGameTests {
               new GraphDefinition.Link(1, 2), new GraphDefinition.Link(2, 3),
               new GraphDefinition.Link(4, 5), new GraphDefinition.Link(5, 6)));
         line.replaceGraph(definition);
-        var first = line.graph.nodes.get(2).machine();
-        var second = line.graph.nodes.get(5).machine();
+        var first = line.graph.nodes.get(2);
+        var second = line.graph.nodes.get(5);
         var type = Type.ENRICHER;
         var level = helper.getLevel();
         var inlet = line.itemPort(RelativeSide.LEFT.getDirection(line.facing()));
@@ -68,14 +68,14 @@ public final class GraphEditingGameTests {
         installMachine(helper, line, 2);
         inlet.insertItem(0, new ItemStack(Items.RAW_IRON, 3), false);
         line.graph.tick(line, level);
-        helper.assertTrue(line.graph.portTank(1) == first.input && first.input.amount() == 3 && line.graph.moved(0) == 3,
+        helper.assertTrue(line.graph.portTank(1) == first.input() && first.input().amount() == 3 && line.graph.moved(0) == 3,
               "A direct inlet should hold its feed in the enrichment node once a machine supplies capacity");
-        helper.assertTrue(second.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
+        helper.assertTrue(second.devices().installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed"),
               "Two enrichment nodes did not accept independent machines");
         line.battery.add(line.deviceCapacity(), false);
         line.itemPort(RelativeSide.TOP.getDirection(line.facing())).insertItem(0, new ItemStack(Items.RAW_IRON, 9), false);
         line.graph.tick(line, level);
-        helper.assertTrue(first.output.reserved() == 4 && second.output.reserved() == 12,
+        helper.assertTrue(first.output().reserved() == 4 && second.output().reserved() == 12,
               "Each recipe must reserve outputs from its own input and device lanes");
         String blueprint = new LineBlueprint(line.graph.definition).encode();
         restored.importBlueprint(LineBlueprint.decode(blueprint));
@@ -91,17 +91,17 @@ public final class GraphEditingGameTests {
         var packed = Block.getDrops(line.getBlockState(), level, line.getBlockPos(), line).getFirst();
         McplMod.CONTROLLER.get().setPlacedBy(level, restored.getBlockPos(), restored.getBlockState(), null, packed);
         helper.assertTrue(!restored.frozen() && restored.graph.definition.equals(definition), "Saved graph could not be restored");
-        helper.assertTrue(restored.graph.nodes.get(2).machine().output.reserved() == 4 && restored.deviceCount() == 2
-              && restored.graph.nodes.get(5).machine().output.reserved() == 12, "Machine reservations crossed during restore");
-        var active = restored.graph.nodes.get(2).machine();
+        helper.assertTrue(restored.graph.nodes.get(2).output().reserved() == 4 && restored.deviceCount() == 2
+              && restored.graph.nodes.get(5).output().reserved() == 12, "Machine reservations crossed during restore");
+        var active = restored.graph.nodes.get(2);
         restored.replaceGraph(new GraphDefinition("Renamed", nodes, definition.links()));
-        helper.assertTrue(restored.graph.nodes.get(2).machine() == active && active.output.reserved() == 4,
+        helper.assertTrue(restored.graph.nodes.get(2).machine() == active.machine() && active.output().reserved() == 4,
               "Renaming the graph replaced a live machine");
         try {
             restored.replaceGraph(GraphDefinition.EMPTY);
             helper.fail("Graph edit discarded installed machines");
         } catch (IllegalArgumentException expected) {
-            helper.assertTrue(restored.graph.nodes.get(2).machine() == active, "Rejected edit changed the active graph");
+            helper.assertTrue(restored.graph.nodes.get(2).machine() == active.machine(), "Rejected edit changed the active graph");
         }
         for (int tick = 0; tick < 220; tick++) restored.graph.tick(restored, level);
         helper.assertTrue(restored.graph.portTank(3).amount() == 4 && restored.graph.portTank(6).amount() == 12,

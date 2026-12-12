@@ -178,7 +178,7 @@ public final class LineDiagnosticsGameTests {
               .equals("mcpl.ok.installed"), "Could not install diagnostic fixture");
         long now = 0;
         graph.tick(line, helper.getLevel(), now++);
-        var view = GraphDiagnostics.snapshot(line);
+        var view = line.graph.diagnostics(line);
         var machine = view.getCompound("2");
         long inputRate = Math.round(300.0 * 3 / MekDevices.itemProcessingPeriod(spec));
         long outputRate = Math.round(300.0 * 4 / MekDevices.itemProcessingPeriod(spec));
@@ -192,12 +192,12 @@ public final class LineDiagnosticsGameTests {
         helper.assertTrue(input.insertItem(0, new ItemStack(Items.RAW_IRON, 6), false).isEmpty(), "Could not feed the direct inlet");
         graph.tick(line, helper.getLevel(), now++);
         helper.assertTrue(graph.moved(0) == 6 && graph.average(0) > 0
-              && GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
+              && line.graph.diagnostics(line).getCompound("2").getString("reason").equals("power"),
               "Actual input transport and insufficient power were not recorded");
 
         var outlet = graph.portTank(3);
         outlet.insert(outlet.capacity(), false);
-        view = GraphDiagnostics.snapshot(line);
+        view = line.graph.diagnostics(line);
         helper.assertTrue(view.getCompound("3").getString("reason").equals("extraction")
               && view.getCompound("3").getLong("extracted") == 0, "A full outlet should ask for external extraction");
         var handler = line.itemPort(RelativeSide.RIGHT.getDirection(line.facing()));
@@ -239,7 +239,7 @@ public final class LineDiagnosticsGameTests {
         node.input().insert(6, false);
         line.battery.add(line.battery.capacity(), false);
         graph.tick(line, helper.getLevel());
-        var state = GraphDiagnostics.snapshot(line).getCompound("2");
+        var state = line.graph.diagnostics(line).getCompound("2");
         helper.assertTrue(state.getString("reason").equals("running") && state.getString("next").equals("input"),
               "Input reservation hid a running batch");
         // 同一在制批次仅改变备料量，提示的出现与消失都应只发差量，且能清掉上一帧的提示。
@@ -255,32 +255,32 @@ public final class LineDiagnosticsGameTests {
               && restore.resolve(supplied).equals(missing), "Next-batch hints forced a full menu snapshot");
         line.battery.spend(line.battery.stored());
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("power"),
               "Unpowered batch reported missing input");
         line.battery.add(node.devices().groups().iterator().next().batch().stepCost(), false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power_limited"),
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("power_limited"),
               "One paid step across two lanes should report partial operation");
         line.togglePause();
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("paused"),
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("paused"),
               "Paused batch reported progress");
         line.togglePause();
         line.battery.add(line.battery.capacity(), false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("running"),
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("running"),
               "Restoring power did not resume the batch");
         var batch = node.devices().groups().iterator().next().batch();
         node.input().insert(3, false);
         long extra = node.output().insert(node.output().space(), false);
         graph.tick(line, helper.getLevel());
-        state = GraphDiagnostics.snapshot(line).getCompound("2");
+        state = line.graph.diagnostics(line).getCompound("2");
         helper.assertTrue(state.getString("reason").equals("running") && state.getString("next").equals("output"),
               "Reserved output space blocked the current batch");
         node.input().extract(3, false);
         node.output().extract(extra, false);
         for (int i = 0; i <= batch.period(); i++) graph.tick(line, helper.getLevel());
-        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("input"),
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("input"),
               "Finished batch stayed active");
         helper.succeed();
     }
@@ -375,7 +375,7 @@ public final class LineDiagnosticsGameTests {
             world.setDayTime(18000);
             world.updateSkyBrightness();
             graph.tick(line, world);
-            var view = GraphDiagnostics.snapshot(line);
+            var view = line.graph.diagnostics(line);
             var state = view.getCompound("3").getCompound("ports");
             helper.assertTrue(state.getCompound(GraphRecipes.SECONDARY).getBoolean("blocked")
                   && !state.getCompound(GraphDefinition.OUT).getBoolean("blocked"),

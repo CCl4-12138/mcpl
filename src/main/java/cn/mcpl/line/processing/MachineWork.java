@@ -1,4 +1,4 @@
-package cn.mcpl.line;
+package cn.mcpl.line.processing;
 
 import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.graph.GraphDefinition.Machine;
@@ -7,12 +7,12 @@ import cn.mcpl.integration.mekanism.MekDevices;
 import org.jetbrains.annotations.Nullable;
 
 /** 描述单通道的新批次周期、可参与次数和基础周期，供结算、诊断与扩容共用。 */
-record MachineWork(int period, long operationsPerChannel, int basePeriod) {
+public record MachineWork(int period, long operationsPerChannel, int basePeriod) {
     /**
      * 根据设备配置取得工作参数。按配方计时的机器须提供配方。
      * 太阳能节点的并行量还需按光照修正，蒸馏塔由各塔的热状态单独结算。
      */
-    static MachineWork of(Machine machine, Spec spec, @Nullable GraphRecipes.Operation operation) {
+    public static MachineWork of(Machine machine, Spec spec, @Nullable GraphRecipes.Operation operation) {
         return switch (machine.model()) {
             case ITEM ->
                   new MachineWork(MekDevices.itemProcessingPeriod(spec), MekDevices.itemProcessingOperations(spec), 0);

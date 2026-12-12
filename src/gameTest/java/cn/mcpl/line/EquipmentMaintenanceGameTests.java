@@ -49,40 +49,40 @@ public final class EquipmentMaintenanceGameTests {
         LineBlockEntity line = helper.getBlockEntity(origin);
         LineBlockEntity restored = helper.getBlockEntity(copy);
         line.importBlueprint(enrichmentFixture());
-        var machine = line.graph.nodes.get(2).machine();
+        var machine = line.graph.nodes.get(2);
         var type = Type.ENRICHER;
         long base = Items.RAW_IRON.getDefaultMaxStackSize();
-        helper.assertTrue(machine.devices.installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
-              && machine.devices.installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed")
-              && machine.input.capacity() == 5 * base && machine.output.capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
-        machine.input.insert(4 * base, false);
-        machine.output.insert(4 * base, false);
-        var factory = machine.devices.groups().stream().filter(group -> group.spec().identity().factoryTier() == 1).findFirst().orElseThrow();
-        factory.setBatch(Batch.start(Work.pair(machine.input, 3, machine.output, 4), 3, 200, 1));
+        helper.assertTrue(machine.devices().installShared(new ItemStack(type.item(), 2), 2, type).equals("mcpl.ok.installed")
+              && machine.devices().installShared(new ItemStack(type.item(1)), 1, type).equals("mcpl.ok.installed")
+              && machine.input().capacity() == 5 * base && machine.output().capacity() == 5 * base, "Capacity must match two machines and three factory lanes");
+        machine.input().insert(4 * base, false);
+        machine.output().insert(4 * base, false);
+        var factory = machine.devices().groups().stream().filter(group -> group.spec().identity().factoryTier() == 1).findFirst().orElseThrow();
+        factory.setBatch(Batch.start(Work.pair(machine.input(), 3, machine.output(), 4), 3, 200, 1));
         helper.assertTrue(factory.batch() != null, "Could not reserve a running factory batch");
         var cursor = new java.util.concurrent.atomic.AtomicReference<>(ItemStack.EMPTY);
         var detail = new java.util.concurrent.atomic.AtomicReference<net.minecraft.network.chat.Component>();
-        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, false, cursor::set, detail::set).equals("mcpl.error.remove_buffer")
-              && detail.get() != null && cursor.get().isEmpty() && machine.devices.count() == 3
-              && machine.input.amount() == 4 * base - 9 && machine.output.amount() == 4 * base && machine.output.reserved() == 12,
+        helper.assertTrue(machine.devices().forceStack(type, DeviceIdentity.BASE, 2, false, cursor::set, detail::set).equals("mcpl.error.remove_buffer")
+              && detail.get() != null && cursor.get().isEmpty() && machine.devices().count() == 3
+              && machine.input().amount() == 4 * base - 9 && machine.output().amount() == 4 * base && machine.output().reserved() == 12,
               "An overflowing tank must explain the refusal without changing equipment, stock or reservations");
-        machine.input.extract(base - 9, false);
-        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.error.remove_buffer")
-              && cursor.get().isEmpty() && machine.output.amount() == 4 * base,
+        machine.input().extract(base - 9, false);
+        helper.assertTrue(machine.devices().forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.error.remove_buffer")
+              && cursor.get().isEmpty() && machine.output().amount() == 4 * base,
               "Enough input room must not bypass the check for occupied and reserved output space");
-        machine.output.extract(base + 12, false);
-        helper.assertTrue(machine.devices.forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.ok.force_removed")
+        machine.output().extract(base + 12, false);
+        helper.assertTrue(machine.devices().forceStack(type, DeviceIdentity.BASE, 2, cursor::set).equals("mcpl.ok.force_removed")
               && cursor.get().getCount() == 2
-              && machine.input.capacity() == 3 * base && machine.output.insert(1, false) == 0,
+              && machine.input().capacity() == 3 * base && machine.output().insert(1, false) == 0,
               "Removing ordinary machines must lower capacity and block further insertion");
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(line.saveCustomOnly(registries), registries);
-        var loaded = restored.graph.nodes.get(2).machine();
-        helper.assertTrue(loaded.input.amount() == 3 * base && loaded.output.amount() == 3 * base - 12
-              && loaded.output.capacity() == 3 * base && loaded.output.reserved() == 12 && loaded.output.space() == 0,
+        var loaded = restored.graph.nodes.get(2);
+        helper.assertTrue(loaded.input().amount() == 3 * base && loaded.output().amount() == 3 * base - 12
+              && loaded.output().capacity() == 3 * base && loaded.output().reserved() == 12 && loaded.output().space() == 0,
               "Reloading must preserve input, output and active reservations");
-        loaded.output.extract(1, false);
-        helper.assertTrue(loaded.output.space() == 1 && loaded.output.insert(2, false) == 1,
+        loaded.output().extract(1, false);
+        helper.assertTrue(loaded.output().space() == 1 && loaded.output().insert(2, false) == 1,
               "The buffer must accept new stock when space opens after accounting for reservations");
         helper.succeed();
     }

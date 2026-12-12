@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.processing.GraphCapacity;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.draftNode;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
@@ -78,13 +79,13 @@ public final class MachineRecipeGameTests {
         try {
             manager.replaceRecipes(remaining);
             graph.tick(line, world);
-            var active = GraphDiagnostics.snapshot(line).getCompound("2");
+            var active = line.graph.diagnostics(line).getCompound("2");
             helper.assertTrue(active.getString("reason").equals("running") && active.getString("next").equals("recipe"),
                   "Removed recipe must not hide an advancing snapshot batch");
             for (int tick = 0; tick < oldBatch.period(); tick++) graph.tick(line, world);
             helper.assertTrue(group.batch() == null && node.input().amount() == 7 && graph.portTank(3).amount() == 4,
                   "The removed recipe should finish its reserved batch while new work waits");
-            helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("recipe"),
+            helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("recipe"),
                   "Missing recipe was not visible");
             remaining.add(new net.minecraft.world.item.crafting.RecipeHolder<>(id, replacement));
             manager.replaceRecipes(remaining);
@@ -211,7 +212,7 @@ public final class MachineRecipeGameTests {
               && factory.batch().process().inputs().get(state.tanks().get(GraphRecipes.SECOND_IN)) == charge,
               "Each factory lane must reserve exactly its full-cycle native chemical charge");
         int period = factory.batch().period();
-        var status = GraphDiagnostics.snapshot(line).getCompound(Integer.toString(state.definition().id()));
+        var status = line.graph.diagnostics(line).getCompound(Integer.toString(state.definition().id()));
         helper.assertTrue(status.getString("reason").equals("running") && status.getString("next").equals("input"),
               "A paid chemical batch must run even after using the last reagent");
         for (int tick = 0; tick <= period; tick++) line.graph.tick(line, level);
@@ -323,8 +324,8 @@ public final class MachineRecipeGameTests {
         line.graph.tick(line, level);
         helper.assertTrue(group.batch() != null && group.batch().participants() == 3 && primary.reserved() == 18 && secondary.reserved() == 9,
               "All lanes must reserve both fixed outputs");
-        var rates = GraphCapacity.estimates(line, state);
-        helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate == rates.get(GraphDefinition.OUT).rate * 0.5,
+        var rates = GraphCapacity.estimates(line.getLevel(), state);
+        helper.assertTrue(rates.get(GraphRecipes.SECONDARY).rate() == rates.get(GraphDefinition.OUT).rate() * 0.5,
               "The secondary output rate must match the fixed recipe yield");
 
         var copy = new BlockPos(3, 1, 1);

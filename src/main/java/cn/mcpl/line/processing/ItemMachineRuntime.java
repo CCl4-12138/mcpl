@@ -1,5 +1,6 @@
-package cn.mcpl.line;
+package cn.mcpl.line.processing;
 
+import cn.mcpl.machine.ProcessingHost;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
@@ -22,12 +23,12 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 /** 运行单输入物品工序及其工厂，按设备组计算并行加工、批次和耗电。 */
-final class ItemMachineRuntime {
+public final class ItemMachineRuntime {
     final Tank input;
     final Tank output;
     final FactoryInstallers installers;
     final DeviceBay devices;
-    private final LineBlockEntity host;
+    private final ProcessingHost host;
     private final int node;
     private final Machine machine;
     private final Type type;
@@ -40,7 +41,7 @@ final class ItemMachineRuntime {
     /** 封装一次供电请求对应的设备组、加工周期和可执行数量。 */
     private record Job(DeviceBay.Group group, Process process, int period, long cost, int maximum, boolean immediate) {}
 
-    ItemMachineRuntime(LineBlockEntity host, DeviceBay devices, int node, Machine machine, @Nullable ResourceLocation recipeId,
+    public ItemMachineRuntime(ProcessingHost host, DeviceBay devices, int node, Machine machine, @Nullable ResourceLocation recipeId,
           ItemStack inputItem, ItemStack outputItem, Tank input, Tank output, ItemMachineRuntime previous) {
         this.host = host;
         this.devices = devices;
@@ -72,9 +73,11 @@ final class ItemMachineRuntime {
               : Work.pair(input, needed, output, result.getCount());
     }
 
+    public DeviceBay devices() { return devices; }
+
     boolean advanced() { return advanced; }
 
-    String reason(Level level) {
+    public String reason(Level level) {
         if (!host.canRun()) return "paused";
         if (recipeId == null) return "input";
         if (devices.groups().isEmpty()) return "machine";
@@ -82,11 +85,11 @@ final class ItemMachineRuntime {
         if (recipe == null) return "recipe";
         if (input.amount() < recipe.inputs().get(input)) return "input";
         if (output.space() < recipe.outputs().get(output)) return "output";
-        return devices.groups().stream().anyMatch(group -> MekDevices.stepCost(type, group.spec()) <= host.battery.stored())
+        return devices.groups().stream().anyMatch(group -> MekDevices.stepCost(type, group.spec()) <= host.battery().stored())
               ? "ready" : "power";
     }
 
-    void collect(Level level, LinePower power) {
+    public void collect(Level level, LinePower power) {
         advanced = false;
         installers.tick();
         if (!host.canRun()) return;
@@ -120,7 +123,7 @@ final class ItemMachineRuntime {
         if (job.immediate()) {
             // 同一节点的其他设备组可能已先处理，按当前库存收紧配额后再扣电和交付。
             int count = (int) job.process().limit(grant);
-            if (count > 0 && job.process().execute(count, count * job.cost(), host.battery)) {
+            if (count > 0 && job.process().execute(count, count * job.cost(), host.battery())) {
                 advanced = true;
                 host.setChanged();
             }
@@ -132,7 +135,7 @@ final class ItemMachineRuntime {
             group.setBatch(Batch.start(job.process(), participants, job.period(), job.cost()));
         }
         int count = Math.min(grant, group.batch().remaining());
-        if (host.battery.spend(count * job.cost())) {
+        if (host.battery().spend(count * job.cost())) {
             advanced = true;
             group.batch().advance(count, job.period());
             if (group.batch().finished()) group.setBatch(null);
@@ -140,7 +143,7 @@ final class ItemMachineRuntime {
         }
     }
 
-    CompoundTag save() {
+    public CompoundTag save() {
         CompoundTag data = new CompoundTag();
         data.putLong("input", input.amount());
         data.putLong("output", output.amount());
@@ -156,7 +159,7 @@ final class ItemMachineRuntime {
         return data;
     }
 
-    void load(CompoundTag data) {
+    public void load(CompoundTag data) {
         input.restore(data.getLong("input"));
         output.restore(data.getLong("output"));
         for (Tag raw : data.getList("batches", Tag.TAG_COMPOUND)) {

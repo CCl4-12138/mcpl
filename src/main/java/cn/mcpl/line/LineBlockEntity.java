@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.recovery.ForcedNodeRemoval;
 import cn.mcpl.McplMod;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.Battery;
@@ -61,7 +62,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     final LineEjector ejector = new LineEjector();
     private final LineCapabilities capabilities = new LineCapabilities(this);
     private final DeviceBay.Host deviceHost = new DeviceHost();
-    private final TowerRuntime.Host towerHost = new TowerHost();
+    private final TowerRuntime.Host processingHost = new ProcessingHostAdapter();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, null);
     private long graphRevision;
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
@@ -242,10 +243,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         @Override public Component bufferShortfall(Tank tank, long excess) { return graph.bufferShortfall(tank, excess); }
     }
 
-    TowerRuntime.Host towerHost() { return towerHost; }
+    TowerRuntime.Host processingHost() { return processingHost; }
 
-    /** 将蒸馏塔的供电和装机检查接到控制器，产线运行图仍由控制器管理。 */
-    private final class TowerHost implements TowerRuntime.Host {
+    /** 为所有加工节点提供运行环境，并为蒸馏塔接入装机检查，产线运行图仍由控制器管理。 */
+    private final class ProcessingHostAdapter implements TowerRuntime.Host {
         @Override public Level level() { return getLevel(); }
         @Override public BlockPos position() { return getBlockPos(); }
         @Override public Battery battery() { return battery; }

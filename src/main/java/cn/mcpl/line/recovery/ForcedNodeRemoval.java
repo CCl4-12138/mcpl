@@ -1,5 +1,6 @@
-package cn.mcpl.line;
+package cn.mcpl.line.recovery;
 
+import cn.mcpl.line.processing.NodeState;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Tank;
 import cn.mcpl.graph.GraphMaterial;
@@ -17,7 +18,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 /** 预先收集强制删节点时要返还的物品和要释放的辐射，等换图成功后处理。 */
-final class ForcedNodeRemoval {
+public final class ForcedNodeRemoval {
     /** 保存返还物品的样本及合计数量，实际返还时按堆叠限制拆分。 */
     private record Drop(ItemStack prototype, long count) {}
 
@@ -25,11 +26,11 @@ final class ForcedNodeRemoval {
     private final List<Drop> overflow = new ArrayList<>();
     private double radiation;
 
-    ForcedNodeRemoval(Player player) {
+    public ForcedNodeRemoval(Player player) {
         backpack = ItemPlan.backpack(player.getInventory());
     }
 
-    void collect(GraphRuntime.NodeState node) {
+    public void collect(NodeState node) {
         // 对外节点只拥有自己的缓存；直连显示的机器库存由机器节点单独回收。
         var itemStores = new IdentityHashMap<Tank, ItemStack>();
         for (var port : node.definition().ports()) {
@@ -67,7 +68,7 @@ final class ForcedNodeRemoval {
         });
     }
 
-    void give(ItemStack stack) { give(stack, stack.getCount()); }
+    public void give(ItemStack stack) { give(stack, stack.getCount()); }
 
     private void give(ItemStack prototype, long count) {
         if (count <= 0) return;
@@ -76,7 +77,7 @@ final class ForcedNodeRemoval {
         if (remaining > 0) overflow.add(new Drop(prototype, remaining));
     }
 
-    void returnItems(Player player) {
+    public void returnItems(Player player) {
         backpack.commit();
         for (var drop : overflow) {
             long remaining = drop.count();
@@ -91,5 +92,5 @@ final class ForcedNodeRemoval {
         }
     }
 
-    double radiation() { return radiation; }
+    public double radiation() { return radiation; }
 }

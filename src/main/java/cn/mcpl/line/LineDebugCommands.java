@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.processing.NodeState;
 import static com.mojang.brigadier.arguments.IntegerArgumentType.getInteger;
 import static com.mojang.brigadier.arguments.IntegerArgumentType.integer;
 import static net.minecraft.commands.Commands.argument;
@@ -156,7 +157,7 @@ public final class LineDebugCommands {
         return new FillResult(machines, towers, skipped);
     }
 
-    private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, DebugLoadout loadout) {
+    private static int install(Consumer<Component> report, NodeState node, DeviceBay bay, DebugLoadout loadout) {
         Type type = node.definition().machine().device();
         boolean membrane = GraphRecipes.usesMembrane(node.execution());
         var identity = DeviceIdentity.standard(Math.min(loadout.factoryTier(), type.tierCount() - 1));
@@ -207,7 +208,7 @@ public final class LineDebugCommands {
         return installed;
     }
 
-    private static int assemble(Consumer<Component> report, GraphRuntime.NodeState node, TowerRuntime bay, int count) {
+    private static int assemble(Consumer<Component> report, NodeState node, TowerRuntime bay, int count) {
         int built = Math.min(count, bay.assemblySlotsRemaining());
         String result = bay.assemble(TowerAssembly.MAX_HEIGHT, built, null);
         if (!result.equals("mcpl.ok.assembled")) {
@@ -222,7 +223,7 @@ public final class LineDebugCommands {
         return built;
     }
 
-    private static Component failure(GraphRuntime.NodeState node, String reason) {
+    private static Component failure(NodeState node, String reason) {
         return Component.translatable("mcpl.debug.node_result", node.definition().id(), Component.translatable(reason));
     }
 

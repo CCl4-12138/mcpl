@@ -330,12 +330,12 @@ public final class BlueprintGameTests {
         LineBlockEntity restored = helper.getBlockEntity(copy);
         var level = helper.getLevel();
         prepareBiomassLine(helper, line, "ethene", 2);
-        var crusher = line.graph.nodes.get(4).machine();
-        helper.assertTrue(crusher.installers.deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
+        var crusher = line.graph.nodes.get(4);
+        helper.assertTrue(crusher.installers().deposit(new ItemStack(MekDevices.factoryInstaller(0))) == 1,
               "Could not insert the crusher's factory installer");
-        runInstallerBatch(crusher.installers);
-        helper.assertTrue(crusher.devices.groups().iterator().next().spec().identity().factoryTier() == 1
-              && crusher.input.capacity() == 3L * Items.BAMBOO.getDefaultMaxStackSize(), "Could not upgrade the crusher to a three-lane factory");
+        runInstallerBatch(crusher.installers());
+        helper.assertTrue(crusher.devices().groups().iterator().next().spec().identity().factoryTier() == 1
+              && crusher.input().capacity() == 3L * Items.BAMBOO.getDefaultMaxStackSize(), "Could not upgrade the crusher to a three-lane factory");
         var chamber = line.graph.nodes.get(5);
         var group = chamber.devices().groups().iterator().next();
         for (int tick = 0; tick < 600 && group.batch() == null; tick++) tickWithFullBattery(line, level);

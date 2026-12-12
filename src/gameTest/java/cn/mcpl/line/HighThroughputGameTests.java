@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.line.processing.MachineWork;
 import static cn.mcpl.line.LineTestFixtures.enrichmentFixture;
 import static cn.mcpl.line.LineTestFixtures.placeGraph;
 import static cn.mcpl.line.LineTestFixtures.withDeviceLimits;

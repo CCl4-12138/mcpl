@@ -1,5 +1,6 @@
-package cn.mcpl.line;
+package cn.mcpl.line.processing;
 
+import cn.mcpl.machine.ProcessingHost;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.DeviceGroup.Spec;
@@ -16,25 +17,25 @@ import mekanism.common.config.MekanismConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
 
 /** 按设备组和配方计算当前及拆机后的节点容量，供库存显示与缩容校验共用。 */
-final class NodeStorage {
-    private final LineBlockEntity host;
+public final class NodeStorage {
+    private final ProcessingHost host;
     private final Node node;
     private final DeviceBay devices;
     private long recipeTick = Long.MIN_VALUE;
     private GraphRecipes.Operation recipe;
     private SolarConditions standardSolar, largeSolar;
 
-    NodeStorage(LineBlockEntity host, Node node, DeviceBay devices) {
+    public NodeStorage(ProcessingHost host, Node node, DeviceBay devices) {
         this.host = host;
         this.node = node;
         this.devices = devices;
     }
 
-    long capacity(Port port) {
+    public long capacity(Port port) {
         return capacity(port, Map.of());
     }
 
-    long capacity(Port port, Map<DeviceBay.Group, Integer> removals) {
+    public long capacity(Port port, Map<DeviceBay.Group, Integer> removals) {
         var type = node.machine().device();
         var material = port.material();
         boolean item = material.medium() == Medium.ITEM;
@@ -56,7 +57,7 @@ final class NodeStorage {
     }
 
     private GraphRecipes.Operation operation() {
-        var level = host.getLevel();
+        var level = host.level();
         if (level == null || node.recipe().isEmpty()) return null;
         if (recipeTick != level.getGameTime()) {
             recipeTick = level.getGameTime();
@@ -90,8 +91,8 @@ final class NodeStorage {
     }
 
     private long solarPeak(Spec spec) {
-        var level = host.getLevel();
-        var pos = host.getBlockPos();
+        var level = host.level();
+        var pos = host.position();
         if (spec.large()) {
             if (largeSolar == null) largeSolar = SolarConditions.measureLarge(level, pos);
         } else if (standardSolar == null) standardSolar = SolarConditions.measure(level, pos);
