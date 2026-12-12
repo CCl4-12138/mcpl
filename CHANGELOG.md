@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0
+
 ### English
 
 - Shortened English machine controls and fitted tier and upgrade names to their slots.
