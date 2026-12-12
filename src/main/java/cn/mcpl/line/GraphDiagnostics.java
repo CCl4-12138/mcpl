@@ -27,6 +27,20 @@ final class GraphDiagnostics {
             }
             diagnostics.put("ports", ports);
             String reason = reason(host, node, graph);
+            // 本批已预扣原料、预留产物空间。结算后的库存只决定下一批能否开工。
+            if (host.canRun() && node.advanced()) {
+                String next = reason.equals("recipe") ? "recipe" : "";
+                for (var port : node.definition().ports()) {
+                    if (!ports.getCompound(port.id()).getBoolean("blocked")) continue;
+                    if (port.input()) {
+                        next = "input";
+                        break;
+                    }
+                    next = "output";
+                }
+                if (!next.isEmpty()) diagnostics.putString("next", next);
+                reason = graph.powerLimited(node.definition().id()) ? "power_limited" : "running";
+            }
             diagnostics.putString("reason", reason);
             if (issue != null && issue.node() == node.definition().id()) {
                 diagnostics.putString("feed_issue", issue.key());
@@ -59,8 +73,14 @@ final class GraphDiagnostics {
                       && tank.amount() + tank.reserved() >= tank.capacity() ? "extraction" : "";
             }
             case MACHINE -> {
-                String state = node.machine() == null ? node.processor().reason() : node.machine().reason(host.getLevel());
-                yield state.equals("ready") && graph.powerLimited(node.definition().id()) ? "power_limited" : state;
+                if (!host.canRun()) yield "paused";
+                if (!node.advanced() && node.devices() != null) {
+                    if (graph.powerLimited(node.definition().id())) yield "power";
+                    var groups = node.devices().groups();
+                    if (!groups.isEmpty() && groups.stream().allMatch(group -> node.devices().waitingForMaintenance(group)
+                          || node.installers() != null && node.installers().holds(group))) yield "maintenance";
+                }
+                yield node.machine() == null ? node.processor().reason() : node.machine().reason(host.getLevel());
             }
         };
     }

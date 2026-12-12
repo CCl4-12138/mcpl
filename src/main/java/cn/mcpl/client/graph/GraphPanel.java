@@ -219,6 +219,7 @@ public final class GraphPanel {
             }
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(Component.translatable("mcpl.reason." + reason));
+            if (state.contains("next")) tooltip.add(Component.translatable("mcpl.next." + state.getString("next")));
             for (var port : node.ports()) {
                 if (!node.portEnabled(port.id())) continue;
                 var values = state.getCompound("ports").getCompound(port.id());
@@ -279,7 +280,8 @@ public final class GraphPanel {
     private static boolean blocked(LineMenu menu, Node node) {
         var state = diagnostics(menu, node);
         String reason = state.getString("reason");
-        if (!reason.isEmpty() && !reason.equals("ready") && !reason.equals("paused")) return true;
+        if (reason.equals("running") || reason.equals("paused")) return false;
+        if (!reason.isEmpty() && !reason.equals("ready")) return true;
         var ports = state.getCompound("ports");
         for (String key : ports.getAllKeys()) if (ports.getCompound(key).getBoolean("blocked")) return true;
         return false;

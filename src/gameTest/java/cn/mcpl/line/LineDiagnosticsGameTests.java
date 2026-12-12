@@ -197,6 +197,53 @@ public final class LineDiagnosticsGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void activeBatchSeparatesPowerAndNextInput(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var node = graph.nodes.get(2);
+        helper.assertTrue(node.devices().installShared(new ItemStack(Type.ENRICHER.item(), 2), 2, Type.ENRICHER)
+              .equals("mcpl.ok.installed"), "Missing item fixture");
+        node.input().insert(6, false);
+        line.battery.add(line.battery.capacity(), false);
+        graph.tick(line, helper.getLevel());
+        var state = GraphDiagnostics.snapshot(line).getCompound("2");
+        helper.assertTrue(state.getString("reason").equals("running") && state.getString("next").equals("input"),
+              "Input reservation hid a running batch");
+        line.battery.spend(line.battery.stored());
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power"),
+              "Unpowered batch reported missing input");
+        line.battery.add(node.devices().groups().iterator().next().batch().stepCost(), false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("power_limited"),
+              "One paid step across two lanes should report partial operation");
+        line.togglePause();
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("paused"),
+              "Paused batch reported progress");
+        line.togglePause();
+        line.battery.add(line.battery.capacity(), false);
+        graph.tick(line, helper.getLevel());
+        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("running"),
+              "Restoring power did not resume the batch");
+        var batch = node.devices().groups().iterator().next().batch();
+        node.input().insert(3, false);
+        long extra = node.output().insert(node.output().space(), false);
+        graph.tick(line, helper.getLevel());
+        state = GraphDiagnostics.snapshot(line).getCompound("2");
+        helper.assertTrue(state.getString("reason").equals("running") && state.getString("next").equals("output"),
+              "Reserved output space blocked the current batch");
+        node.input().extract(3, false);
+        node.output().extract(extra, false);
+        for (int i = 0; i <= batch.period(); i++) graph.tick(line, helper.getLevel());
+        helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("input"),
+              "Finished batch stayed active");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void instantaneousPowerReportsActualDebitsPerNode(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());

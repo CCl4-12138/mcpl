@@ -46,6 +46,10 @@ public final class TowerRuntime {
     }
 
     private final Host host;
+    private boolean advanced;
+
+    /** 仅计实际蒸馏进度，加热器耗电本身不代表发生加工。 */
+    public boolean advanced() { return advanced; }
     private final TowerBay bay;
     private final TankDistributor feed = new TankDistributor();
 
@@ -139,6 +143,7 @@ public final class TowerRuntime {
     /** 先把节点待分配的进料送入各塔，再用各塔当前温度推进加工并收集加热请求。 */
     public void collect(int node, Tank input, @Nullable Operation operation, LinePower power) {
         var general = MekanismConfig.general;
+        advanced = false;
         var inlet = ((TowerInputs) input).pending();
         if (host.canRun() && operation != null && feed.distribute(inlet,
               bay.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
@@ -150,6 +155,7 @@ public final class TowerRuntime {
             long before = tower.output.amount();
             runTower(tower, operation);
             tower.produced = tower.output.amount() - before;
+            advanced |= tower.produced > 0 || tower.rate > 0 && tower.batch != null;
             if (tower.heater != null && tower.power > 0) {
                 power.request(node, tower.id, 1, (int) tower.power, grant -> {
                     if (host.battery().spend(grant)) tower.supplied = grant;

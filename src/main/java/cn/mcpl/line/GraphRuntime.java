@@ -42,6 +42,7 @@ final class GraphRuntime {
         DeviceBay devices() { return machine != null ? machine.devices : processor == null ? null : processor.devices; }
         TowerRuntime towers() { return processor == null ? null : processor.towers(); }
         FactoryInstallers installers() { return machine != null ? machine.installers : processor == null ? null : processor.installers; }
+        boolean advanced() { return machine != null ? machine.advanced() : processor != null && processor.advanced(); }
         boolean acceptsInput() {
             if (machine != null) return !machine.devices.groups().isEmpty();
             return processor == null || processor.acceptsInput(execution);
@@ -331,7 +332,12 @@ final class GraphRuntime {
             outlet.extracted = 0;
         }
         for (var node : processors) node.processor().finish(level);
-        hadWork = hadOutput = false;
+        hadOutput = false;
+        hadWork = false;
+        for (var node : nodes.values()) if (node.advanced()) {
+            hadWork = true;
+            break;
+        }
         for (int i = 0; i < moved.length; i++) {
             flows[i].sample(moved[i]);
             // 工作指示只看当前事件，停机后速率窗口仍可保留历史。

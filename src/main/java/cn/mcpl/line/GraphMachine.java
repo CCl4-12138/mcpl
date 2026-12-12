@@ -33,6 +33,8 @@ final class GraphMachine {
     final DeviceBay devices;
     private final @Nullable TowerRuntime towerRuntime;
     final FactoryInstallers installers;
+    // 只有完成扣料交付或推进在制进度才置位，零耗电加工也算实际运行。
+    private boolean advanced;
     private String reason = "machine";
 
     GraphMachine(LineBlockEntity host, Node node) {
@@ -48,12 +50,15 @@ final class GraphMachine {
         return devices.groups().stream().anyMatch(group -> node.machine() != Machine.PUMP || GraphRecipes.eligiblePump(node, group.spec()));
     }
 
+    boolean advanced() { return towerRuntime != null ? towerRuntime.advanced() : advanced; }
+
     String reason() { return reason; }
 
     @Nullable TowerRuntime towers() { return towerRuntime; }
 
     /** 更新节点诊断并提交本轮供电请求。太阳能活化与蒸馏的加工进度由各自的速率驱动。 */
     void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
+        advanced = false;
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
         if (reason.equals("ready") && !acceptsInput(node)) {
@@ -198,6 +203,7 @@ final class GraphMachine {
     }
 
     private void advance(DeviceBay.Group group, int steps, int period) {
+        advanced = true;
         group.batch().advance(steps, period);
         if (group.batch().finished()) group.setBatch(null);
         host.setChanged();
@@ -207,6 +213,7 @@ final class GraphMachine {
         // 即时加工按执行时的库存收紧配额，一次性结算实际产量和电量。
         long count = process.limit(grant);
         if (count > 0 && process.execute(count, Math.multiplyExact(count, cost), host.battery)) {
+            advanced = true;
             host.setChanged();
         }
     }

@@ -33,6 +33,8 @@ final class ItemMachineRuntime {
     private final Type type;
     private final @Nullable ResourceLocation recipeId;
     private final ItemStack inputItem;
+    // 只有完成扣料交付或推进在制进度才置位，零耗电加工也算实际运行。
+    private boolean advanced;
     private final ItemStack outputItem;
 
     /** 封装一次供电请求对应的设备组、加工周期和可执行数量。 */
@@ -70,6 +72,8 @@ final class ItemMachineRuntime {
               : Work.pair(input, needed, output, result.getCount());
     }
 
+    boolean advanced() { return advanced; }
+
     String reason(Level level) {
         if (!host.canRun()) return "paused";
         if (recipeId == null) return "input";
@@ -83,6 +87,7 @@ final class ItemMachineRuntime {
     }
 
     void collect(Level level, LinePower power) {
+        advanced = false;
         installers.tick();
         if (!host.canRun()) return;
         Process recipe = recipe(level);
@@ -116,6 +121,7 @@ final class ItemMachineRuntime {
             // 同一节点的其他设备组可能已先处理，按当前库存收紧配额后再扣电和交付。
             int count = (int) job.process().limit(grant);
             if (count > 0 && job.process().execute(count, count * job.cost(), host.battery)) {
+                advanced = true;
                 host.setChanged();
             }
             return;
@@ -127,6 +133,7 @@ final class ItemMachineRuntime {
         }
         int count = Math.min(grant, group.batch().remaining());
         if (host.battery.spend(count * job.cost())) {
+            advanced = true;
             group.batch().advance(count, job.period());
             if (group.batch().finished()) group.setBatch(null);
             host.setChanged();

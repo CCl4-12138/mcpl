@@ -71,6 +71,7 @@ final class ControllerMenuSnapshot {
         view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
         view.put("graph", graph.definitionTag());
         var knownMaterials = graph.knownMaterials();
+        var diagnostics = GraphDiagnostics.snapshot(line);
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
@@ -92,17 +93,18 @@ final class ControllerMenuSnapshot {
                 putGroups(state, node.devices());
                 putUpgradePools(state, node.devices());
             }
-            if (node.machine() != null) {
-                state.putString("reason", node.machine().reason(line.getLevel()));
+            if (!node.definition().external()) {
+                var status = diagnostics.getCompound(Integer.toString(id));
+                state.putString("reason", status.getString("reason"));
+                if (status.contains("next")) state.putString("next", status.getString("next"));
             }
             if (node.installers() != null) putFactoryInstallers(state, node.installers());
-            if (node.processor() != null) state.putString("reason", node.processor().reason());
             if (node.towers() != null) state.put("towers", towerView(line, node.definition(), node.towers()));
             if (node.definition().kind() == GraphDefinition.Kind.MACHINE) state.putLong("energy_used", enabled ? graph.energyUsed(id) : 0);
             states.put(Integer.toString(id), state);
         });
         view.put("graph_nodes", states);
-        view.put("graph_diagnostics", GraphDiagnostics.snapshot(line));
+        view.put("graph_diagnostics", diagnostics);
         var lines = new long[graph.definition.links().size()];
         for (int i = 0; i < lines.length; i++) lines[i] = graph.average(i);
         view.putLongArray("graph_flows", lines);

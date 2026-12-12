@@ -77,7 +77,11 @@ public final class MachineRecipeGameTests {
         var replacement = new mekanism.api.recipes.basic.BasicEnrichingRecipe(ingredient, node.definition().outputItem().copyWithCount(5));
         try {
             manager.replaceRecipes(remaining);
-            for (int tick = 0; tick <= oldBatch.period(); tick++) graph.tick(line, world);
+            graph.tick(line, world);
+            var active = GraphDiagnostics.snapshot(line).getCompound("2");
+            helper.assertTrue(active.getString("reason").equals("running") && active.getString("next").equals("recipe"),
+                  "Removed recipe must not hide an advancing snapshot batch");
+            for (int tick = 0; tick < oldBatch.period(); tick++) graph.tick(line, world);
             helper.assertTrue(group.batch() == null && node.input().amount() == 7 && graph.portTank(3).amount() == 4,
                   "The removed recipe should finish its reserved batch while new work waits");
             helper.assertTrue(GraphDiagnostics.snapshot(line).getCompound("2").getString("reason").equals("recipe"),
@@ -207,6 +211,9 @@ public final class MachineRecipeGameTests {
               && factory.batch().process().inputs().get(state.tanks().get(GraphRecipes.SECOND_IN)) == charge,
               "Each factory lane must reserve exactly its full-cycle native chemical charge");
         int period = factory.batch().period();
+        var status = GraphDiagnostics.snapshot(line).getCompound(Integer.toString(state.definition().id()));
+        helper.assertTrue(status.getString("reason").equals("running") && status.getString("next").equals("input"),
+              "A paid chemical batch must run even after using the last reagent");
         for (int tick = 0; tick <= period; tick++) line.graph.tick(line, level);
         var product = outlet.extractItem(0, 64, false);
         helper.assertTrue(product.getCount() == 3 && ItemStack.isSameItemSameComponents(product, result.item())
