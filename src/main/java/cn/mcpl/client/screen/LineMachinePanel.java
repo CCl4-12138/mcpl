@@ -175,7 +175,7 @@ final class LineMachinePanel {
     }
 
     private static int materialX(boolean input, int index, int count) {
-        return (input ? 8 : 125) + 107 * (2 * index + 1) / (2 * count);
+        return (input ? 8 : 133) + 99 * (2 * index + 1) / (2 * count);
     }
 
     private void addMaterialPorts(LineScreen screen, Consumer<GuiElement> addWidget, boolean input) {
@@ -321,19 +321,23 @@ final class LineMachinePanel {
         }
         String power = LineDashboard.energyUsage(state().getLong("energy_used")).getString();
         int powerX = WIDTH - 8 - font.width(power);
-        graphics.drawString(font, power, powerX, 225, 0xff333333, false);
+        graphics.drawString(font, power, powerX, 138, 0xff333333, false);
+        graphics.fill(8, 140, 12, 144, stateColor());
         Component status = status();
         if (status != null) {
-            String message = font.plainSubstrByWidth(status.getString(), Math.max(0, powerX - 13));
-            graphics.drawString(font, message, 8, 225, 0xff333333, false);
+            String message = font.plainSubstrByWidth(status.getString(), Math.max(0, powerX - 21));
+            graphics.drawString(font, message, 16, 138, 0xff333333, false);
         }
     }
 
     private void drawMaterials(GuiGraphics graphics, Font font) {
-        graphics.fill(119, 43, 120, 109, 0xff9d9d9d);
+        // 混装设备周期可能不同，箭头仅表示状态，不伪造统一进度。
+        int color = stateColor();
+        graphics.fill(111, 77, 123, 81, color);
+        for (int i = 0; i < 6; i++) graphics.fill(122 + i, 73 + i, 123 + i, 85 - i, color);
         for (boolean input : new boolean[]{true, false}) {
             centered(graphics, font, Component.translatable(input ? "mcpl.machine.material_input" : "mcpl.machine.material_output"),
-                  input ? 61 : 178, 46, 106);
+                  input ? 57 : 182, 46, 106);
             var ports = materialPorts(input);
             for (int i = 0; i < ports.size(); i++) {
                 var pin = ports.get(i);
@@ -349,13 +353,17 @@ final class LineMachinePanel {
                 centered(graphics, font, label, x, 105, 107 / ports.size() - 4);
             }
         }
-        String reason = state().getString("reason");
-        if (!reason.isEmpty()) {
-            var message = Component.translatable("mcpl.reason." + reason);
-            String next = state().getString("next");
-            if (!next.isEmpty()) message.append(" · ").append(Component.translatable("mcpl.next." + next));
-            centered(graphics, font, message, WIDTH / 2, 122, WIDTH - 16);
-        }
+    }
+
+    private int stateColor() {
+        return switch (state().getString("reason")) {
+            case "running" -> 0xff428438;
+            case "power", "power_limited" -> 0xff386699;
+            case "input" -> 0xffae8527;
+            case "output" -> 0xffb45e21;
+            case "recipe" -> 0xffae3535;
+            default -> 0xff656565;
+        };
     }
 
     private void drawEquipment(GuiGraphics graphics, Font font) {
@@ -365,6 +373,8 @@ final class LineMachinePanel {
         for (int i = 0; i < visible; i++) {
             centered(graphics, font, tierLabel(variants.get(first + i)), machineX(i, visible), 82, 42);
         }
+        int channels = variants.stream().mapToInt(v -> nodeView.stackInfo(DeviceSlot.encode(v), null).count() * v.channels()).sum();
+        centered(graphics, font, Component.translatable("mcpl.machine.channels", channels), variants.size() > TIERS_PER_PAGE ? 86 : WIDTH / 2, 46, 150);
         drawPage(graphics, font, tierPage, variants.size(), TIERS_PER_PAGE);
         if (type().supportsFactories()) {
             graphics.fill(12, 95, 228, 96, 0xff9d9d9d);
@@ -381,7 +391,7 @@ final class LineMachinePanel {
         var view = menu.view();
         var limits = Component.translatable("mcpl.machine.node_device_count", nodeView.stackInfo(MachineNodeView.ALL_TIERS, null).count(), view.getInt("node_device_limit"))
               .append(" · ").append(Component.translatable("mcpl.machine.controller_device_count", view.getInt("device_slots_used"), view.getInt("device_limit")));
-        centered(graphics, font, limits, WIDTH / 2, 129, WIDTH - 16);
+        centered(graphics, font, limits, WIDTH / 2, 126, WIDTH - 16);
     }
 
     private static void drawPage(GuiGraphics graphics, Font font, int page, int count, int pageSize) {
@@ -403,11 +413,17 @@ final class LineMachinePanel {
         if (result.startsWith("mcpl.error.") && !result.equals("mcpl.error.pool_shortage")) return Component.translatable(result);
         Component upgradeStatus = upgrades.status(tab == Tab.UPGRADES);
         if (upgradeStatus != null) return upgradeStatus;
-        return result.isEmpty() || result.equals("mcpl.ok.queued") || result.equals("mcpl.error.pool_shortage") ? null : Component.translatable(result);
+        if (tab == Tab.UPGRADES && upgrades.available()) return upgrades.planSummary();
+        String reason = state().getString("reason");
+        if (reason.isEmpty()) return result.isEmpty() ? null : Component.translatable(result);
+        var message = Component.translatable("mcpl.reason." + reason);
+        String next = state().getString("next");
+        if (!next.isEmpty()) message.append(" · ").append(Component.translatable("mcpl.next." + next));
+        return message;
     }
 
     void statusTooltip(GuiGraphics graphics, Font font, int left, int top, int mouseX, int mouseY) {
-        if (mouseX < left + 8 || mouseY < top + 224 || mouseY >= top + 235) return;
+        if (mouseX < left + 8 || mouseY < top + 137 || mouseY >= top + 148) return;
         int powerWidth = font.width(LineDashboard.energyUsage(state().getLong("energy_used")));
         int available = WIDTH - 21 - powerWidth;
         if (mouseX >= left + 8 + available) return;

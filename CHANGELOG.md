@@ -4,6 +4,7 @@
 
 ### English
 
+- Centered machine inventories, added channel totals and a shared status row, and show five upgrades per page with shortages and refunds.
 - The dashboard now scales with the number of material ports and keeps the inventory centered. The box tab packs the controller, green arrows indicate auto-eject, and hovering shows exact stock and side assignments.
 - Added per-machine power priority in the line editor. Equal ranks rotate between nodes. Within a node, unfinished batches and energy-efficient production take precedence. Shared inputs no longer strand unused grants for later jobs. Existing blueprints default to zero.
 - Controllers and packed controllers from 1.0.0 and 1.0.1 load automatically. Saving upgrades the controller to format 13, with separate device variants and factory tiers. Back up your world before upgrading if you may roll back. Blueprints stay at format 5.
@@ -15,6 +16,7 @@
 
 ### 中文
 
+- 统一机器节点背包与运行状态，设备页显示并行通道，升级页每页显示五项及缺口和返还量。
 - 控制器主界面按物料口数量自动调整宽度，背包居中。左侧纸箱用于打包整机，出口绿箭头表示开启主动弹出，悬停查看精确库存和绑定面。
 - 产线编辑器新增节点供电优先级。同级节点轮询，节点内优先续作，再优先使用单位产物耗电较低的设备。共享库存未用完的电量可在同刻分给后续任务。旧蓝图默认优先级为 0。
 - 已放置和已打包的 1.0.0、1.0.1 控制器可直接载入，重新保存时升级为格式 13，分别记录设备变体和工厂等级。若可能回退旧版，请在升级前备份世界。蓝图仍为格式 5。

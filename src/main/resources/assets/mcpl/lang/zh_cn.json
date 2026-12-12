@@ -1,4 +1,5 @@
 {
+  "mcpl.machine.channels": "并行通道 %s",
   "mcpl.graph.draft_port_to_port": "入口和出口之间需要连接机器节点。",
   "itemGroup.mcpl.main": "通用机械：紧凑产线",
   "mcpl.reason.extraction": "出口已满，等待外部取料",

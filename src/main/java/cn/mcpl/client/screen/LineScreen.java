@@ -123,7 +123,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             case EDIT -> GraphEditor.HEIGHT;
         };
         menu.setPlayerSlotsVisible(page != Page.FLOW && page != Page.EDIT);
-        menu.positionPlayerSlots(page == Page.CONTROLLER ? LineDashboard.inventoryX(imageWidth) : 9);
+        menu.positionPlayerSlots(page == Page.CONTROLLER || page == Page.MACHINE ? LineDashboard.inventoryX(imageWidth) : 9);
         super.init();
     }
 
@@ -199,7 +199,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, port.id());
                 if (item.isEmpty() || count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
-                renderSlotItem(gui(), graphics, item, relativeX + 1, relativeY + 1, node.external() ? LineDashboard.compactCount(count) : Long.toString(count));
+                renderSlotItem(gui(), graphics, item, relativeX + 1, relativeY + 1, LineDashboard.compactCount(count));
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
@@ -438,7 +438,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.MACHINE) {
             machine.draw(graphics, font);
-            draw(graphics, playerInventoryTitle, 9, inventoryLabelY, 160);
             return;
         }
         if (page == Page.TOWER) {

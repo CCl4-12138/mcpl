@@ -30,7 +30,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** 展示升级库存与生效数量，管理每种升级的本地草稿并统一提交。 */
 final class LineMachineUpgrades {
-    private static final int UPGRADES_PER_PAGE = 4;
+    private static final int UPGRADES_PER_PAGE = 5;
     private final MachineNodeView node;
     private int upgradePage;
     private Upgrade selectedUpgrade;
@@ -59,9 +59,9 @@ final class LineMachineUpgrades {
         var upgrades = supportedUpgrades();
         if (upgrades.isEmpty()) return;
         if (upgrades.size() > UPGRADES_PER_PAGE) {
-            addButton(screen, addWidget, 185, 43, 14, Component.literal("‹"),
+            addButton(screen, addWidget, 214, 43, 16, Component.literal("‹"),
                   () -> openUpgradePage(screen, upgrades, -1)).active = upgradePage > 0;
-            addButton(screen, addWidget, 216, 43, 14, Component.literal("›"),
+            addButton(screen, addWidget, 214, 60, 16, Component.literal("›"),
                   () -> openUpgradePage(screen, upgrades, 1)).active = (upgradePage + 1) * UPGRADES_PER_PAGE < upgrades.size();
         }
         upgradeToggles.clear();
@@ -80,9 +80,9 @@ final class LineMachineUpgrades {
                       () -> adjustUpgrade(screen, upgrade, () -> changeLevel(1))).setTooltip(LineScreen.adjustmentTooltip());
             }
         }
-        applyUpgrade = addButton(screen, addWidget, 182, 77, 24, Component.translatable("mcpl.pool.apply"), this::apply);
+        applyUpgrade = addButton(screen, addWidget, 148, 122, 40, Component.translatable("mcpl.pool.apply"), this::apply);
         applyHelp = null;
-        returnUpgrades = addButton(screen, addWidget, 209, 77, 25, Component.empty(), () -> returnUpgrades(screen));
+        returnUpgrades = addButton(screen, addWidget, 191, 122, 41, Component.empty(), () -> returnUpgrades(screen));
         returnUpgrades.setTooltip(Tooltip.create(Component.translatable("mcpl.pool.return_help")));
         addButton(screen, addWidget, 119, 122, 25, Component.translatable("mcpl.pool.coverage_toggle"), () -> {
             coverageExpanded = !coverageExpanded;
@@ -310,19 +310,23 @@ final class LineMachineUpgrades {
             if (!upgradeToggles.containsKey(upgrade)) {
                 centered(graphics, font, Component.literal(Integer.toString(proposedLevel(upgrade))), x + 15, 79, 12);
             }
-            long missing = missing(upgrade, pendingPlan(upgrade));
-            if (missing > 0) {
-                String count = "−" + missing;
+            var pending = pendingPlan(upgrade);
+            long missing = missing(upgrade, pending);
+            long refund = pending == null ? 0 : balance(upgrade).getInt("active") - pending.required();
+            if (refund > 0) {
+                String count = "+" + LineDashboard.compactCount(refund);
+                graphics.drawString(font, count, x + 15 - font.width(count) / 2, 115, 0xff205e32, false);
+            } else if (missing > 0) {
+                String count = "−" + LineDashboard.compactCount(missing);
                 graphics.drawString(font, count, x + 15 - font.width(count) / 2, 115, 0xff8f2525, false);
             }
         }
         label(graphics, font, Component.translatable("mcpl.pool.active_title"), 13, 51, 38);
         label(graphics, font, Component.translatable("mcpl.pool.per_machine"), 13, 79, 38);
         label(graphics, font, Component.translatable("mcpl.pool.pending_title"), 13, 103, 38);
-        centered(graphics, font, upgradeName(selectedUpgrade), 207, 62, 49);
+
         var stack = stackInfo();
         var plan = proposedPlan(stack);
-        var balance = balance(selectedUpgrade);
         int eligible = eligible(selectedUpgrade);
         Component coverage = eligible == 0 && MekDevices.isStackingUpgrade(selectedUpgrade)
               ? Component.translatable("mcpl.pool.no_eligible_factory")
@@ -330,7 +334,10 @@ final class LineMachineUpgrades {
                     : Component.translatable("mcpl.pool.target_partial", plan.count(), eligible);
         if (coverageExpanded) centered(graphics, font, coverage, 52, 124, 49);
         else label(graphics, font, coverage, 13, 124, 102);
-        label(graphics, font, planStatus(plan, balance), 147, 124, 84);
+    }
+
+    Component planSummary() {
+        return planStatus(proposedPlan(stackInfo()), balance(selectedUpgrade));
     }
 
     private Component planStatus(UpgradePlan plan, CompoundTag balance) {
