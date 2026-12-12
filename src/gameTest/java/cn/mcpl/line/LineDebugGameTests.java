@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.network.DebugLoadout;
 import static cn.mcpl.line.LineTestFixtures.RAW_IRON_ENRICHMENT;
 import static cn.mcpl.line.LineTestFixtures.graphMachine;
 import static cn.mcpl.line.LineTestFixtures.material;
@@ -133,7 +134,7 @@ public final class LineDebugGameTests {
         player.containerMenu = menu;
         acceptView(menu, buildView(menu));
         helper.assertTrue(!menu.view().getBoolean("debug_enabled"), "The initial menu exposed debug controls");
-        var plain = new LineDebugCommands.Loadout(2, 1, 1);
+        var plain = new DebugLoadout(2, 1, 1);
         applyDebugFill(menu, player, menu.debugFillRequest(plain));
         helper.assertTrue(line.deviceCount() == 0 && line.graph.towerCount() == 0, "The menu filled without debug mode");
 
@@ -158,11 +159,11 @@ public final class LineDebugGameTests {
               && (menu.view().getInt("debug_empowered_speed_limit") > 0) == (empoweredSpeed != null)
               && (menu.view().getInt("debug_empowered_energy_limit") > 0) == (empoweredEnergy != null),
               "The menu did not report the equipment or upgrade options for this profile");
-        var unavailable = new LineDebugCommands.Loadout(2, factory, large, 1, 1, menu.view().getInt("debug_empowered_speed_limit") + 1, 0);
+        var unavailable = new DebugLoadout(2, factory, large, 1, 1, menu.view().getInt("debug_empowered_speed_limit") + 1, 0);
         applyDebugFill(menu, player, menu.debugFillRequest(unavailable));
         helper.assertTrue(line.deviceCount() == 0, "An unavailable empowered upgrade changed the controller");
 
-        var request = menu.debugFillRequest(new LineDebugCommands.Loadout(2, factory, large, 1, 1, reinforcedSpeed, reinforcedEnergy));
+        var request = menu.debugFillRequest(new DebugLoadout(2, factory, large, 1, 1, reinforcedSpeed, reinforcedEnergy));
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
         try {
             LinePackets.DebugFill.CODEC.encode(buffer, request);
@@ -193,7 +194,7 @@ public final class LineDebugGameTests {
         }
 
         commands.execute("mcpl debug off", source);
-        var blocked = menu.debugFillRequest(new LineDebugCommands.Loadout(6, 2, 2));
+        var blocked = menu.debugFillRequest(new DebugLoadout(6, 2, 2));
         applyDebugFill(menu, player, blocked);
         view = buildView(menu);
         reply = view.getCompound("debug_reply");

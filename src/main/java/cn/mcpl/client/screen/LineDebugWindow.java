@@ -1,6 +1,6 @@
 package cn.mcpl.client.screen;
 
-import cn.mcpl.line.LineDebugCommands.Loadout;
+import cn.mcpl.network.DebugLoadout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
@@ -110,7 +110,7 @@ final class LineDebugWindow extends GuiWindow {
     private void install() {
         var menu = screen.getMenu();
         if (!menu.view().getBoolean("debug_enabled") || requestedSequence > receivedSequence) return;
-        var packet = menu.debugFillRequest(new Loadout(count, factoryTier, preferLarge, speed, energy, empoweredSpeed, empoweredEnergy));
+        var packet = menu.debugFillRequest(new DebugLoadout(count, factoryTier, preferLarge, speed, energy, empoweredSpeed, empoweredEnergy));
         requestedSequence = packet.sequence();
         feedback = List.of();
         install.setTooltip((Tooltip) null);

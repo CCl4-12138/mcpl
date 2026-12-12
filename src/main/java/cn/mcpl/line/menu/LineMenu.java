@@ -1,11 +1,11 @@
 package cn.mcpl.line.menu;
 
+import cn.mcpl.network.DebugLoadout;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
-import cn.mcpl.line.LineDebugCommands;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
 import java.util.Set;
@@ -169,7 +169,7 @@ public final class LineMenu extends AbstractContainerMenu {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
     }
 
-    public LinePackets.DebugFill debugFillRequest(LineDebugCommands.Loadout loadout) {
+    public LinePackets.DebugFill debugFillRequest(DebugLoadout loadout) {
         return new LinePackets.DebugFill(containerId, view.getLong("session"), ++nextSequence, view.getLong("graph_revision"), loadout);
     }
 

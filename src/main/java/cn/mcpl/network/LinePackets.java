@@ -3,7 +3,6 @@ package cn.mcpl.network;
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.LineBlueprint;
-import cn.mcpl.line.LineDebugCommands;
 import cn.mcpl.machine.UpgradeTarget;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
@@ -141,7 +140,7 @@ public final class LinePackets {
     }
 
     /** 提交调试装机的设备数量、等级和升级配置。 */
-    public record DebugFill(int menu, long session, int sequence, long revision, LineDebugCommands.Loadout loadout) implements CustomPacketPayload {
+    public record DebugFill(int menu, long session, int sequence, long revision, DebugLoadout loadout) implements CustomPacketPayload {
         public static final Type<DebugFill> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "debug_fill"));
         public static final StreamCodec<RegistryFriendlyByteBuf, DebugFill> CODEC = StreamCodec.of((buf, request) -> {
             buf.writeVarInt(request.menu);
@@ -157,7 +156,7 @@ public final class LinePackets {
             buf.writeVarInt(loadout.empoweredSpeed());
             buf.writeVarInt(loadout.empoweredEnergy());
         }, buf -> new DebugFill(buf.readVarInt(), buf.readLong(), buf.readVarInt(), buf.readLong(),
-              new LineDebugCommands.Loadout(buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(),
+              new DebugLoadout(buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readVarInt(), buf.readVarInt(),
                     buf.readVarInt(), buf.readVarInt())));
 
         @Override public Type<DebugFill> type() { return TYPE; }

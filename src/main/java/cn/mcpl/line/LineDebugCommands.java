@@ -1,5 +1,6 @@
 package cn.mcpl.line;
 
+import cn.mcpl.network.DebugLoadout;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.config.McplConfig;
 import cn.mcpl.core.DeviceGroup;
@@ -82,13 +83,6 @@ public final class LineDebugCommands {
         return player instanceof ServerPlayer server && server.hasPermissions(PERMISSION_LEVEL) && ENABLED.contains(server);
     }
 
-    /** 记录调试装机的设备台数、工厂等级、机型偏好和升级数量。 */
-    public record Loadout(int count, int factoryTier, boolean preferLarge, int speed, int energy, int empoweredSpeed, int empoweredEnergy) {
-        Loadout(int count, int speed, int energy) {
-            this(count, 0, false, speed, energy, 0, 0);
-        }
-    }
-
     /** 汇总当前产线能提供的调试装机选项及强化升级上限。 */
     record Options(int maxFactoryTier, boolean large, int empoweredSpeedLimit, int empoweredEnergyLimit) {}
 
@@ -123,12 +117,12 @@ public final class LineDebugCommands {
         if (!level.isLoaded(pos) || !(level.getBlockEntity(pos) instanceof LineBlockEntity line)
               || line.isRemoved() || line.frozen()) throw problem("mcpl.debug.controller");
         if (line.hasOpenMenu()) throw problem("mcpl.error.controller_in_use");
-        var result = fillController(line, new Loadout(count, speed, energy), source::sendFailure);
+        var result = fillController(line, new DebugLoadout(count, speed, energy), source::sendFailure);
         source.sendSuccess(result::summary, result.added() > 0);
         return result.added();
     }
 
-    static FillResult fillController(LineBlockEntity line, Loadout loadout, Consumer<Component> report) throws CommandSyntaxException {
+    static FillResult fillController(LineBlockEntity line, DebugLoadout loadout, Consumer<Component> report) throws CommandSyntaxException {
         if (line.isRemoved() || line.frozen()) throw problem("mcpl.debug.controller");
         var options = options(line);
         if (loadout.count() < 1 || loadout.count() > McplConfig.HARD_NODE_DEVICE_LIMIT || loadout.factoryTier() < 0
@@ -162,7 +156,7 @@ public final class LineDebugCommands {
         return new FillResult(machines, towers, skipped);
     }
 
-    private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, Loadout loadout) {
+    private static int install(Consumer<Component> report, GraphRuntime.NodeState node, DeviceBay bay, DebugLoadout loadout) {
         Type type = node.definition().machine().device();
         boolean membrane = GraphRecipes.usesMembrane(node.execution());
         int tier = Math.min(loadout.factoryTier(), type.tierCount() - 1);
