@@ -79,6 +79,18 @@ final class ControllerInventory {
             case LineMenu.FACTORY_DEPOSIT, LineMenu.FACTORY_WITHDRAW ->
                   moveInstaller(player, packet.action() == LineMenu.FACTORY_DEPOSIT, target, settings);
             case LineMenu.POOL_RETURN -> returnUpgrades(target, settings);
+            case LineMenu.HEAT_ALL, LineMenu.HEAT_FILL, LineMenu.HEAT_RETURN, LineMenu.ASSEMBLE_HEATED -> {
+                var towers = towerBay(target);
+                if (towers == null) yield INVALID_SLOT;
+                String result = switch (packet.action()) {
+                    case LineMenu.HEAT_ALL -> towers.powerAll(settings, count == 1);
+                    case LineMenu.HEAT_FILL -> fillHeaters(towers, -1, count);
+                    case LineMenu.HEAT_RETURN -> towers.returnAll(ItemPlan.backpack(player.getInventory()));
+                    // 功率上限 250000，低五位留给塔高，服务端仍独立检查数量与材料。
+                    default -> towers.assembleHeated(settings & 31, count, ItemPlan.backpack(player.getInventory()), settings >>> 5);
+                };
+                yield Feedback.atNode(result, target - GRAPH_TARGET);
+            }
             case LineMenu.ASSEMBLE -> assembleTower(player, target, count, settings);
             case LineMenu.DISMANTLE, LineMenu.FORCE_DISMANTLE ->
                   dismantleTower(player, target, count, packet.action() == LineMenu.FORCE_DISMANTLE);
@@ -115,6 +127,9 @@ final class ControllerInventory {
         var node = nodeAt(target);
         if (node == null || node.definition().kind() != Kind.MACHINE) return Feedback.EMPTY;
         if (node.towers() != null) {
+            if (tower == 0 && source.getItem().is(Type.HEATER.item())) {
+                return Feedback.atNode(fillHeaters(node.towers(), source.index, Integer.MAX_VALUE), node.definition().id());
+            }
             if (tower > 0 && source.getItem().is(Type.HEATER.item())) {
                 return Feedback.atNode(attachHeater(node.towers(), tower, source.index), node.definition().id());
             }
@@ -223,6 +238,19 @@ final class ControllerInventory {
         var tower = towerBay(target);
         if (tower == null) return INVALID_SLOT;
         return Feedback.atNode(attachHeater(tower, id, source), target - GRAPH_TARGET);
+    }
+
+    /** 按塔编号补齐空位，逐件复用单塔的标准化与电量转移，成功几台只扣几件。 */
+    private String fillHeaters(TowerRuntime bay, int source, int maximum) {
+        String result = "mcpl.error.limit";
+        for (int id : bay.ids()) {
+            if (maximum <= 0 || sourceStack(inventorySlot(source)).isEmpty()) break;
+            if (bay.hasHeater(id)) continue;
+            result = attachHeater(bay, id, source);
+            if (!result.equals("mcpl.ok.heater")) break;
+            maximum--;
+        }
+        return result;
     }
 
     private String attachHeater(TowerRuntime bay, int id, int source) {

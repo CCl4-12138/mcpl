@@ -28,6 +28,7 @@ final class TowerBay {
     private final int node;
     final TreeMap<Integer, Tower> towers = new TreeMap<>();
     private int nextId = 1;
+    int defaultPower = -1;
 
     TowerBay(TowerRuntime.Host host, int node) {
         this.host = host;
@@ -78,11 +79,18 @@ final class TowerBay {
     }
 
     String assemble(int height, int count, @Nullable ItemPlan plan) {
+        return assemble(height, count, plan, -1);
+    }
+
+    /** 塔材与无附加数据的加热器在同一份背包计划中预扣，缺件时不提交任何一项。 */
+    String assemble(int height, int count, @Nullable ItemPlan plan, int power) {
+        if (power < -1 || power > TowerAssembly.MAX_POWER || power >= 0 && plan == null) return "mcpl.error.selection";
         if (height < TowerAssembly.MIN_HEIGHT || height > TowerAssembly.MAX_HEIGHT || count <= 0
               || count > assemblySlotsRemaining() || nextId <= 0 || nextId > Integer.MAX_VALUE - count) {
             return "mcpl.error.limit";
         }
         if (plan != null) {
+            if (power >= 0 && !plan.takePlain(Type.HEATER.item(), count)) return "mcpl.error.parts";
             for (var part : TowerAssembly.parts(height, count)) {
                 if (!plan.takePlain(part.item(), part.count())) return "mcpl.error.parts";
             }
@@ -95,6 +103,11 @@ final class TowerBay {
                 Tower tower = new Tower(nextId + i, height, general.evaporationHeatCapacity.get() * height,
                       Math.multiplyExact(4L * height, general.evaporationFluidPerTank.get()), general.evaporationOutputTankCapacity.get());
                 tower.heat = tower.heatCapacity * ambient;
+                if (power >= 0) {
+                    tower.heater = Type.HEATER.spec(0, 0, false, false);
+                    tower.heaterHeat = TowerHeat.HEATER_CAPACITY * ambient;
+                    tower.power = power;
+                }
                 built.add(tower);
             }
         } catch (IllegalArgumentException | ArithmeticException e) {
@@ -139,7 +152,7 @@ final class TowerBay {
             if (!host.acceptHeaterEnergy(device.energy())) return "mcpl.error.energy";
             tower.heater = device.spec();
             tower.heaterHeat = TowerHeat.HEATER_CAPACITY * HeatAPI.getAmbientTemp(host.level(), host.position());
-            tower.power = Math.min(TowerAssembly.MAX_POWER, Math.max(0, device.power()));
+            tower.power = defaultPower >= 0 ? defaultPower : Math.min(TowerAssembly.MAX_POWER, Math.max(0, device.power()));
             host.setChanged();
             return "mcpl.ok.heater";
         } catch (ArithmeticException e) {
@@ -175,8 +188,32 @@ final class TowerBay {
         return "mcpl.ok.power";
     }
 
+    String powerAll(int amount, boolean inherit) {
+        if (amount < 0 || amount > TowerAssembly.MAX_POWER) return "mcpl.error.selection";
+        for (var tower : towers.values()) if (tower.heater != null) tower.power = amount;
+        defaultPower = inherit ? amount : -1;
+        host.setChanged();
+        return "mcpl.ok.power";
+    }
+
+    /** 混合功率会产生不同组件的物品。全部返还只在每一组都装得下时提交。 */
+    String returnAll(ItemPlan plan) {
+        for (var tower : towers.values()) {
+            if (tower.heater != null && !plan.give(heaterStack(tower), 1)) return "mcpl.error.backpack";
+        }
+        plan.commit();
+        for (var tower : towers.values()) {
+            tower.heater = null;
+            tower.heaterHeat = 0;
+            tower.supplied = 0;
+        }
+        host.setChanged();
+        return "mcpl.ok.removed";
+    }
+
     CompoundTag save() {
         CompoundTag state = new CompoundTag();
+        if (defaultPower >= 0) state.putInt("default_power", defaultPower);
         ListTag entries = new ListTag();
         for (Tower tower : towers.values()) {
             CompoundTag tag = new CompoundTag();
@@ -202,6 +239,8 @@ final class TowerBay {
     }
 
     void load(CompoundTag state) {
+        defaultPower = state.contains("default_power") ? state.getInt("default_power") : -1;
+        if (defaultPower < -1 || defaultPower > TowerAssembly.MAX_POWER) throw new IllegalArgumentException("Invalid heater default");
         ListTag entries = state.getList("towers", Tag.TAG_COMPOUND);
         if (entries.size() > TowerAssembly.MAX_PER_NODE) throw new IllegalArgumentException("Too many towers");
         towers.clear();

@@ -4,6 +4,7 @@
 
 ### English
 
+- Manage tower heaters together, set inherited power and optionally assemble towers with heaters.
 - Added per-port work rates, group details, and full-load and upgrade estimates.
 - Centered machine inventories, added channel totals and a shared status row, and show five upgrades per page with shortages and refunds.
 - The dashboard now scales with the number of material ports and keeps the inventory centered. The box tab packs the controller, green arrows indicate auto-eject, and hovering shows exact stock and side assignments.
@@ -17,6 +18,7 @@
 
 ### 中文
 
+- 蒸馏节点可批量装卸加热器、统一功率并让后续加热器继承，组装时也可直接带加热器。
 - 新增运行页与设备组明细，显示近百刻实际加工、耗电、满载估算和升级预览。
 - 统一机器节点背包与运行状态，设备页显示并行通道，升级页每页显示五项及缺口和返还量。
 - 控制器主界面按物料口数量自动调整宽度，背包居中。左侧纸箱用于打包整机，出口绿箭头表示开启主动弹出，悬停查看精确库存和绑定面。

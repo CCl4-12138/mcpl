@@ -306,6 +306,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         init();
     }
 
+    void refreshTowerPanel() { openPage(Page.TOWER); }
     void refreshMachinePanel() { openPage(Page.MACHINE); }
 
     void send(int action, int target, int count, long options) {

@@ -35,6 +35,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+/** 蒸馏节点的汇总管理与单塔维护共用同一份服务端快照。 */
 final class LineTowerPanel {
     static final int WIDTH = 244;
     private static final int VISIBLE_TOWERS = 5;
@@ -49,6 +50,9 @@ final class LineTowerPanel {
     private CompoundTag nodeBuffers = new CompoundTag();
     private CompoundTag lastView;
     private List<CompoundTag> entries = List.of();
+    private boolean overview, inherit, initialized;
+    private int installed;
+    private long totalPower, produced, temperature;
     private int selectedId;
     private int firstRow;
     private int assemblyHeight = TowerAssembly.MIN_HEIGHT;
@@ -65,6 +69,7 @@ final class LineTowerPanel {
 
     void select(GraphDefinition.Node selection) {
         graphNode = selection;
+        overview = true;
         resetSelection();
     }
 
@@ -82,6 +87,20 @@ final class LineTowerPanel {
         addWidget.accept(gauge(screen, false, 133));
         addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.IN), 13, 91));
         addWidget.accept(new LineTankDumpButton(screen, graphNode, graphNode.port(GraphDefinition.OUT), 132, 91));
+        addWidget.accept(button(screen, 175, 26, 61, Component.translatable("mcpl.tower.build"), () -> {
+            if (screen.getWindows().isEmpty()) screen.addWindow(new AssemblyWindow(screen));
+        }));
+        addWidget.accept(button(screen, 175, 5, 61, label(overview ? "single" : "overview"), () -> {
+            overview = !overview;
+            screen.refreshTowerPanel();
+        }));
+        if (overview) {
+            initialized = false;
+            addOverview(screen, addWidget);
+            lastView = null;
+            sync();
+            return;
+        }
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
               .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), Component.translatable("mcpl.tower.heater_help"),
@@ -95,9 +114,6 @@ final class LineTowerPanel {
         powerButton = button(screen, 108, 103, 47, Component.translatable("mcpl.tower.set_power"), this::setPower);
         powerButton.setTooltip(Tooltip.create(Component.translatable("mcpl.tower.power_limit", TowerAssembly.MAX_POWER)));
         addWidget.accept(powerButton);
-        addWidget.accept(button(screen, 175, 26, 61, Component.translatable("mcpl.tower.build"), () -> {
-            if (screen.getWindows().isEmpty()) screen.addWindow(new AssemblyWindow(screen));
-        }));
         for (int i = 0; i < VISIBLE_TOWERS; i++) {
             int row = i;
             var widget = button(screen, 175, 48 + i * 19, 61, Component.empty(), () -> selectRow(row));
@@ -153,6 +169,29 @@ final class LineTowerPanel {
             matches.add(entry);
         }
         entries = matches;
+        if (overview) {
+            updateTank(input, true);
+            updateTank(output, false);
+            installed = 0;
+            totalPower = produced = temperature = 0;
+            for (var entry : entries) {
+                temperature += Math.round(entry.getDouble("temperature"));
+                produced += entry.getLong("produced");
+                if (!entry.getBoolean("heater")) continue;
+                installed++;
+                totalPower += entry.getLong("power");
+            }
+            // 运行中快照持续刷新，只在进入总览时初始化草稿，避免覆盖玩家输入。
+            if (!initialized) {
+                int preset = source.getInt("heater_default");
+                inherit = preset >= 0;
+                long[] powers = entries.stream().filter(e -> e.getBoolean("heater")).mapToLong(e -> e.getLong("power")).distinct().toArray();
+                powerField.setText(inherit ? Integer.toString(preset) : powers.length > 1 ? "" : Long.toString(powers.length == 1 ? powers[0] : 100));
+                initialized = true;
+            }
+            powerButton.setMessage(label(inherit ? "inherit" : "once"));
+            return;
+        }
         var tower = new CompoundTag();
         for (var entry : entries) {
             if (entry.getInt("id") != selectedId) continue;
@@ -233,7 +272,7 @@ final class LineTowerPanel {
         next.active = firstRow < maxFirstRow();
     }
 
-    int selectedTower() { return selectedId; }
+    int selectedTower() { return overview ? 0 : selectedId; }
 
     private boolean useHeaterSlot() {
         if (selectedId == 0) return false;
@@ -272,10 +311,18 @@ final class LineTowerPanel {
     }
 
     void draw(GuiGraphics graphics, Font font) {
-        centered(graphics, font, Component.translatable("block.mekanism.thermal_evaporation_controller"), WIDTH / 2, 9, WIDTH - 18);
+        centered(graphics, font, Component.translatable("block.mekanism.thermal_evaporation_controller"), 85, 9, 160);
         centered(graphics, font, recipeLabel(), 83, 39, 156);
         graphics.fill(171, 46, 172, 222, 0xff969696);
-        if (selectedId == 0) {
+        if (overview) {
+            centered(graphics, font, label("installed", installed, entries.size()), 82, 54, 98);
+            if (!entries.isEmpty()) centered(graphics, font, label("average", temperature / entries.size()), 82, 69, 98);
+            centered(graphics, font, label("total", totalPower), 82, 84, 98);
+            centered(graphics, font, Component.translatable("mcpl.tower.produced", produced), 82, 100, 96);
+            centered(graphics, font, label("each"), 205, 74, 65);
+            int draft = powerValue(powerField);
+            centered(graphics, font, draft < 0 ? label("invalid") : label("estimate", installed * draft), 205, 148, 68);
+        } else if (selectedId == 0) {
             centered(graphics, font, Component.translatable("mcpl.tower.empty"), 87, 87, 98);
         } else {
             centered(graphics, font, Component.literal(Math.round(current.getDouble("temperature")) + " K"), 87, 51, 90);
@@ -310,9 +357,55 @@ final class LineTowerPanel {
         graphics.drawString(font, label, x - font.width(label) / 2, y, TEXT, false);
     }
 
+    private static Component label(String key, Object... args) {
+        return Component.translatable("mcpl.tower." + key, args);
+    }
+
+    private static int powerValue(GuiTextField field) {
+        try {
+            int power = Integer.parseInt(field.getText());
+            if (power >= 0 && power <= TowerAssembly.MAX_POWER) return power;
+        } catch (NumberFormatException ignored) {
+            // 混合功率或输入尚未完成时禁止提交。
+        }
+        return -1;
+    }
+
+    private void addOverview(LineScreen screen, Consumer<GuiElement> add) {
+        add.accept(new GuiSlot(SlotType.NORMAL, screen, 176, 49)
+              .stored(() -> installed > 0 ? new ItemStack(Type.HEATER.item(), installed) : ItemStack.EMPTY)
+              .hover(slot -> List.of(label("batch_help"))).setRenderHover(true).click((element, x, y) -> {
+                  send(menu.getCarried().isEmpty() ? LineMenu.HEAT_RETURN : LineMenu.HEAT_FILL, TowerAssembly.MAX_PER_NODE, 0, 0);
+                  return true;
+              }));
+        add.accept(button(screen, 195, 50, 41, label("take_all"), () -> send(LineMenu.HEAT_RETURN, 0, 0, 0)));
+        powerField = new GuiTextField(screen, 175, 85, 61, 15);
+        powerField.setMaxLength(6);
+        powerField.setInputValidator(ch -> ch >= '0' && ch <= '9');
+        powerField.setEnterHandler(this::applyAll);
+        add.accept(powerField);
+        powerButton = button(screen, 175, 105, 61, Component.empty(), () -> {
+            inherit = !inherit;
+            powerButton.setMessage(label(inherit ? "inherit" : "once"));
+        });
+        powerButton.setTooltip(Tooltip.create(label("inherit_help")));
+        add.accept(powerButton);
+        var apply = button(screen, 175, 125, 61, label("apply_all"), this::applyAll);
+        apply.setTooltip(Tooltip.create(label("power_limit", TowerAssembly.MAX_POWER)));
+        add.accept(apply);
+    }
+
+    private void applyAll() {
+        int power = powerValue(powerField);
+        if (power >= 0) send(LineMenu.HEAT_ALL, inherit ? 1 : 0, 0, power);
+    }
+
+    /** 加热器随塔材一并提交，功率按单座塔填写。 */
     private final class AssemblyWindow extends GuiWindow {
         private static final int WIDTH = 218;
-        private static final int HEIGHT = 137;
+        private static final int HEIGHT = 181;
+        private boolean heated;
+        private final GuiTextField watts;
 
         AssemblyWindow(LineScreen screen) {
             super(screen, (LineTowerPanel.WIDTH - WIDTH) / 2, 8, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
@@ -320,8 +413,24 @@ final class LineTowerPanel {
             adjustment(screen, WIDTH - 29, 23, "+", () -> assemblyHeight = Math.min(TowerAssembly.MAX_HEIGHT, assemblyHeight + LineScreen.adjustmentStep()));
             adjustment(screen, 9, 42, "−", () -> count = Math.max(1, count - LineScreen.adjustmentStep()));
             adjustment(screen, WIDTH - 29, 42, "+", () -> count = Math.min(TowerAssembly.MAX_PER_NODE, count + LineScreen.adjustmentStep()));
-            addChild(button(screen, relativeX + (WIDTH - 90) / 2, relativeY + 106, 90, Component.translatable("mcpl.control.assemble"),
-                  () -> send(LineMenu.ASSEMBLE, 0, count, assemblyHeight)));
+            watts = new GuiTextField(screen, relativeX + 144, relativeY + 106, 62, 15);
+            watts.setMaxLength(6);
+            watts.setInputValidator(ch -> ch >= '0' && ch <= '9');
+            int preset = nodeBuffers.getInt("heater_default");
+            watts.setText(Integer.toString(preset >= 0 ? preset : 100));
+            watts.active = false;
+            addChild(watts);
+            addChild(new MekanismButton(screen, relativeX + 10, relativeY + 106, 129, 16, label("cold"), (btn, x, y) -> {
+                heated = !heated;
+                watts.active = heated;
+                btn.setMessage(label(heated ? "heated" : "cold"));
+                return true;
+            }, null));
+            addChild(button(screen, relativeX + (WIDTH - 90) / 2, relativeY + 144, 90, Component.translatable("mcpl.control.assemble"),
+                  () -> {
+                      if (!heated) send(LineMenu.ASSEMBLE, 0, count, assemblyHeight);
+                      else if (powerValue(watts) >= 0) send(LineMenu.ASSEMBLE_HEATED, count, 0, powerValue(watts) << 5 | assemblyHeight);
+                  }));
         }
 
         private void adjustment(LineScreen screen, int x, int y, String label, Runnable action) {
@@ -352,8 +461,15 @@ final class LineTowerPanel {
                 graphics.drawString(font, quantity, relativeX + quantityX, y, available >= part.count() ? TEXT : 0xff962f2f, false);
                 y += 14;
             }
+            if (heated) {
+                var heater = new ItemStack(Type.HEATER.item());
+                int have = menu.slots.stream().filter(slot -> LineMenu.isPlayerSlot(slot.index) && ItemStack.isSameItemSameComponents(slot.getItem(), heater))
+                      .mapToInt(slot -> slot.getItem().getCount()).sum();
+                centered(graphics, font, powerValue(watts) < 0 ? label("invalid") : label("parts_heat", have, count, count * powerValue(watts)),
+                      relativeX + WIDTH / 2, relativeY + 127, WIDTH - 12);
+            }
             String result = result();
-            if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), relativeX + WIDTH / 2, relativeY + 125, WIDTH - 12);
+            if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), relativeX + WIDTH / 2, relativeY + 165, WIDTH - 12);
         }
     }
 }

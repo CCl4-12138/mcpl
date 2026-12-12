@@ -53,6 +53,10 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int TOGGLE_EJECT = 40;
     public static final int NODE_MOVE = 41;
     public static final int TANK_MOVE = 42;
+    public static final int HEAT_ALL = 43;
+    public static final int HEAT_FILL = 44;
+    public static final int HEAT_RETURN = 45;
+    public static final int ASSEMBLE_HEATED = 46;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     private final @Nullable ServerAccess server;

@@ -69,6 +69,12 @@ public final class TowerRuntime {
     private static boolean occupied(Tank tank) { return tank.amount() > 0 || tank.reserved() > 0; }
 
     public String assemble(int height, int count, @Nullable ItemPlan plan) { return bay.assemble(height, count, plan); }
+    public int defaultPower() { return bay.defaultPower; }
+    public String assembleHeated(int height, int count, ItemPlan plan, int power) { return bay.assemble(height, count, plan, power); }
+    public String powerAll(int amount, boolean inherit) { return bay.powerAll(amount, inherit); }
+    public String returnAll(ItemPlan plan) { return bay.returnAll(plan); }
+    public boolean hasHeater(int id) { return bay.towers.containsKey(id) && bay.towers.get(id).heater != null; }
+
     public String dismantle(int id, ItemPlan plan, boolean force) { return bay.dismantle(id, plan, force); }
     public String attach(int id, ItemStack source) { return bay.attach(id, source); }
     public String detach(int id, Consumer<ItemStack> receiver, @Nullable ItemPlan backpack) { return bay.detach(id, receiver, backpack); }

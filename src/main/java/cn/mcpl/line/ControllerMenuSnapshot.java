@@ -116,7 +116,10 @@ final class ControllerMenuSnapshot {
                 state.putString("next", status.getString("next"));
             }
             if (node.installers() != null) putFactoryInstallers(state, node.installers());
-            if (node.towers() != null) state.put("towers", towerView(line, node.definition(), node.towers()));
+            if (node.towers() != null) {
+                state.put("towers", towerView(line, node.definition(), node.towers()));
+                state.putInt("heater_default", node.towers().defaultPower());
+            }
             if (node.definition().kind() == GraphDefinition.Kind.MACHINE) state.putLong("energy_used", enabled ? graph.energyUsed(id) : 0);
             states.put(Integer.toString(id), state);
         });

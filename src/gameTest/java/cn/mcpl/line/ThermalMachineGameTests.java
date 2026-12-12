@@ -472,6 +472,18 @@ public final class ThermalMachineGameTests {
               && inventory.countItem(parts.get(0).item()) == 33 && inventory.countItem(parts.get(1).item()) == 1
               && inventory.countItem(parts.get(2).item()) == 2 && towers.count() == 0 && tower.output().reserved() == 0,
               "Force dismantling did not return all parts or release the batch reservation");
+        helper.assertTrue(towers.assembleHeated(3, 1, ItemPlan.backpack(inventory), 500).equals("mcpl.error.parts")
+              && towers.count() == 0 && inventory.countItem(parts.get(0).item()) == 33, "Missing heater consumed tower parts");
+        inventory.add(new ItemStack(Type.HEATER.item()));
+        helper.assertTrue(towers.assembleHeated(3, 1, ItemPlan.backpack(inventory), 500).equals("mcpl.ok.assembled")
+              && towers.snapshot().getCompound(0).getLong("power") == 500, "Heated assembly failed");
+        towers.powerAll(7120, true);
+        var saved = towers.save();
+        towers.load(saved);
+        helper.assertTrue(towers.defaultPower() == 7120 && towers.snapshot().getCompound(0).getLong("power") == 7120,
+              "Heater default lost on reload");
+        helper.assertTrue(towers.returnAll(ItemPlan.backpack(inventory)).equals("mcpl.ok.removed")
+              && inventory.countItem(Type.HEATER.item()) == 1 && !firstTower(towers).hasHeater(), "Batch heater return failed");
         helper.succeed();
     }
 }
