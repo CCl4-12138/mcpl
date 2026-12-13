@@ -7,11 +7,15 @@ public record Process(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
     public Process {
         inputs = Map.copyOf(inputs);
         outputs = Map.copyOf(outputs);
-        if (outputs.isEmpty()
-              || inputs.values().stream().anyMatch(n -> n <= 0)
-              || outputs.values().stream().anyMatch(n -> n <= 0)
-              || inputs.keySet().stream().anyMatch(outputs::containsKey)) {
-            throw new IllegalArgumentException("Invalid process stores or amounts");
+        // 每次构造都要验证数量和输入输出隔离，直接遍历小表以减少高频加工时的临时对象。
+        if (outputs.isEmpty()) throw new IllegalArgumentException("Invalid process stores or amounts");
+        for (var entry : inputs.entrySet()) {
+            if (entry.getValue() <= 0 || outputs.containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("Invalid process stores or amounts");
+            }
+        }
+        for (long amount : outputs.values()) {
+            if (amount <= 0) throw new IllegalArgumentException("Invalid process stores or amounts");
         }
     }
 

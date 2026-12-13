@@ -4,11 +4,13 @@
 
 ### English
 
+- Reduced temporary allocations during processing and combined heat updates into one save notification per evaporation node per run.
 - Heater settings are per run. Tower views show energy paid and requested per world tick. Capacity, demand and utilization now use unrounded rates. The energy tooltip distinguishes current and average acceleration.
 - Under time acceleration, graph capacity and downstream demand now use the same average multiplier as machine reports. Evaporation towers count all production within each world tick.
 
 ### 中文
 
+- 减少加工时的临时对象分配，蒸馏塔每次运行按节点合并传热产生的存档变更通知。
 - 蒸馏塔按每次运行设置加热器，单塔和总览分别显示本刻实付与请求。理论产能、下游需求和利用率按未舍入的速率计算，能源提示区分当前和平均加速倍率。
 - 时间加速下，流程图理论产能和下游需求与机器运行页使用相同的平均倍率。蒸馏塔本刻产出计入同一世界刻内的所有加工。
 

@@ -198,12 +198,15 @@ public final class TowerRuntime {
         // 等供电结算后再传热，下一 tick 按更新后的温度计算速率。暂停时也会继续换热。
         var general = MekanismConfig.general;
         double ambient = HeatAPI.getAmbientTemp(level, host.position());
+        // 同一节点的塔共用控制器。逐塔结算热量，本轮传热结束后只需标记一次变更。
+        boolean dirty = false;
         for (var tower : bay.towers.values()) {
             double oldTower = tower.heat, oldHeater = tower.heaterHeat;
             tower.paidTick += Math.min(Long.MAX_VALUE - tower.paidTick, tower.supplied);
             tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
-            if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
+            if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) dirty = true;
         }
+        if (dirty) host.setChanged();
     }
 
     public CompoundTag save() {

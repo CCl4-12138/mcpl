@@ -3,6 +3,7 @@ package cn.mcpl.core;
 import java.util.Map;
 import java.util.List;
 
+/** 不启动游戏即可检查加工、库存预留和能源调度的核心约束。 */
 public final class CoreChecks {
     public static void main(String[] args) {
         Tank water = new Tank(100);
@@ -26,10 +27,23 @@ public final class CoreChecks {
         var group = new DeviceGroup(1, new DeviceGroup.Spec("pump", 0, 0, true, false), 2);
         group.changeCount(-1);
         check(group.count() == 1, "Device count was not reduced");
+        checkInvalidProcess(Map.of(water, 1L), Map.of());
+        checkInvalidProcess(Map.of(water, 0L), Map.of(gas, 1L));
+        checkInvalidProcess(Map.of(water, 1L), Map.of(gas, 1L, oxygen, -1L));
+        checkInvalidProcess(Map.of(water, 1L), Map.of(gas, 1L, water, 1L));
         checkPartialBatch();
         checkEnergyFairness();
         checkFusionRear();
         checkWaterAndHeat();
+    }
+
+    private static void checkInvalidProcess(Map<Tank, Long> inputs, Map<Tank, Long> outputs) {
+        try {
+            new Process(inputs, outputs);
+            throw new AssertionError("Accepted invalid process stores or amounts");
+        } catch (IllegalArgumentException expected) {
+            // 非法配置必须在构造阶段拦截，不能等到操作库存时才失败。
+        }
     }
 
     private static void checkPartialBatch() {
