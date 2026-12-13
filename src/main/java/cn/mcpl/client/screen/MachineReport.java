@@ -74,7 +74,7 @@ final class MachineReport {
 
     private static boolean expanded() { return net.minecraft.client.gui.screens.Screen.hasShiftDown(); }
 
-    private double multiplier() { return Math.max(1, node.menu().view().getLong("work_clock") / 100.0); }
+    private double multiplier() { return RateDisplay.multiplier(node.menu().view()); }
 
     private Component total(DeviceIdentity filter, Map<Upgrade, Integer> changes, boolean full) {
         double energy = 0, rate = 0;

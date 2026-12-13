@@ -334,7 +334,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         var power = new LinePower();
         for (var node : definition.nodes()) power.priority(node.id(), node.powerPriority());
         for (var machine : machines) machine.collect(level, power);
-        for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power);
+        for (var node : processors) node.processor().collect(node.execution(), node.tanks(), level, power, executions == 0 || gameTime != sampleTick);
         if (power.apply(host.battery, energy)) host.setChanged();
         powerLimited = power.limitedNodes();
         // 时间道具会在同一世界刻重复调用控制器。加工照常执行，仪表按世界刻合并实际扣款。

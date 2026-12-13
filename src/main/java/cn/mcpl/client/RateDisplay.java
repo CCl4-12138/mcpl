@@ -12,6 +12,17 @@ public final class RateDisplay {
 
     private RateDisplay() {}
 
+    /** 理论值按与实测流量相同的窗口折算。已按世界刻累计的实测值不能再乘倍率。 */
+    public static double multiplier(net.minecraft.nbt.CompoundTag view) {
+        return Math.max(1, view.getLong("work_clock") / 100.0);
+    }
+
+    public static String theoretical(long hundredths, Medium medium, boolean full, net.minecraft.nbt.CompoundTag view) {
+        double factor = multiplier(view);
+        if (factor == 1) return material(hundredths, medium, full);
+        return estimate(hundredths / 100.0 * factor, full) + (medium == Medium.ITEM ? "/t" : " mB/t");
+    }
+
     public static String material(long hundredths, Medium medium, boolean full) {
         return number(BigDecimal.valueOf(hundredths, 2), full) + (medium == Medium.ITEM ? "/t" : " mB/t");
     }

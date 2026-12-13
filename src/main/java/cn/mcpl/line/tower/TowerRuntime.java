@@ -143,7 +143,7 @@ public final class TowerRuntime {
     }
 
     /** 先把节点待分配的进料送入各塔，再用各塔当前温度推进加工并收集加热请求。 */
-    public void collect(int node, Tank input, @Nullable Operation operation, LinePower power) {
+    public void collect(int node, Tank input, @Nullable Operation operation, LinePower power, boolean newWorldTick) {
         var general = MekanismConfig.general;
         advanced = false;
         var inlet = ((TowerInputs) input).pending();
@@ -151,13 +151,15 @@ public final class TowerRuntime {
               bay.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
         for (var tower : bay.towers.values()) {
             tower.supplied = 0;
-            tower.produced = 0;
+            // 同一世界刻可能被时间道具重复推进，跨刻才清零。每次单独计量以排除两次加工间的抽取。
+            if (newWorldTick) tower.produced = 0;
             tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
             if (!host.canRun()) continue;
             long before = tower.output.amount();
             runTower(tower, operation);
-            tower.produced = tower.output.amount() - before;
-            advanced |= tower.produced > 0 || tower.rate > 0 && tower.batch != null;
+            long delta = tower.output.amount() - before;
+            tower.produced += delta;
+            advanced |= delta > 0 || tower.rate > 0 && tower.batch != null;
             if (tower.heater != null && tower.power > 0) {
                 power.request(node, tower.id, 1, (int) tower.power, grant -> {
                     if (host.battery().spend(grant)) tower.supplied = grant;

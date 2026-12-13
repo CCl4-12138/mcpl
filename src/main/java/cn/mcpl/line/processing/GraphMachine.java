@@ -59,7 +59,7 @@ public final class GraphMachine {
     public @Nullable TowerRuntime towers() { return towerRuntime; }
 
     /** 更新节点诊断并提交本轮供电请求。太阳能活化与蒸馏的加工进度由各自的速率驱动。 */
-    public void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power) {
+    public void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power, boolean newWorldTick) {
         advanced = false;
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
@@ -68,7 +68,7 @@ public final class GraphMachine {
                   : GraphRecipes.usesMembrane(node) ? "membrane" : "filter";
         }
         if (towerRuntime != null) {
-            towerRuntime.collect(node.id(), tanks.get(GraphDefinition.IN), operation, power);
+            towerRuntime.collect(node.id(), tanks.get(GraphDefinition.IN), operation, power, newWorldTick);
             if (reason.equals("ready") && !towerRuntime.hasWorkingTemperature()) reason = "heat";
             return;
         }

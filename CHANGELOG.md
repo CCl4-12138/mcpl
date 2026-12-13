@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### English
+
+- Under time acceleration, graph capacity and downstream demand now use the same average multiplier as machine reports. Evaporation towers count all production within each world tick.
+
+### 中文
+
+- 时间加速下，流程图理论产能和下游需求与机器运行页使用相同的平均倍率。蒸馏塔本刻产出计入同一世界刻内的所有加工。
+
 ## 1.1.0
 
 ### English

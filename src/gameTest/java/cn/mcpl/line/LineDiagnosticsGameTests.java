@@ -348,6 +348,8 @@ public final class LineDiagnosticsGameTests {
         var second = new TowerFixture(2, 3, 1_000, 10_000, 10_000);
         putTower(towers, first);
         putTower(towers, second);
+        first.setTemperature(3000);
+        first.input().insert(10_000, false);
         helper.assertTrue(towers.attach(first.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
               && towers.attach(second.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater")
               && towers.power(first.id(), 1_000).equals("mcpl.ok.power") && towers.power(second.id(), 2_000).equals("mcpl.ok.power"),
@@ -374,6 +376,9 @@ public final class LineDiagnosticsGameTests {
 
         for (int i = 1; i < 32; i++) graph.tick(line, helper.getLevel());
         var accelerated = buildView(menu);
+        long produced = first.output().amount();
+        helper.assertTrue(produced > 0 && towers.snapshot().getCompound(0).getLong("produced") == produced
+              && accelerated.getLong("work_clock") == 3200, "Tower output or clock lost accelerated runs");
         var readings = accelerated.getCompound("graph_nodes");
         helper.assertTrue(accelerated.getInt("time_multiplier") == 32
               && accelerated.getLong("energy_used") == before - line.battery.stored()
@@ -388,6 +393,8 @@ public final class LineDiagnosticsGameTests {
         line.togglePause();
         line.battery.spend(line.battery.stored());
         graph.tick(line, helper.getLevel(), helper.getLevel().getGameTime() + 1);
+        helper.assertTrue(towers.snapshot().getCompound(0).getLong("produced") == first.output().amount() - produced,
+              "Tower production carried over to the next world tick");
         helper.assertTrue(graph.totalEnergyUsed() == 0 && graph.energyUsed(2) == 0 && graph.energyUsed(5) == 0,
               "Power requests with an empty battery must produce a zero reading");
         helper.succeed();
