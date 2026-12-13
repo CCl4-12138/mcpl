@@ -184,7 +184,7 @@ public final class GraphPanel {
                 var values = state.getCompound("ports").getCompound(port.id());
                 if (values.contains("nominal")) {
                     numeric = true;
-                    String rate = RateDisplay.theoretical(values.getLong("nominal"), port.material().medium(), false, menu.view());
+                    String rate = RateDisplay.theoretical(values, "nominal", port.material().medium(), false, menu.view());
                     // 先去掉单位前的空格，较宽的字体再按卡片宽度等比缩小。
                     caption = Component.literal(font.width(rate) > CARD_WIDTH - 6 ? rate.replace(" ", "") : rate);
                 }
@@ -290,7 +290,7 @@ public final class GraphPanel {
             tooltip.add(Component.translatable("mcpl.diagnostic.extracted", rateText(state.getLong("extracted"), medium)));
         } else if (input.contains("nominal") && !materialPending(menu, from, port)
               && !materialPending(menu, target, target.port(link.toPort()))) {
-            tooltip.add(Component.translatable("mcpl.diagnostic.demand", RateDisplay.theoretical(input.getLong("nominal"), medium, net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view())));
+            tooltip.add(Component.translatable("mcpl.diagnostic.demand", RateDisplay.theoretical(input, "nominal", medium, net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view())));
         }
         String reason = state.getString("reason");
         if (!reason.isEmpty() && !reason.equals("ready")) tooltip.add(reasonLabel(reason));
@@ -323,7 +323,7 @@ public final class GraphPanel {
             var numbers = Component.empty().append(rate < 0 ? Component.translatable("mcpl.graph.buffer_unlinked").withStyle(ChatFormatting.YELLOW)
                   : Component.literal(rateText(rate, medium)).withStyle(input ? ChatFormatting.AQUA : ChatFormatting.GREEN));
             numbers.append(Component.literal(" / " + (!pending && values.contains("nominal")
-                  ? RateDisplay.theoretical(values.getLong("nominal"), medium, net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view()) : "—")).withStyle(ChatFormatting.GRAY));
+                  ? RateDisplay.theoretical(values, "nominal", medium, net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view()) : "—")).withStyle(ChatFormatting.GRAY));
             if (!pending && values.getBoolean("blocked")) {
                 numbers.append("  ").append(Component.translatable(input ? "mcpl.tip.short" : "mcpl.tip.full").withStyle(ChatFormatting.RED));
             }
@@ -338,7 +338,7 @@ public final class GraphPanel {
 
     private static void appendDemand(LineMenu menu, List<Component> lines, net.minecraft.nbt.CompoundTag values, Port port) {
         if (values.contains("demand")) lines.add(Component.translatable("mcpl.diagnostic.demand",
-              RateDisplay.theoretical(values.getLong("demand"), port.material().medium(), net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view())).withStyle(ChatFormatting.GRAY));
+              RateDisplay.theoretical(values, "demand", port.material().medium(), net.minecraft.client.gui.screens.Screen.hasShiftDown(), menu.view())).withStyle(ChatFormatting.GRAY));
     }
 
     static Component priorityLabel(Link link) { return Component.translatable("mcpl.graph.link_priority", link.priority()); }

@@ -128,6 +128,8 @@ public final class TowerRuntime {
             entry.putDouble("temperature", tower.temperature());
             entry.putLong("power", tower.power);
             entry.putLong("supplied", tower.supplied);
+            entry.putLong("requested_tick", host.canRun() ? tower.requestedTick : 0);
+            entry.putLong("paid_tick", host.canRun() ? tower.paidTick : 0);
             entry.putBoolean("heater", tower.heater != null);
             entry.putDouble("transfer", tower.transfer);
             entry.putDouble("loss", tower.loss);
@@ -152,7 +154,7 @@ public final class TowerRuntime {
         for (var tower : bay.towers.values()) {
             tower.supplied = 0;
             // 同一世界刻可能被时间道具重复推进，跨刻才清零。每次单独计量以排除两次加工间的抽取。
-            if (newWorldTick) tower.produced = 0;
+            if (newWorldTick) tower.produced = tower.requestedTick = tower.paidTick = 0;
             tower.rate = TowerHeat.rate(tower.height, tower.temperature(), general.evaporationTempMultiplier.get());
             if (!host.canRun()) continue;
             long before = tower.output.amount();
@@ -161,6 +163,8 @@ public final class TowerRuntime {
             tower.produced += delta;
             advanced |= delta > 0 || tower.rate > 0 && tower.batch != null;
             if (tower.heater != null && tower.power > 0) {
+                // 按每次实际请求累计，不能用末次配置倒推本刻中途改过的功率。
+                tower.requestedTick += Math.min(Long.MAX_VALUE - tower.requestedTick, tower.power);
                 power.request(node, tower.id, 1, (int) tower.power, grant -> {
                     if (host.battery().spend(grant)) tower.supplied = grant;
                 });
@@ -196,6 +200,7 @@ public final class TowerRuntime {
         double ambient = HeatAPI.getAmbientTemp(level, host.position());
         for (var tower : bay.towers.values()) {
             double oldTower = tower.heat, oldHeater = tower.heaterHeat;
+            tower.paidTick += Math.min(Long.MAX_VALUE - tower.paidTick, tower.supplied);
             tower.applyHeat(ambient, general.evaporationHeatDissipation.get(), general.resistiveHeaterEfficiency.get());
             if (tower.heat != oldTower || tower.heaterHeat != oldHeater || tower.supplied != 0) host.setChanged();
         }

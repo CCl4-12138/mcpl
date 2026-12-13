@@ -52,7 +52,8 @@ final class LineTowerPanel {
     private List<CompoundTag> entries = List.of();
     private boolean overview, inherit, initialized, mixed;
     private int installed;
-    private long totalPower, produced, temperature;
+    private long totalPower, produced, temperature, paid, requested;
+    private boolean metered;
     private int selectedId;
     private int firstRow;
     private int assemblyHeight = TowerAssembly.MIN_HEIGHT;
@@ -174,10 +175,14 @@ final class LineTowerPanel {
             updateTank(output, false);
             mixed = false;
             installed = 0;
-            totalPower = produced = temperature = 0;
+            totalPower = produced = temperature = paid = requested = 0;
+            metered = !entries.isEmpty();
             for (var entry : entries) {
                 temperature += Math.round(entry.getDouble("temperature"));
-                produced += entry.getLong("produced");
+                produced += Math.min(Long.MAX_VALUE - produced, entry.getLong("produced"));
+                metered &= entry.contains("paid_tick") && entry.contains("requested_tick");
+                paid += Math.min(Long.MAX_VALUE - paid, entry.getLong("paid_tick"));
+                requested += Math.min(Long.MAX_VALUE - requested, entry.getLong("requested_tick"));
                 if (!entry.getBoolean("heater")) continue;
                 if (installed > 0 && totalPower != entry.getLong("power") * installed) mixed = true;
                 installed++;
@@ -319,8 +324,9 @@ final class LineTowerPanel {
         if (overview) {
             centered(graphics, font, label("installed", installed, entries.size()), 82, 54, 98);
             if (!entries.isEmpty()) centered(graphics, font, label("average", temperature / entries.size()), 82, 69, 98);
-            centered(graphics, font, label("total", totalPower), 82, 84, 98);
-            centered(graphics, font, Component.translatable("mcpl.tower.produced", produced), 82, 100, 96);
+            if (metered) drawPayment(graphics, font, 82, paid, requested);
+            else centered(graphics, font, label("total", LineDashboard.compactCount(totalPower)), 82, 84, 98);
+            centered(graphics, font, Component.translatable("mcpl.tower.produced", LineDashboard.compactCount(produced)), 82, 105, 96);
             centered(graphics, font, label(mixed ? "mixed" : "each"), 205, 74, 65);
             int draft = powerValue(powerField);
             centered(graphics, font, draft < 0 ? label("invalid") : label("estimate", LineDashboard.compactCount(installed * draft)), 205, 148, 68);
@@ -328,14 +334,22 @@ final class LineTowerPanel {
             centered(graphics, font, Component.translatable("mcpl.tower.empty"), 87, 87, 98);
         } else {
             centered(graphics, font, Component.literal(Math.round(current.getDouble("temperature")) + " K"), 87, 51, 90);
-            centered(graphics, font, Component.translatable(current.getBoolean("heater") ? "mcpl.tower.supplied" : "mcpl.tower.no_heater",
-                  current.getLong("supplied"), current.getLong("power")), 87, 84, 96);
-            centered(graphics, font, Component.translatable("mcpl.tower.produced", current.getLong("produced")), 48, 122, 80);
+            if (current.contains("paid_tick") && current.contains("requested_tick")) {
+                drawPayment(graphics, font, 87, current.getLong("paid_tick"), current.getLong("requested_tick"));
+            } else {
+                centered(graphics, font, label("supplied", current.getLong("supplied"), current.getLong("power")), 87, 84, 96);
+            }
+            centered(graphics, font, Component.translatable("mcpl.tower.produced", LineDashboard.compactCount(current.getLong("produced"))), 48, 122, 80);
         }
-        centered(graphics, font, LineDashboard.energyUsage(tankView().getLong("energy_used")), 126, 122, 82);
+        centered(graphics, font, LineDashboard.energyUsage(tankView().getLong("energy_used")), 126, 122, 76);
         centered(graphics, font, Component.translatable("mcpl.tower.count", entries.size(), TowerAssembly.MAX_PER_NODE), 205, 167, 72);
         String result = result();
         if (!result.isEmpty()) centered(graphics, font, Component.translatable(result), 86, 133, 156);
+    }
+
+    private static void drawPayment(GuiGraphics graphics, Font font, int x, long paid, long requested) {
+        centered(graphics, font, label("payment", LineDashboard.compactCount(paid)), x, 81, 96);
+        centered(graphics, font, label("requested", LineDashboard.compactCount(requested)), x, 92, 96);
     }
 
     private Component recipeLabel() {
@@ -355,8 +369,8 @@ final class LineTowerPanel {
     }
 
     private static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {
-        String label = font.plainSubstrByWidth(text.getString(), width);
-        graphics.drawString(font, label, x - font.width(label) / 2, y, TEXT, false);
+        // 长数值优先缩放，保留右端的单位。
+        LineMachinePanel.centered(graphics, font, text, x, y, width);
     }
 
     private static Component label(String key, Object... args) {

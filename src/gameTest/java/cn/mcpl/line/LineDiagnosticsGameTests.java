@@ -183,6 +183,8 @@ public final class LineDiagnosticsGameTests {
         long inputRate = Math.round(300.0 * 3 / MekDevices.itemProcessingPeriod(spec));
         long outputRate = Math.round(300.0 * 4 / MekDevices.itemProcessingPeriod(spec));
         helper.assertTrue(machine.getString("reason").equals("input")
+              && Math.abs(view.getCompound("1").getCompound("ports").getCompound("output").getDouble("demand_raw")
+                  - 9.0 / MekDevices.itemProcessingPeriod(spec)) < 1e-9
               && machine.getCompound("ports").getCompound("input").getLong("nominal") == inputRate
               && machine.getCompound("ports").getCompound("output").getLong("nominal") == outputRate
               && view.getCompound("1").getCompound("ports").getCompound("output").getLong("demand") == inputRate,
@@ -229,6 +231,19 @@ public final class LineDiagnosticsGameTests {
 
     @GameTest(template = "internal_test")
     public static void firstTickPowerAndAcceleratedWindow(GameTestHelper helper) {
+        var sample = new net.minecraft.nbt.CompoundTag();
+        var clock = new net.minecraft.nbt.CompoundTag();
+        clock.putLong("work_clock", 3200);
+        sample.putLong("nominal", 1);
+        helper.assertTrue(cn.mcpl.client.RateDisplay.forecast(sample, "nominal", clock) == 0.32, "Old snapshot fallback");
+        sample.putDouble("nominal_raw", 1.0 / 200);
+        helper.assertTrue(cn.mcpl.client.RateDisplay.forecast(sample, "nominal", clock) == 0.16, "Rounded before scaling");
+        sample.putDouble("nominal_raw", 1.0 / 250);
+        helper.assertTrue(cn.mcpl.client.RateDisplay.estimate(cn.mcpl.client.RateDisplay.forecast(sample, "nominal", clock), false)
+              .equals("0.13"), "Lost slow production");
+        clock.putLong("work_clock", 1650);
+        sample.putDouble("demand_raw", 100);
+        helper.assertTrue(cn.mcpl.client.RateDisplay.forecast(sample, "demand", clock) == 1650, "Average clock ignored");
         var flow = new cn.mcpl.line.diagnostics.FlowWindow();
         for (int i = 0; i < 32; i++) flow.sample(1, 0);
         helper.assertTrue(flow.rate() == 3200, "Missing first accelerated tick");
@@ -324,6 +339,28 @@ public final class LineDiagnosticsGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void acceleratedHeaterKeepsEarlyPayments(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        line.importBlueprint(LineBlueprint.builtin("fusion_fuel"));
+        var towers = line.graph.nodes.get(5).towers();
+        var tower = new TowerFixture(1, 3, 1_000, 10_000, 10_000);
+        putTower(towers, tower);
+        towers.attach(1, new ItemStack(Type.HEATER.item()));
+        towers.power(1, 100);
+        line.battery.spend(line.battery.stored());
+        line.battery.add(1_000, false);
+        for (int i = 0; i < 32; i++) line.graph.tick(line, helper.getLevel(), 42);
+        var reading = towers.snapshot().getCompound(0);
+        helper.assertTrue(reading.getLong("requested_tick") == 3_200 && reading.getLong("paid_tick") == 1_000
+              && line.graph.energyUsed(5) == 1_000 && tower.supplied() == 0, "Last unpaid run masked earlier payments");
+        line.togglePause();
+        helper.assertTrue(towers.snapshot().getCompound(0).getLong("paid_tick") == 0, "Paused heater still shows power");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void instantaneousPowerReportsActualDebitsPerNode(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
@@ -376,6 +413,9 @@ public final class LineDiagnosticsGameTests {
 
         for (int i = 1; i < 32; i++) graph.tick(line, helper.getLevel());
         var accelerated = buildView(menu);
+        var towerView = towers.snapshot().getCompound(0);
+        helper.assertTrue(towerView.getLong("paid_tick") == 32_000 && towerView.getLong("requested_tick") == 32_000
+              && first.supplied() == 1_000, "Heater meter changed the single-run heat input");
         long produced = first.output().amount();
         helper.assertTrue(produced > 0 && towers.snapshot().getCompound(0).getLong("produced") == produced
               && accelerated.getLong("work_clock") == 3200, "Tower output or clock lost accelerated runs");
@@ -395,6 +435,7 @@ public final class LineDiagnosticsGameTests {
         graph.tick(line, helper.getLevel(), helper.getLevel().getGameTime() + 1);
         helper.assertTrue(towers.snapshot().getCompound(0).getLong("produced") == first.output().amount() - produced,
               "Tower production carried over to the next world tick");
+        helper.assertTrue(towers.snapshot().getCompound(0).getLong("paid_tick") == 0, "Stale heater payment");
         helper.assertTrue(graph.totalEnergyUsed() == 0 && graph.energyUsed(2) == 0 && graph.energyUsed(5) == 0,
               "Power requests with an empty battery must produce a zero reading");
         helper.succeed();

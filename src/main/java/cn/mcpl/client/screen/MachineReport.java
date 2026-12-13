@@ -126,8 +126,7 @@ final class MachineReport {
                 if (!machine.portEnabled(port.id()) || port.discard()) continue;
                 var data = ports.getCompound(port.id());
                 var medium = port.material().medium();
-                var theoretical = multiplier() == 1 ? RateDisplay.measured(data.getLong("nominal"), true)
-                      : RateDisplay.estimate(data.getLong("nominal") / 100.0 * multiplier(), true);
+                var theoretical = RateDisplay.estimate(RateDisplay.forecast(data, "nominal", node.menu().view()), true);
                 lines.add(Component.literal(port.input() ? "↓ " : "↑ ").append(GraphPanel.materialLabel(node.menu(), machine, port))
                       .append("  " + RateDisplay.measured(data.getLong("actual"), true) + " / " + theoretical
                             + (medium == cn.mcpl.graph.GraphMaterial.Medium.ITEM ? "/t" : " mB/t")));
@@ -175,12 +174,12 @@ final class MachineReport {
             if (!machine.portEnabled(port.id()) || port.discard()) continue;
             var data = ports.getCompound(port.id());
             double actual = data.getLong("actual") / 100.0;
-            double nominal = data.getLong("nominal") / 100.0 * multiplier();
+            double nominal = RateDisplay.forecast(data, "nominal", node.menu().view());
             label(g, f, Component.literal(port.input() ? "↓ " : "↑ ").append(GraphPanel.materialLabel(node.menu(), machine, port)), 9, y, 72);
             String rates = RateDisplay.measured(data.getLong("actual"), false) + " / " + RateDisplay.estimate(nominal, false)
                   + (port.material().medium() == cn.mcpl.graph.GraphMaterial.Medium.ITEM ? "/t" : " mB/t");
             label(g, f, Component.literal(f.width(rates) > 109 ? rates.replace(" ", "") : rates), 82, y, 109);
-            label(g, f, Component.literal(!port.input() && nominal > 0 ? Math.round(100 * actual / nominal) + "%" : "—"), 194, y, 37);
+            label(g, f, Component.literal(!port.input() && nominal > 0 && node.menu().view().getLong("work_clock") > 0 ? Math.round(100 * actual / nominal) + "%" : "—"), 194, y, 37);
             y += 11;
         }
         label(g, f, Component.translatable("mcpl.run.cost", total(null, Map.of(), false)), 9, 126, 222);

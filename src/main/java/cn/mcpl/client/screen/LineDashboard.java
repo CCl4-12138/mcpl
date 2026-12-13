@@ -194,8 +194,10 @@ final class LineDashboard {
     static List<Component> energyTooltip(CompoundTag view) {
         var usage = energyUsage(view.getLong("energy_used"));
         int multiplier = view.getInt("time_multiplier");
-        return multiplier > 1 ? List.of(energyLabel(view), usage, Component.translatable("mcpl.energy.multiplier", multiplier))
-              : List.of(energyLabel(view), usage);
+        long average = view.getLong("work_clock");
+        if (multiplier <= 1 && average <= 100) return List.of(energyLabel(view), usage);
+        return List.of(energyLabel(view), usage, Component.translatable("mcpl.energy.multiplier", multiplier),
+              Component.translatable("mcpl.energy.average_clock", cn.mcpl.client.RateDisplay.measured(average, true)));
     }
 
     static Component energyLabel(CompoundTag view) {

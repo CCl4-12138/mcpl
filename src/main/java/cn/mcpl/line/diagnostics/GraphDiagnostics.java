@@ -35,6 +35,8 @@ public final class GraphDiagnostics {
                 var estimate = estimates.get(port.id());
                 var state = new CompoundTag();
                 if (estimate != null && estimate.checked()) {
+                    // 保留协议 31 的百分之一字段，另传未舍入的每次运行量，供新界面先换算再显示。
+                    state.putDouble("nominal_raw", estimate.rate());
                     state.putLong("nominal", Math.round(estimate.rate() * 100));
                     state.putBoolean("blocked", running && !estimate.fits());
                 }
@@ -75,6 +77,7 @@ public final class GraphDiagnostics {
             if (!graph.definition().linkEnabled(link) || graph.node(link.to()).definition().kind() != Kind.MACHINE) continue;
             var from = port(view, link.from(), link.fromPort());
             var to = port(view, link.to(), link.toPort());
+            from.putDouble("demand_raw", from.getDouble("demand_raw") + to.getDouble("nominal_raw"));
             long nominal = to.getLong("nominal");
             from.putLong("demand", from.getLong("demand") + nominal);
         }

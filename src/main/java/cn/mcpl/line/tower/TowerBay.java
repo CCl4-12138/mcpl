@@ -51,6 +51,8 @@ final class TowerBay {
         double loss;
         double rate;
         long produced;
+        // 仅用于菜单，不保存。supplied 仍只参与当次传热。
+        long requestedTick, paidTick;
         Batch batch;
 
         Tower(int id, int height, double heatCapacity, long inputCapacity, long outputCapacity) {
