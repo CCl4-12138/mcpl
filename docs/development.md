@@ -179,7 +179,7 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 
 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 在格式 12 图数据的副本上转换设备字段，由 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 统一解码。无法恢复的控制器冻结并保留原始数据。成功加载后再次保存才写入格式 13。旧版无法读取格式 13。蓝图仍为格式 5。
 
-`runGameTestServer` 读取 [v1.0.0](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)（`50dc2ce`）的首发样本，以及 [v1.0.1](../src/gameTest/resources/fixtures/mcpl/v1.0.1/)（`ace02c1`）重存的方块及打包物品，复用首发蓝图。另有一份由 v1.0.1 在 Unleashed 附属环境生成的混装样本。
+`runGameTestServer` 读取 [v1.0.0](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)（`50dc2ce`）的首发样本，以及 [v1.0.1](../src/gameTest/resources/fixtures/mcpl/v1.0.1/)（`ace02c1`）重存的方块及打包物品，复用首发蓝图。另有一份由 v1.0.1 在 Unleashed 附属环境生成的混装样本。[v1.1.0 样本](../src/gameTest/resources/fixtures/mcpl/v1.1.0/)由发布标签 `33fe56f` 载入 v1.0.1 的设备和双塔场景后重新保存方块、生成打包物品并导出蓝图，用于验证格式 13 的读写往返。
 
 - `addons.nbt` 检查先进泵及其待分配升级、普通与大型电解器混装、库存和取回。无附属时验证冻结后原样保存。
 - `devices.nbt` 检查普通设备和工厂混装、已装与待应用升级、加工库存与批次、工厂转级和电量。

@@ -43,6 +43,11 @@ public final class CompatibilityGameTests {
         verifyDevices(helper, "v1.0.1");
     }
 
+    @GameTest(template = "internal_test")
+    public static void release110DevicesRestores(GameTestHelper helper) throws IOException {
+        verifyDevices(helper, "v1.1.0");
+    }
+
     private static void verifyDevices(GameTestHelper helper, String release) throws IOException {
         verifyReleaseFixture(helper, release + "/devices.nbt", (line, label) -> {
             var crusher = inspectNode(line, 4);
@@ -70,6 +75,11 @@ public final class CompatibilityGameTests {
     @GameTest(template = "internal_test")
     public static void release101TowersRestores(GameTestHelper helper) throws IOException {
         verifyTowers(helper, "v1.0.1");
+    }
+
+    @GameTest(template = "internal_test")
+    public static void release110TowersRestores(GameTestHelper helper) throws IOException {
+        verifyTowers(helper, "v1.1.0");
     }
 
     private static void verifyTowers(GameTestHelper helper, String release) throws IOException {
@@ -133,8 +143,10 @@ public final class CompatibilityGameTests {
 
             var reloaded = placeController(helper, new BlockPos(2, 1, 1));
             var current = placed.saveWithFullMetadata(registry);
-            helper.assertTrue(fixture.getCompound("block").getCompound("mcpl_state").getInt("version") == 12
-                  && current.getCompound("mcpl_state").getInt("version") == 13, "Expected format 12 to 13 migration");
+            // 1.1.0 样本由发布标签重存 1.0.1 的同一场景，验证格式 13 自身的往返。
+            int originalFormat = file.startsWith("v1.1.0/") ? 13 : 12;
+            helper.assertTrue(fixture.getCompound("block").getCompound("mcpl_state").getInt("version") == originalFormat
+                  && current.getCompound("mcpl_state").getInt("version") == 13, "Unexpected controller format during release round trip");
             reloaded.loadWithComponents(current, registry);
             verifyRestored(helper, reloaded, "saving and loading again", verify);
 
