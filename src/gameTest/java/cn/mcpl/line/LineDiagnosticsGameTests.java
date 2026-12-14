@@ -33,6 +33,35 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class LineDiagnosticsGameTests {
     private LineDiagnosticsGameTests() {}
 
+    /** 乙烯缺氢时跨到氧气支路，不能把正常供水或下一批需求判为故障。 */
+    @GameTest(template = "internal_test")
+    public static void traceEtheneOutlet(GameTestHelper helper) {
+        var graph = LineBlueprint.builtin("ethene").graph();
+        var states = new net.minecraft.nbt.CompoundTag();
+        var blocked = new net.minecraft.nbt.CompoundTag();
+        blocked.putBoolean("blocked", true);
+        for (int id : new int[]{3, 5, 6, 8}) {
+            var state = new net.minecraft.nbt.CompoundTag();
+            var ports = new net.minecraft.nbt.CompoundTag();
+            ports.put(id == 3 ? "secondary" : "second_input", blocked);
+            state.put("ports", ports);
+            state.putString("reason", switch (id) {
+                case 3 -> "output";
+                case 5 -> "input";
+                case 8 -> "extraction";
+                default -> "";
+            });
+            states.put(Integer.toString(id), state);
+        }
+        var trace = cn.mcpl.graph.OutletTrace.find(graph, states, 6);
+        helper.assertTrue(trace.links().size() == 3 && trace.stops().equals(java.util.Set.of(3, 5, 8)), "Trace oxygen");
+        states.getCompound("5").putString("reason", "running");
+        helper.assertTrue(cn.mcpl.graph.OutletTrace.find(graph, states, 6).stops().isEmpty(), "Ignore next batch");
+        states.getCompound("6").putString("reason", "extraction");
+        helper.assertTrue(cn.mcpl.graph.OutletTrace.find(graph, states, 6).links().isEmpty(), "Full outlet stops trace");
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test")
     public static void profileFullGraphAndMenu(GameTestHelper helper) {
         withDeviceLimits(64, McplConfig.HARD_CONTROLLER_DEVICE_LIMIT, () -> profileMaximumGraph(helper));

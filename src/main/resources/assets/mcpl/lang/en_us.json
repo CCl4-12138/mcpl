@@ -7,7 +7,7 @@
   "mcpl.tip.inputs": "Inputs · Avg in / Required",
   "mcpl.tower.mixed": "Mixed J/run",
   "mcpl.graph.priority_help": "Higher priorities go first. Equal priorities share available supply.",
-  "mcpl.views.help": "Cycle views. Transfer shows actual movement, capacity shows theoretical primary output. Hover to highlight neighbors.",
+  "mcpl.views.help": "Cycle views. Transfer shows actual movement, capacity shows theoretical primary output. In Diagnostics, click an outlet to toggle tracing. Blue lines show the path, red borders mark constraints. Shift-click for storage.",
   "mcpl.views.simple": "Simple",
   "mcpl.views.diagnostic": "Diagnostics",
   "mcpl.views.capacity": "Capacity",

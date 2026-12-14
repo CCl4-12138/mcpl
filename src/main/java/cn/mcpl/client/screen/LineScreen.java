@@ -83,6 +83,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineMachinePanel machine;
     private final LineTowerPanel towers;
     private GraphEditor editor;
+    private int tracedOutlet = -1;
     private GraphPanel.Mode flowMode = GraphPanel.Mode.FLOW;
     private MekanismButton flowEditButton;
     private MekanismButton pauseButton;
@@ -181,6 +182,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             });
             flowEditButton.active = canEditGraph();
             addNativeControl(flowMode.key(), "mcpl.views.help", 175, 10, 67, () -> {
+                tracedOutlet = -1;
                 flowMode = flowMode.next();
                 openPage(Page.FLOW);
             });
@@ -325,6 +327,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         }
         if (page == Page.FLOW && button == 0 && !menu.graphDefinition().nodes().isEmpty()) {
             var node = GraphPanel.hit(menu.graphDefinition(), x - leftPos, y - topPos);
+            if (flowMode == GraphPanel.Mode.DIAGNOSTIC && !hasShiftDown()) {
+                if (node != null && node.kind() == GraphDefinition.Kind.OUTPUT) {
+                    tracedOutlet = tracedOutlet == node.id() ? -1 : node.id();
+                    return true;
+                }
+                if (node == null) tracedOutlet = -1;
+            }
             if (node != null && node.kind() == GraphDefinition.Kind.MACHINE) {
                 if (node.machine() == GraphDefinition.Machine.EVAPORATING) {
                     selectedGraphTower = node;
@@ -439,7 +448,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             return;
         }
         if (page == Page.FLOW) {
-            GraphPanel.draw(graphics, font, menu, leftPos, topPos, x, y, flowMode);
+            GraphPanel.draw(graphics, font, menu, leftPos, topPos, x, y, flowMode, tracedOutlet);
             return;
         }
         if (page == Page.MACHINE) {

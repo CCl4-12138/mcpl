@@ -11,6 +11,7 @@ import cn.mcpl.client.RateDisplay;
 import cn.mcpl.client.graph.GraphLayout.PortPin;
 import cn.mcpl.client.graph.GraphLayout.Segment;
 import cn.mcpl.graph.GraphDefinition;
+import cn.mcpl.graph.OutletTrace;
 import cn.mcpl.graph.GraphDefinition.Kind;
 import cn.mcpl.graph.GraphDefinition.Link;
 import cn.mcpl.graph.GraphDefinition.Node;
@@ -59,13 +60,13 @@ public final class GraphPanel {
         public String key() { return "mcpl.views." + name().toLowerCase(Locale.ROOT); }
     }
 
-    public static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY, Mode mode) {
+    public static void draw(GuiGraphics graphics, Font font, LineMenu menu, int leftPos, int topPos, int mouseX, int mouseY, Mode mode, int outlet) {
         var graph = menu.graphDefinition();
         graphics.fill(LEFT, TOP, RIGHT, BOTTOM, 0xffa5a5a5);
         // 即使绘制坐标已平移到界面内，裁剪区域仍要使用屏幕坐标。
         graphics.enableScissor(leftPos + LEFT, topPos + TOP, leftPos + RIGHT, topPos + BOTTOM);
         try {
-            drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos, mode);
+            drawContents(graphics, font, menu, graph, mouseX - leftPos, mouseY - topPos, mode, outlet);
         } finally {
             graphics.disableScissor();
         }
@@ -138,7 +139,9 @@ public final class GraphPanel {
         return "mcpl.graph.status_no_match".equals(detail) ? 0xffa93228 : 0xffac651c;
     }
 
-    private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY, Mode mode) {
+    private static void drawContents(GuiGraphics graphics, Font font, LineMenu menu, GraphDefinition graph, int mouseX, int mouseY, Mode mode, int outlet) {
+        var trace = mode == Mode.DIAGNOSTIC && outlet >= 0
+              ? OutletTrace.find(graph, menu.view().getCompound("graph_diagnostics"), outlet) : OutletTrace.NONE;
         Node focus = hit(graph, mouseX, mouseY);
         var adjacent = new java.util.HashSet<Integer>();
         long[] rates = menu.view().getLongArray("graph_flows");
@@ -155,7 +158,8 @@ public final class GraphPanel {
                 paintDashed(graphics, segments, 0xff858585);
                 continue;
             }
-            if (focus != null && (focus.id() == link.from() || focus.id() == link.to())) {
+            if (trace != OutletTrace.NONE ? trace.links().contains(link)
+                  : focus != null && (focus.id() == link.from() || focus.id() == link.to())) {
                 color = 0xff146caf;
                 adjacent.add(link.from());
                 adjacent.add(link.to());
@@ -191,6 +195,10 @@ public final class GraphPanel {
             }
             drawCard(graphics, font, node, focus == node ? 0xffe5e5e5 : adjacent.contains(node.id()) ? 0xffc2dae6 : 0xffc4c4c4,
                   rejected ? problemColor(detail) : blocked(menu, node) ? BLOCKED : IDLE, caption, numeric);
+            if (trace.stops().contains(node.id()) || node.id() == outlet) {
+                graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT,
+                      trace.stops().contains(node.id()) ? 0xffb63818 : 0xff146caf);
+            }
             if (rejected) {
                 var pin = GraphLayout.pin(node, state.getString("feed_port"));
                 if (pin != null) graphics.fill(pin.x() - 2, pin.y() - 2, pin.x() + 3, pin.y() + 3, problemColor(detail));
