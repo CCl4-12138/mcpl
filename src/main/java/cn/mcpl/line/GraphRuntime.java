@@ -7,6 +7,7 @@ import cn.mcpl.line.processing.NodeStorage;
 import cn.mcpl.line.processing.GraphMachine;
 import cn.mcpl.line.processing.ItemMachineRuntime;
 import cn.mcpl.line.processing.NodeState;
+import cn.mcpl.core.LimitWindow;
 import cn.mcpl.line.diagnostics.ProductionMeter;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.device.FactoryInstallers;
@@ -121,7 +122,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
             }
             // 配方和端口都兼容时直接复用运行对象，原库存、加工进度和产物预留会一起保留。
             if (!node.external() && !modeChanged && sameStores && old.execution().recipe().equals(execution.recipe())) {
-                nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.storage(), old.machine(), old.processor()));
+                nodes.put(node.id(), new NodeState(node, execution, old.tanks(), old.storage(), old.machine(), old.processor(), new LimitWindow()));
                 continue;
             }
             if (retain) requireRetuneReady(old, node, sameStores);
@@ -150,7 +151,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
             var machine = itemMachine ? new ItemMachineRuntime(host.processingHost(), devices, node.id(), node.machine(),
                   execution.recipe().isEmpty() ? null : ResourceLocation.parse(execution.recipe()), node.inputItem(),
                   node.outputItem(), tanks.get(GraphDefinition.IN), tanks.get(GraphDefinition.OUT), retain ? old.machine() : null) : null;
-            nodes.put(node.id(), new NodeState(node, execution, tanks, storage, machine, processor));
+            nodes.put(node.id(), new NodeState(node, execution, tanks, storage, machine, processor, new LimitWindow()));
         }
         meters = nodes.values().stream().filter(n -> n.devices() != null && n.towers() == null)
               .map(ProductionMeter::new).toList();
@@ -360,6 +361,11 @@ final class GraphRuntime implements GraphDiagnostics.Source {
             outlet.extracted = 0;
         }
         for (var node : processors) node.processor().finish(level);
+        // 在全部设备结算之后采样，避免额外解析配方或生成整图菜单快照。
+        boolean running = host.canRun();
+        for (var node : nodes.values()) if (!node.definition().external()) {
+            node.sampleLimits(elapsed, running, powerLimited(node.definition().id()));
+        }
         for (var node : nodes.values()) if (node.advanced()) {
             hadWork = true;
             break;

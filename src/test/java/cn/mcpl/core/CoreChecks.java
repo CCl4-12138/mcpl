@@ -6,6 +6,7 @@ import java.util.List;
 /** 不启动游戏即可检查加工、库存预留和能源调度的核心约束。 */
 public final class CoreChecks {
     public static void main(String[] args) {
+        checkLimits();
         Tank water = new Tank(100);
         Tank gas = new Tank(16);
         Tank oxygen = new Tank(10);
@@ -44,6 +45,23 @@ public final class CoreChecks {
         } catch (IllegalArgumentException expected) {
             // 非法配置必须在构造阶段拦截，不能等到操作库存时才失败。
         }
+    }
+
+    /** 同刻各原因取并集，暂停只推动窗口，时间跳变不能复用旧数据。 */
+    private static void checkLimits() {
+        var window = new LimitWindow();
+        window.sample(1, true, LimitWindow.INPUT);
+        for (int i = 0; i < 32; i++) window.sample(0, true, LimitWindow.POWER | LimitWindow.OUTPUT);
+        window.sample(1, false, LimitWindow.INPUT);
+        window.sample(98, true, 0);
+        check(java.util.Arrays.equals(window.counts(), new int[]{2, 1, 1, 1}), "Repeated or paused tick counted");
+        window.sample(1, true, LimitWindow.INPUT);
+        check(java.util.Arrays.equals(window.counts(), new int[]{2, 1, 0, 0}), "Old limits did not expire");
+        window.sample(100, false, 0);
+        check(window.counts()[0] == 0, "Gap retained old samples");
+        window.sample(1, true, LimitWindow.INPUT);
+        window.sample(-1, true, LimitWindow.POWER);
+        check(java.util.Arrays.equals(window.counts(), new int[]{1, 0, 0, 1}), "Time reversal retained samples");
     }
 
     private static void checkPartialBatch() {

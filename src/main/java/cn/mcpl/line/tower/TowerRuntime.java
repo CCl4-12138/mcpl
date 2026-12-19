@@ -5,6 +5,7 @@ import cn.mcpl.core.Batch;
 import cn.mcpl.core.Battery;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
+import cn.mcpl.core.LimitWindow;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.TankDistributor;
 import cn.mcpl.core.TowerHeat;
@@ -42,6 +43,9 @@ public final class TowerRuntime {
     }
 
     private final Host host;
+    private int materialLimits;
+    public int materialLimits() { return materialLimits; }
+
     private boolean advanced;
 
     /** 仅计实际蒸馏进度，加热器耗电本身不代表发生加工。 */
@@ -148,6 +152,7 @@ public final class TowerRuntime {
     public void collect(int node, Tank input, @Nullable Operation operation, LinePower power, boolean newWorldTick) {
         var general = MekanismConfig.general;
         advanced = false;
+        materialLimits = 0;
         var inlet = ((TowerInputs) input).pending();
         if (host.canRun() && operation != null && feed.distribute(inlet,
               bay.towers.values().stream().map(tower -> tower.input).toList(), inlet.amount()) > 0) host.setChanged();
@@ -182,6 +187,8 @@ public final class TowerRuntime {
         } else if (operation != null) {
             Process process = Work.pair(tower.input, operation.inputs().get(GraphDefinition.IN),
                   tower.output, operation.outputs().get(GraphDefinition.OUT));
+            if (tower.input.amount() < process.inputs().get(tower.input)) materialLimits |= LimitWindow.INPUT;
+            if (tower.output.space() < process.outputs().get(tower.output)) materialLimits |= LimitWindow.OUTPUT;
             if (tower.rate >= 1) {
                 long count = process.limit(Work.operations(tower.rate, 1));
                 if (count > 0 && process.execute(count, 0, host.battery())) host.setChanged();

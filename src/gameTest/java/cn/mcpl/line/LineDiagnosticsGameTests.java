@@ -299,6 +299,13 @@ public final class LineDiagnosticsGameTests {
         helper.assertTrue(node.input().amount() == 0 && node.output().reserved() == 8 && line.battery.stored() == 0
               && line.graph.diagnostics(line).getCompound("2").getString("reason").equals("power_limited"),
               "Partial first tick lost its power warning or reservation");
+        for (int repeat = 1; repeat < 32; repeat++) line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(java.util.Arrays.equals(line.graph.diagnostics(line).getCompound("2").getIntArray("limits"),
+              new int[]{1, 0, 0, 1}), "Accelerated unpowered batch double-counted or blamed next input");
+        line.togglePause();
+        line.graph.tick(line, helper.getLevel(), helper.getLevel().getGameTime() + 100);
+        helper.assertTrue(java.util.Arrays.equals(line.graph.diagnostics(line).getCompound("2").getIntArray("limits"),
+              new int[4]), "Paused ticks did not expire the historical power limit");
         helper.succeed();
     }
 

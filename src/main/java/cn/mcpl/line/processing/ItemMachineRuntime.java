@@ -6,6 +6,7 @@ import cn.mcpl.line.device.FactoryInstallers;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.Process;
+import cn.mcpl.core.LimitWindow;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition.Machine;
@@ -35,6 +36,9 @@ public final class ItemMachineRuntime {
     private final @Nullable ResourceLocation recipeId;
     private final ItemStack inputItem;
     // 只有完成扣料交付或推进在制进度才置位，零耗电加工也算实际运行。
+    private int materialLimits;
+    public int materialLimits() { return materialLimits; }
+
     private boolean advanced;
     private final ItemStack outputItem;
 
@@ -91,9 +95,14 @@ public final class ItemMachineRuntime {
 
     public void collect(Level level, LinePower power) {
         advanced = false;
+        materialLimits = 0;
         installers.tick();
         if (!host.canRun()) return;
         Process recipe = recipe(level);
+        if (recipe != null && !devices.groups().isEmpty()) {
+            if (input.amount() < recipe.inputs().get(input)) materialLimits |= LimitWindow.INPUT;
+            if (output.space() < recipe.outputs().get(output)) materialLimits |= LimitWindow.OUTPUT;
+        }
         for (DeviceBay.Group group : devices.groups()) {
             if (devices.waitingForMaintenance(group) || installers.holds(group)) continue;
             try {

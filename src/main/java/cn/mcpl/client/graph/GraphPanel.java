@@ -234,7 +234,7 @@ public final class GraphPanel {
         return RateDisplay.material(rate, medium, net.minecraft.client.gui.screens.Screen.hasShiftDown());
     }
 
-    public static void diagnosticsTooltip(GuiGraphics graphics, Font font, LineMenu menu, int left, int top, int mouseX, int mouseY) {
+    public static void diagnosticsTooltip(GuiGraphics graphics, Font font, LineMenu menu, int left, int top, int mouseX, int mouseY, Mode mode) {
         var graph = menu.graphDefinition();
         int x = mouseX - left;
         int y = mouseY - top;
@@ -258,6 +258,7 @@ public final class GraphPanel {
             }
             String reason = state.getString("reason");
             if (!reason.isEmpty()) tooltip.add(reasonLabel(reason));
+            if (mode == Mode.DIAGNOSTIC) appendLimits(tooltip, node, state, reason);
             if (state.getBoolean("also_power")) tooltip.add(reasonLabel("power"));
             String next = state.getString("next");
             if (!next.isEmpty()) tooltip.add(Component.translatable("mcpl.next." + next).withStyle(ChatFormatting.YELLOW));
@@ -273,7 +274,11 @@ public final class GraphPanel {
             }
             if (node.kind() == GraphDefinition.Kind.OUTPUT) tooltip.add(Component.translatable("mcpl.diagnostic.extracted",
                   rateText(state.getLong("extracted"), node.externalPort().material().medium())));
-            graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+            if (mode == Mode.DIAGNOSTIC) {
+                var wrapped = new ArrayList<net.minecraft.util.FormattedCharSequence>();
+                for (var line : tooltip) wrapped.addAll(font.split(line, width));
+                graphics.renderTooltip(font, wrapped, mouseX, mouseY);
+            } else graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
             return;
         }
         var link = GraphLayout.linkAt(graph.nodes(), graph.links(), x, y);
@@ -303,6 +308,24 @@ public final class GraphPanel {
         String reason = state.getString("reason");
         if (!reason.isEmpty() && !reason.equals("ready")) tooltip.add(reasonLabel(reason));
         graphics.renderComponentTooltip(font, tooltip, mouseX, mouseY);
+    }
+
+    /** 旧服务端没有历史字段时仅提示当前原因。近期记录不能用来推断当前停机。 */
+    private static void appendLimits(List<Component> lines, Node node, net.minecraft.nbt.CompoundTag state, String reason) {
+        int[] counts = state.getIntArray("limits");
+        if (counts.length == 4 && counts[0] > 0) {
+            lines.add(Component.translatable("mcpl.limits.window", counts[0]).withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable("mcpl.limits.counts", counts[1], counts[2], counts[3]).withStyle(ChatFormatting.AQUA));
+        }
+        String hint = switch (reason) {
+            case "power", "power_limited" -> "power";
+            case "input" -> node.external() ? "supply" : node.waitingForMaterial() ? "recipe" : "input";
+            case "running", "ready" -> counts.length == 4 && counts[3] > 0 ? "power" : "";
+            case "output", "extraction", "sun", "heat", "recipe" -> reason;
+            default -> "";
+        };
+        if (!hint.isEmpty()) lines.add(Component.translatable("mcpl.limits." + hint, node.powerPriority())
+              .withStyle(ChatFormatting.YELLOW));
     }
 
     private static Component reasonLabel(String reason) {

@@ -61,6 +61,7 @@ public final class GraphDiagnostics {
                 boolean alsoPower = running && !node.advanced() && (missing || full)
                       && !reason.equals("power") && !reason.equals("maintenance") && shortOfPower(node, level, energy);
                 // 保持字段集合稳定，限制消失时也能用差量清空旧值。
+                diagnostics.putIntArray("limits", node.history().counts());
                 diagnostics.putString("next", next);
                 diagnostics.putBoolean("also_power", alsoPower);
             }

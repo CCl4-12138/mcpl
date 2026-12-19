@@ -4,6 +4,7 @@ import cn.mcpl.machine.ProcessingHost;
 import cn.mcpl.core.Batch;
 import cn.mcpl.core.LinePower;
 import cn.mcpl.core.Process;
+import cn.mcpl.core.LimitWindow;
 import cn.mcpl.core.Tank;
 import cn.mcpl.core.Work;
 import cn.mcpl.graph.GraphDefinition.Machine;
@@ -34,6 +35,9 @@ public final class GraphMachine {
     private final @Nullable TowerRuntime towerRuntime;
     final FactoryInstallers installers;
     // 只有完成扣料交付或推进在制进度才置位，零耗电加工也算实际运行。
+    private int materialLimits;
+    public int materialLimits() { return materialLimits; }
+
     private boolean advanced;
     private String reason = "machine";
 
@@ -61,6 +65,7 @@ public final class GraphMachine {
     /** 更新节点诊断并提交本轮供电请求。太阳能活化与蒸馏的加工进度由各自的速率驱动。 */
     public void collect(Node node, Map<String, Tank> tanks, Level level, LinePower power, boolean newWorldTick) {
         advanced = false;
+        materialLimits = 0;
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
         if (reason.equals("ready") && !acceptsInput(node)) {
@@ -69,7 +74,12 @@ public final class GraphMachine {
         }
         if (towerRuntime != null) {
             towerRuntime.collect(node.id(), tanks.get(GraphDefinition.IN), operation, power, newWorldTick);
-            if (reason.equals("ready") && !towerRuntime.hasWorkingTemperature()) reason = "heat";
+            if (reason.equals("ready")) {
+                materialLimits = towerRuntime.materialLimits();
+                if (!towerRuntime.hasWorkingTemperature()) reason = "heat";
+                else if ((materialLimits & LimitWindow.INPUT) != 0) reason = "input";
+                else if ((materialLimits & LimitWindow.OUTPUT) != 0) reason = "output";
+            }
             return;
         }
         devices.finishMaintenance();
@@ -96,7 +106,10 @@ public final class GraphMachine {
 
     private void queuePump(Node node, DeviceBay.Group group, GraphRecipes.Operation operation, Map<String, Tank> tanks, LinePower power) {
         if (GraphRecipes.isHeavyWaterPump(node) && tanks.get(GraphDefinition.IN).amount() == 0) {
-            if (reason.equals("ready")) reason = "input";
+            if (reason.equals("ready")) {
+                materialLimits |= LimitWindow.INPUT;
+                reason = "input";
+            }
             return;
         }
         if (group.batch() != null) {
@@ -224,9 +237,16 @@ public final class GraphMachine {
         }
     }
 
-    private static String processReason(Process process) {
-        if (process.inputs().entrySet().stream().anyMatch(entry -> entry.getKey().amount() < entry.getValue())) return "input";
-        if (process.outputs().entrySet().stream().anyMatch(entry -> entry.getKey().space() < entry.getValue())) return "output";
+    private String processReason(Process process) {
+        // 两侧同时受限时分别计数，主状态仍沿用缺料优先的顺序。
+        for (var entry : process.inputs().entrySet()) {
+            if (entry.getKey().amount() < entry.getValue()) materialLimits |= LimitWindow.INPUT;
+        }
+        for (var entry : process.outputs().entrySet()) {
+            if (entry.getKey().space() < entry.getValue()) materialLimits |= LimitWindow.OUTPUT;
+        }
+        if ((materialLimits & LimitWindow.INPUT) != 0) return "input";
+        if ((materialLimits & LimitWindow.OUTPUT) != 0) return "output";
         return "ready";
     }
 

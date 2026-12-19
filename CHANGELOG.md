@@ -4,6 +4,7 @@
 
 ### English
 
+- Hover over a machine in Diagnostics for troubleshooting tips and counts of ticks with missing inputs, full outputs or insufficient power over the last 100 world ticks. Paused ticks are excluded.
 - Click an outlet in Diagnostics to trace missing inputs and blocked byproduct outlets. Shift-click for storage.
 
 - Reduced temporary allocations during processing and combined heat updates into one save notification per evaporation node per run.
@@ -12,6 +13,7 @@
 
 ### 中文
 
+- 诊断视图悬停机器可查看排查建议，以及近 100 个世界刻内缺料、满仓和缺电的刻数。暂停刻不计入有效样本。
 - 在诊断视图点击出口追踪缺料路径和堵塞的副产物出口，Shift 点击查看库存。
 - 减少加工时的临时对象分配，蒸馏塔每次运行按节点合并传热产生的存档变更通知。
 - 蒸馏塔按每次运行设置加热器，单塔和总览分别显示本刻实付与请求。理论产能、下游需求和利用率按未舍入的速率计算，能源提示区分当前和平均加速倍率。
