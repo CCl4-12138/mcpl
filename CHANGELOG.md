@@ -7,7 +7,7 @@
 ### English
 
 - **Update both the server and all clients.** Network protocol 32 rejects protocol 31 (MCPL 1.1.0) in either direction. Existing saves and blueprints remain compatible.
-- **Before updating from 1.1.0**, check for pending upgrade changes. Pending upgrade returns or reductions may finish automatically after loading, even while paused. Any energy above the new capacity is discarded. To avoid this loss, cancel pending returns or complete the changes before updating.
+- **Before updating from 1.1.0**, check for pending upgrade changes. Pending upgrade returns or reductions may finish automatically after loading, even while paused. Any energy above the new capacity is discarded. To cancel a queued return in 1.1.0, open the machine node’s **Boosts** tab and click **Undo** where **Return** was. If you reduced the upgrade count with **Apply**, there is no separate Undo button. Let that change finish before updating to avoid losing energy.
 - Improved English labels on the dashboard, flow graph and editor. Hover over abbreviated machine names to see their full names.
 - Outlet tracing now shows both missing inputs and blocked byproduct outlets when they occur together. The editor locks the draft while awaiting the server reply. Forced removal previews include estimated heat loss from evaporation towers and heaters.
 - Fixed a stale error message that could hide the next server response and prevent the forced deletion preview from opening on the first try.
@@ -22,7 +22,7 @@
 ### 中文
 
 - **服务端和所有客户端必须同时更新。** 网络协议升级至 32，与 1.1.0 的协议 31 双向不兼容。原有存档和蓝图仍可使用。
-- **从 1.1.0 更新时请注意**，已排队的升级退回或降级可能在加载后自动完成，即使产线暂停也会丢弃超出新容量的电量。若想避免损失，请在更新前取消排队的退回操作，或等待调整完成。
+- **从 1.1.0 更新时请注意**，已排队的升级退回或降级可能在加载后自动完成，即使产线暂停也会丢弃超出新容量的电量。在 1.1.0 中，若点击「取出」后仍在排队，请打开机器节点的「升级」页，点击原「取出」位置的「撤回」。若通过「应用」调低了升级数量，该操作没有单独的撤回按钮，请等调整完成后再更新，以免损失电量。
 - 优化英文主界面、流程图和编辑器的文字显示。机器名称缩写时可悬停查看全名。
 - 出口追踪可同时标出缺料和副产物满仓。等待服务端回执时暂时锁定草稿。强删蒸馏节点前会显示塔体和加热器预计散失的余热。
 - 修复上次编辑失败后旧错误覆盖新结果、首次强删预览可能不弹出的问题。
