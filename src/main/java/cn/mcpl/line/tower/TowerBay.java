@@ -67,6 +67,12 @@ final class TowerBay {
 
         double temperature() { return heat / heatCapacity; }
 
+        // 重装时塔和加热器从环境温度开始，低于环境温度的部件不抵扣其他部件的损失。
+        double towerExcess(double ambient) { return Math.max(0, heat - heatCapacity * ambient); }
+        double heaterExcess(double ambient) {
+            return heater == null ? 0 : Math.max(0, heaterHeat - TowerHeat.HEATER_CAPACITY * ambient);
+        }
+
         void applyHeat(double ambient, double dissipation, double efficiency) {
             var delta = TowerHeat.delta(heat, heatCapacity, ambient, dissipation, heater != null, heaterHeat, supplied, efficiency);
             heat += delta.tower();

@@ -55,6 +55,15 @@ public final class LineDiagnosticsGameTests {
         }
         var trace = cn.mcpl.graph.OutletTrace.find(graph, states, 6);
         helper.assertTrue(trace.links().size() == 3 && trace.stops().equals(java.util.Set.of(3, 5, 8)), "Trace oxygen");
+        // 缺水优先显示为主原因时，氧气满仓仍会阻止电解。
+        states.getCompound("3").putString("reason", "input");
+        states.getCompound("3").getCompound("ports").put("input", blocked);
+        var water = new net.minecraft.nbt.CompoundTag();
+        water.putString("reason", "input");
+        states.put("1", water);
+        var combined = cn.mcpl.graph.OutletTrace.find(graph, states, 6);
+        helper.assertTrue(combined.stops().equals(java.util.Set.of(1, 3, 5, 8)) && combined.links().size() == 4,
+              "Missing water hid the full oxygen outlet");
         states.getCompound("5").putString("reason", "running");
         helper.assertTrue(cn.mcpl.graph.OutletTrace.find(graph, states, 6).stops().isEmpty(), "Ignore next batch");
         states.getCompound("6").putString("reason", "extraction");

@@ -225,6 +225,9 @@ public final class GraphEditor {
         else if (recipeMode) portButton.setMessage(Component.translatable("mcpl.graph.auto_recipe"));
     }
 
+    /** 等待回执时冻结整个编辑界面，避免新操作被服务端返回的图覆盖。 */
+    public boolean awaitingReply() { return submitted; }
+
     public Node selectedNode() { return draft.find(selected); }
 
     public List<Node> externalNodes() { return draft.nodes().reversed().stream().filter(Node::external).toList(); }
@@ -328,10 +331,6 @@ public final class GraphEditor {
     }
 
     private void remove(boolean force) {
-        if (submitted) {
-            status = Component.translatable("mcpl.graph.remove_waiting_apply");
-            return;
-        }
         if (selectedNode() == null) return;
         boolean forceRemoval = force && menu.graphDefinition().nodes().stream().anyMatch(node -> node.id() == selected);
         draft.remove(selected, forceRemoval);
@@ -700,6 +699,9 @@ public final class GraphEditor {
             message("mcpl.graph.syncing");
             return;
         }
+        // 终止尚未松开的拖动或连线，解锁后不能接着修改已提交的草稿。
+        dragging = false;
+        cancelWire();
         pendingEdit = sequence;
         submitted = true;
         submitDeadline = Util.getMillis() + 10_000;

@@ -40,6 +40,7 @@ public final class TowerTestAccess {
         public long power() { return tower.power; }
         public long supplied() { return tower.supplied; }
         public void setTemperature(double temperature) { tower.heat = tower.heatCapacity * temperature; }
+        public void setHeaterHeat(double heat) { tower.heaterHeat = heat; }
         public boolean hasBatch() { return tower.batch != null; }
         public void setBatch(@Nullable Batch batch) { tower.batch = batch; }
     }

@@ -5,6 +5,8 @@
 ### English
 
 - **Update both the server and all clients.** Network protocol 32 rejects protocol 31 (MCPL 1.1.0) in either direction. Existing saves and blueprints remain compatible.
+- **Upgrading from 1.1.0:** Pending upgrade returns or reductions may finish automatically after loading, even while paused. Any energy above the new capacity is discarded. To avoid this loss, cancel pending returns or complete the changes before updating.
+- Outlet tracing now shows both missing inputs and blocked byproduct outlets when they occur together. The editor locks the draft while awaiting the server reply. Forced removal previews include estimated heat loss from evaporation towers and heaters.
 - Fixed an earlier editing error masking the next response, including the first forced deletion preview after a failed edit.
 - Equipment and evaporation tower controls now preview energy or heat loss. Applying a forced node deletion requires confirmation and lists inventory returns, drops, discarded contents and radiation.
 - Energy upgrades can now be removed while fully charged. Apply and Return show estimated energy loss. Only energy above the new capacity is discarded when the change takes effect.
@@ -18,6 +20,8 @@
 ### 中文
 
 - **服务端和所有客户端必须同时更新。** 网络协议升级至 32，与 1.1.0 的协议 31 双向不兼容。原有存档和蓝图仍可使用。
+- **从 1.1.0 更新时请注意**，已排队的升级退回或降级可能在加载后自动完成，即使产线暂停也会丢弃超出新容量的电量。若想避免损失，请在更新前取消排队的退回操作，或等待调整完成。
+- 出口追踪可同时标出缺料和副产物满仓。等待服务端回执时暂时锁定草稿。强删蒸馏节点前会显示塔体和加热器预计散失的余热。
 - 修复上次编辑失败后旧错误覆盖新结果、首次强删预览可能不弹出的问题。
 - 取回设备、加热器及拆塔前可预览电量或热量损失。应用强删操作时需确认背包返还、落地物品、销毁内容和辐射影响。
 - 满电时也可拆除能量升级。「应用」和「取出」分别提示预计损失，实际生效时仅丢弃超出新容量的电量。

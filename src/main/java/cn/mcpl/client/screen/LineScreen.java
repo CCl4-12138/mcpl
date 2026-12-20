@@ -319,7 +319,19 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     void send(int action, int target, int count, long options) {
         if (menu.view().getLong("session") != 0) PacketDistributor.sendToServer(menu.request(action, target, count, options));
     }
+    // 在事件分发前统一拦截，画布、按钮和已有焦点的文本框都不能绕过等待状态。
+    private boolean waitingForEdit() { return page == Page.EDIT && editor.awaitingReply(); }
+
+    @Override public boolean charTyped(char character, int modifiers) {
+        return waitingForEdit() || super.charTyped(character, modifiers);
+    }
+
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        return waitingForEdit() || super.mouseScrolled(x, y, horizontal, vertical);
+    }
+
     @Override public boolean mouseClicked(double x, double y, int button) {
+        if (waitingForEdit()) return true;
         if (!getWindows().isEmpty()) return super.mouseClicked(x, y, button);
         if (page == Page.EDIT && editor.click(x - leftPos, y - topPos, button)) {
             setFocused(null);
@@ -356,16 +368,19 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override public boolean mouseDragged(double x, double y, int button, double dragX, double dragY) {
+        if (waitingForEdit()) return true;
         if (page == Page.EDIT && getWindows().isEmpty() && editor.drag(x - leftPos, y - topPos, button)) return true;
         return super.mouseDragged(x, y, button, dragX, dragY);
     }
 
     @Override public boolean mouseReleased(double x, double y, int button) {
+        if (waitingForEdit()) return true;
         if (page == Page.EDIT && getWindows().isEmpty() && editor.release(x - leftPos, y - topPos, button)) return true;
         return super.mouseReleased(x, y, button);
     }
 
-    public GraphEditor graphEditor() { return page == Page.EDIT ? editor : null; }
+    /** 等待回执时也暂停 JEI 拖入和配方转移，避免从外部绕过编辑锁。 */
+    public GraphEditor graphEditor() { return page == Page.EDIT && !waitingForEdit() ? editor : null; }
 
     private boolean showDebug() {
         return page == Page.CONTROLLER && menu.view().getBoolean("debug_enabled");
@@ -398,6 +413,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (waitingForEdit()) return true;
         if (keyCode == GLFW.GLFW_KEY_ESCAPE && getWindows().isEmpty() && page != Page.CONTROLLER) {
             if (page == Page.EDIT && editor.cancelWire()) return true;
             openPage(page == Page.MACHINE || page == Page.TOWER || page == Page.EDIT ? Page.FLOW : Page.CONTROLLER);

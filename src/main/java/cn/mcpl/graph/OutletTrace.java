@@ -23,7 +23,9 @@ public record OutletTrace(Set<Link> links, Set<Integer> stops) {
             String reason = state.getString("reason");
             var ports = state.getCompound("ports");
             // 只沿当前缺料口回溯。正在加工时的 blocked 只影响下一批。
-            if (id == outlet && reason.isEmpty() || reason.equals("input")) {
+            // 主原因只显示一个，缺料和满仓却可能同时发生，两个方向都要核对端口。
+            boolean materialBlocked = reason.equals("input") || reason.equals("output");
+            if (id == outlet && reason.isEmpty() || materialBlocked) {
                 for (var link : graph.links()) {
                     if (link.to() != id || !graph.linkEnabled(link)) continue;
                     if (id != outlet && !ports.getCompound(link.toPort()).getBoolean("blocked")) continue;
@@ -32,7 +34,7 @@ public record OutletTrace(Set<Link> links, Set<Integer> stops) {
                 }
             }
             // 只有副产物口受阻且对应出口已满时，才指向外部抽取。
-            if (reason.equals("output")) {
+            if (materialBlocked) {
                 for (var link : graph.links()) {
                     if (link.from() != id || !graph.linkEnabled(link)
                           || !ports.getCompound(link.fromPort()).getBoolean("blocked")) continue;

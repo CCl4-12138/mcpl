@@ -34,6 +34,8 @@ public final class ForcedNodeRemoval {
     private double radiation;
     private long energy;
     private boolean fraction;
+    // 余热会随环境持续变化，仅用于估算，不纳入 sameImpact，避免自然冷却导致反复确认。
+    private double heat;
 
     /** 只保留可比较的结果，不把旧背包计划用于实际提交。 */
     public void energy(long stored, long capacity, boolean fractional) {
@@ -60,6 +62,7 @@ public final class ForcedNodeRemoval {
     public CompoundTag preview(long token, int nodes, boolean changed) {
         var lines = new ArrayList<Component>();
         lines.add(Component.translatable("mcpl.loss.nodes", nodes));
+        if (heat > 0) lines.add(Component.translatable("mcpl.loss.heat", String.format(java.util.Locale.ROOT, "%.3g", heat)));
         if (radiation > 0 && ChemicalDisposal.releasesRadiation()) lines.add(Component.translatable("mcpl.loss.radiation", Double.toString(radiation)));
         if (energy > 0 || fraction) lines.add(Component.translatable("mcpl.loss.energy", fraction ? energy + " + <1" : Long.toString(energy)));
         lost.forEach((material, count) -> lines.add(Component.translatable("mcpl.loss.destroy", material.name(), count)));
@@ -104,7 +107,7 @@ public final class ForcedNodeRemoval {
         var installers = node.installers();
         if (installers != null && installers.stock() > 0) give(installers.withdrawalStack(), installers.stock());
         var towers = node.towers();
-        if (towers != null) towers.collectRemoval(this::give, batch -> collectBatch(batch, itemStores, media, media.get(node.input())));
+        if (towers != null) heat += towers.collectRemoval(this::give, batch -> collectBatch(batch, itemStores, media, media.get(node.input())));
     }
 
     private void collectBatch(Batch batch, Map<Tank, ItemStack> itemStores, Map<Tank, GraphMaterial> media, GraphMaterial towerInput) {

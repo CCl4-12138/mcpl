@@ -108,13 +108,17 @@ public final class TowerRuntime {
         bay.towers.values().forEach(tower -> sample.accept(tower.rate, tower.input.amount(), tower.output.space()));
     }
 
-    /** 按塔编号依次交给控制器预演拆除回收，采集过程不改变塔的库存或批次。 */
-    public void collectRemoval(BiConsumer<ItemStack, Integer> give, Consumer<Batch> batch) {
+    /** 预演整组塔回收并返回塔体和加热器预计散失的余热，不改变库存、热量或批次。 */
+    public double collectRemoval(BiConsumer<ItemStack, Integer> give, Consumer<Batch> batch) {
+        double ambient = bay.towers.isEmpty() ? 0 : HeatAPI.getAmbientTemp(host.level(), host.position());
+        double excess = 0;
         for (var tower : bay.towers.values()) {
             for (var part : TowerAssembly.parts(tower.height, 1)) give.accept(new ItemStack(part.item()), part.count());
             if (tower.heater != null) give.accept(TowerBay.heaterStack(tower), 1);
             batch.accept(tower.batch);
+            excess += tower.towerExcess(ambient) + tower.heaterExcess(ambient);
         }
+        return excess;
     }
 
     /** 采集各塔的物料和热状态，控制器在此基础上补充容器槽信息。 */
@@ -132,8 +136,8 @@ public final class TowerRuntime {
             entry.putLong("output_capacity", tower.output.capacity());
             entry.putBoolean("busy", tower.batch != null);
             entry.putDouble("temperature", tower.temperature());
-            entry.putDouble("tower_excess", Math.max(0, tower.heat - tower.heatCapacity * ambient));
-            entry.putDouble("heater_excess", tower.heater == null ? 0 : Math.max(0, tower.heaterHeat - TowerHeat.HEATER_CAPACITY * ambient));
+            entry.putDouble("tower_excess", tower.towerExcess(ambient));
+            entry.putDouble("heater_excess", tower.heaterExcess(ambient));
             entry.putLong("power", tower.power);
             entry.putLong("supplied", tower.supplied);
             entry.putLong("requested_tick", host.canRun() ? tower.requestedTick : 0);

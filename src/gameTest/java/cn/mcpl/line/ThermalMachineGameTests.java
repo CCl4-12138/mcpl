@@ -263,6 +263,25 @@ public final class ThermalMachineGameTests {
         warm.setTemperature(305);
         cold.setTemperature(295);
         helper.assertTrue(coldBay.attach(cold.id(), new ItemStack(Type.HEATER.item())).equals("mcpl.ok.heater"), "Heater could not be installed");
+        // 比环境冷的塔体不抵扣加热器余热。自然冷却只改变估值，不要求玩家再次确认。
+        var reviewer = helper.makeMockPlayer(GameType.SURVIVAL);
+        var baseline = cold.heaterHeat();
+        cold.setTemperature(1);
+        cold.setHeaterHeat(baseline + 500);
+        var hot = new cn.mcpl.line.recovery.ForcedNodeRemoval(reviewer);
+        hot.collect(graph.nodes.get(4));
+        var lines = hot.preview(1, 1, false).toString();
+        helper.assertTrue(lines.contains("mcpl.loss.heat") && lines.contains("500"), "Missing heater loss");
+        cold.setHeaterHeat(baseline);
+        var cooled = new cn.mcpl.line.recovery.ForcedNodeRemoval(reviewer);
+        cooled.collect(graph.nodes.get(4));
+        helper.assertTrue(!cooled.preview(2, 1, false).toString().contains("mcpl.loss.heat") && hot.sameImpact(cooled),
+              "Cooling invalidated the removal or reported negative heat");
+        cold.setTemperature(295);
+        warm.setTemperature(600);
+        cooled.collect(graph.nodes.get(3));
+        helper.assertTrue(cooled.preview(3, 2, false).toString().contains("mcpl.loss.heat"), "Missing tower loss");
+        warm.setTemperature(305);
         line.battery.add(1_000, false);
         graph.nodes.get(1).output().insert(6_000, false);
         graph.tick(line, helper.getLevel());
