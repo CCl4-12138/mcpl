@@ -279,6 +279,42 @@ public final class UpgradeGameTests {
         helper.succeed();
     }
 
+    /** 对照满电和容量边界，两种按钮的预估值必须与实际退件结算一致。 */
+    @GameTest(template = "internal_test")
+    public static void removeEnergyUpgradesWhilePowered(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var type = Type.ENRICHER;
+        var bay = line.graph.nodes.get(2).devices();
+        bay.installShared(new ItemStack(type.item()), 1, type);
+        long base = line.battery.capacity();
+        for (var upgrade : List.of(Upgrade.SPEED, Upgrade.ENERGY)) {
+            bay.deposit(type, upgrade, new ItemStack(MekDevices.upgradeItems().get(upgrade), 8));
+        }
+        for (boolean refund : new boolean[]{false, true}) {
+            for (long balance : new long[]{base - 1, base, base + 1, Long.MAX_VALUE}) {
+                bay.planNodeAllocation(type, 1, Upgrade.ENERGY, 8);
+                bay.planNodeAllocation(type, 1, Upgrade.SPEED, 8);
+                line.battery.spend(line.battery.stored());
+                line.battery.add(Math.min(balance, line.battery.capacity()), false);
+                long before = line.battery.stored();
+                helper.assertTrue(bay.planNodeAllocation(type, 1, Upgrade.SPEED, 0).equals("mcpl.ok.maintained")
+                      && line.battery.stored() == before, "Speed removal lost energy");
+                var snapshot = bay.groups().stream().map(g -> new cn.mcpl.core.DeviceGroup(g.id(), g.spec(), g.count())).toList();
+                var targets = List.of(new UpgradeTarget(Upgrade.ENERGY, 1, 0));
+                long preview = cn.mcpl.line.device.DeviceBay.previewCapacity(type, snapshot, line.battery.capacity(), targets, refund);
+                helper.assertTrue(preview == base && line.battery.stored() == before && bay.allocated(type, Upgrade.ENERGY) == 8,
+                      "Preview changed energy or upgrades");
+                String result = refund ? bay.returnUpgrades(false) : bay.planNodeAllocations(type, targets);
+                helper.assertTrue(result.equals(refund ? "mcpl.ok.upgrades_returned" : "mcpl.ok.maintained")
+                      && line.battery.capacity() == preview && line.battery.stored() == Math.min(before, preview)
+                      && bay.withdrawable(type, Upgrade.ENERGY) == 8, "Unexpected upgrade refund or energy loss");
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test")
     public static void returningUpgradesWaitsForBatchesAndSurvivesSaving(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
@@ -299,30 +335,23 @@ public final class UpgradeGameTests {
         group.setBatch(Batch.start(Work.pair(node.input(), 1_000, node.output(), 1), 2, 1, 0));
         original.battery.add(original.battery.capacity(), false);
         long full = original.battery.stored();
-        helper.assertTrue(bay.planNodeAllocation(type, 2, Upgrade.ENERGY, 0).equals("mcpl.error.energy"),
-              "Applying an energy downgrade must reject a balance above the smaller capacity");
-        long shortfall = bay.upgradeEnergyShortfall();
-        helper.assertTrue(shortfall > 0 && bay.returnUpgrades(false).equals("mcpl.error.energy")
-              && bay.upgradeEnergyShortfall() == shortfall && !bay.returningUpgrades() && !bay.upgradeMaintenancePending()
-              && bay.allocated(type, Upgrade.ENERGY) == 2 && bay.withdrawable(type, Upgrade.ENERGY) == 0
-              && original.battery.stored() == full && original.battery.capacity() == full,
-              "Both upgrade actions must report the same shortfall without changing the battery or upgrades");
-        helper.assertTrue(original.battery.spend(shortfall), "Could not use the excess energy");
         helper.assertTrue(group.batch() != null && bay.returnUpgrades(false).equals("mcpl.ok.queued")
               && bay.returnUpgrades(true).equals("mcpl.ok.cancelled") && bay.allocated(type, Upgrade.ENERGY) == 2
               && bay.returnUpgrades(false).equals("mcpl.ok.queued"), "Taking upgrades changed an active batch or could not be withdrawn");
+        helper.assertTrue(original.battery.stored() == full, "Queue or cancel discarded energy");
+        original.battery.spend(full);
         var registries = helper.getLevel().registryAccess();
         restored.loadWithComponents(original.saveCustomOnly(registries), registries);
         var saved = restored.graph.nodes.get(2);
         var pending = saved.devices();
         helper.assertTrue(!restored.frozen() && pending.returningUpgrades() && pending.allocated(type, Upgrade.FILTER) == 2
               && pending.withdrawable(type, Upgrade.ENERGY) == 0, "Waiting withdrawal was lost or applied during load");
-        restored.battery.add(shortfall, false);
+        restored.battery.add(full, false);
         pending.finishMaintenance();
-        helper.assertTrue(pending.returningUpgrades() && pending.upgradeEnergyShortfall() == shortfall
+        helper.assertTrue(pending.returningUpgrades()
               && restored.battery.stored() == full && pending.withdrawable(type, Upgrade.ENERGY) == 0,
               "Recharging during queued maintenance must pause the return without losing stored energy or upgrades");
-        restored.battery.spend(shortfall);
+
         var running = firstGroup(pending);
         running.batch().advance(2, 1);
         running.setBatch(null);

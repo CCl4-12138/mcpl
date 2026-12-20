@@ -171,6 +171,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
     void writePortView(CompoundTag view) {
         LinePort.ENERGY.writeView(view, battery.stored(), battery.capacity());
+        // 字段存在表示服务端支持缩容退件，值用于提示不足一焦耳的余量。
+        view.putBoolean("upgrade_energy_fraction", jouleRemainder.signum() > 0);
         for (LinePort port : graph.ports) {
             var tank = graph.tank(port);
             port.writeView(view, tank.amount(), tank.capacity());
@@ -213,7 +215,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         @Override public long deviceCapacity() { return LineBlockEntity.this.deviceCapacity(); }
         @Override public long batteryCapacity() { return battery.capacity(); }
         @Override public boolean energyFits(long capacity, long added) { return LineBlockEntity.this.energyFits(capacity, added); }
-        @Override public long energyAbove(long capacity) { return LineBlockEntity.this.energyAbove(capacity); }
         @Override public void setChanged() { LineBlockEntity.this.setChanged(); }
 
         @Override public void updateBattery(long capacity, long added) {
@@ -260,12 +261,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             battery.add(energy, false);
             return true;
         }
-    }
-
-    long energyAbove(long capacity) {
-        long excess = battery.stored() - capacity;
-        if (excess < 0) return 0;
-        return jouleRemainder.signum() == 0 || excess == Long.MAX_VALUE ? excess : excess + 1;
     }
 
     void discardEnergyAbove(long capacity) {

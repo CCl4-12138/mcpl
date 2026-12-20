@@ -44,7 +44,6 @@ public final class DeviceBay {
         BlockPos position();
         long batteryCapacity();
         boolean energyFits(long capacity, long added);
-        long energyAbove(long capacity);
         void updateBattery(long capacity, long added);
         void shrinkBatteryAfterRemoval(long capacity);
         boolean factoryConversionPending(DeviceBay bay);
@@ -64,7 +63,6 @@ public final class DeviceBay {
     private final Type nodeDevice;
     private int nextId = 1;
     private boolean returningUpgrades;
-    private long upgradeEnergyShortfall;
 
     /** 将相同配置的设备合为一组，并跟踪占用加工通道的批次。 */
     public static final class Group {
@@ -188,6 +186,20 @@ public final class DeviceBay {
         return planNodeAllocations(type, List.of(new UpgradeTarget(upgrade, count, level)));
     }
 
+    /** 只在菜单快照的副本上预演，沿用实际分组、覆盖顺序和强化升级前置规则。 */
+    public static long previewCapacity(Type type, List<DeviceGroup> snapshot, long capacity,
+          Collection<UpgradeTarget> targets, boolean returnAll) {
+        var groups = snapshot.stream().map(Group::new).toList();
+        var plan = returnAll ? DeviceUpgradePlan.returnAll(type, groups) : DeviceUpgradePlan.allocate(type, groups, targets);
+        if (plan == null || plan.isEmpty()) return capacity;
+        try {
+            return plan.project(type, groups, capacity).capacity();
+        } catch (ArithmeticException overflow) {
+            // 服务端会拒绝越界的方案，不会扣电。
+            return capacity;
+        }
+    }
+
     public String planNodeAllocations(Type type, List<UpgradeTarget> targets) {
         if (pendingFactoryConversion() || returningUpgrades) return "mcpl.error.maintenance";
         if (!accepts(type) || targets.isEmpty()) return "mcpl.error.selection";
@@ -195,14 +207,8 @@ public final class DeviceBay {
         for (UpgradeTarget target : targets) {
             if (!validAllocation(target) || changes.putIfAbsent(target.upgrade(), target) != null) return "mcpl.error.selection";
         }
-        var previous = new EnumMap<>(allocations);
         allocations.putAll(changes);
         String status = tryAllocations(true);
-        if (status.equals("mcpl.error.energy")) {
-            allocations.clear();
-            allocations.putAll(previous);
-            return status;
-        }
         host.setChanged();
         return status;
     }
@@ -224,7 +230,6 @@ public final class DeviceBay {
         }
         if (pendingFactoryConversion()) return "mcpl.error.maintenance";
         String status = finishUpgradeReturn();
-        if (status.equals("mcpl.error.energy")) return status;
         cancelAllocations();
         if (!status.equals("mcpl.ok.queued")) return status;
         returningUpgrades = true;
@@ -233,11 +238,10 @@ public final class DeviceBay {
     }
 
     public boolean returningUpgrades() { return returningUpgrades; }
-    public long upgradeEnergyShortfall() { return upgradeEnergyShortfall; }
 
     private String finishUpgradeReturn() {
         String status = applyUpgradePlan(DeviceUpgradePlan.returnAll(nodeDevice, groups()), true);
-        if (status.equals("mcpl.ok.queued") || status.equals("mcpl.error.energy")) return status;
+        if (status.equals("mcpl.ok.queued")) return status;
         returningUpgrades = false;
         host.setChanged();
         return status.isEmpty() ? "mcpl.ok.upgrades_returned" : status;
@@ -272,7 +276,6 @@ public final class DeviceBay {
     }
 
     private String applyUpgradePlan(DeviceUpgradePlan plan, boolean apply) {
-        if (apply) upgradeEnergyShortfall = 0;
         if (plan.isEmpty()) return "";
         try {
             var projection = plan.project(nodeDevice, groups(), capacity());
@@ -280,10 +283,6 @@ public final class DeviceBay {
                 return "mcpl.error.limit";
             }
             long capacity = projection.capacity();
-            if (capacity < host.batteryCapacity() && !host.energyFits(capacity, 0)) {
-                if (apply) upgradeEnergyShortfall = host.energyAbove(capacity);
-                return "mcpl.error.energy";
-            }
             if (!plan.ready()) return "mcpl.ok.queued";
             // 等需要调整的设备空闲后，再一起结算升级库存和设备组变更。
             if (apply) {
@@ -294,7 +293,9 @@ public final class DeviceBay {
                 }
                 plan.departing().forEach(this::decrease);
                 for (var move : plan.moves()) add(move.destination(), move.count(), find(move.destination()));
-                host.updateBattery(capacity, 0);
+                // 等待期间仍可充放电。只有实际缩容时才按此刻的余额丢弃超额部分。
+                if (capacity < host.batteryCapacity()) host.shrinkBatteryAfterRemoval(capacity);
+                else host.updateBattery(capacity, 0);
             }
             return "";
         } catch (ArithmeticException e) {
@@ -304,7 +305,7 @@ public final class DeviceBay {
 
     public boolean waitingForMaintenance(Group group) {
         if (group.batch != null) return false;
-        return returningUpgrades ? upgradeEnergyShortfall == 0 && !MekDevices.counts(group.spec()).isEmpty()
+        return returningUpgrades ? !MekDevices.counts(group.spec()).isEmpty()
               : allocationStatus().equals("mcpl.ok.queued");
     }
 

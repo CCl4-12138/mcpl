@@ -7,6 +7,10 @@ import static cn.mcpl.client.screen.MachineNodeView.ALL_TIERS;
 
 import cn.mcpl.client.screen.MachineNodeView.StackInfo;
 import cn.mcpl.integration.mekanism.MekDevices;
+import cn.mcpl.core.DeviceGroup;
+import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.device.DeviceBay;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.machine.UpgradeTarget;
 import java.util.ArrayList;
@@ -38,7 +42,8 @@ final class LineMachineUpgrades {
     private final EnumMap<Upgrade, UpgradePlan> drafts = new EnumMap<>(Upgrade.class);
     private final EnumMap<Upgrade, MekanismButton> upgradeToggles = new EnumMap<>(Upgrade.class);
     private MekanismButton applyUpgrade, returnUpgrades;
-    private Component applyHelp;
+    private Component applyHelp, returnHelp;
+    private CompoundTag previewView;
 
     private final MachineReport report;
 
@@ -53,7 +58,7 @@ final class LineMachineUpgrades {
     boolean available() { return !supportedUpgrades().isEmpty(); }
 
     void sync() {
-        if (selectedUpgrade != null) syncUpgradeButtons();
+        if (selectedUpgrade != null && previewView != node.menu().view()) syncUpgradeButtons();
     }
 
     private StackInfo stackInfo() { return node.stackInfo(ALL_TIERS, selectedUpgrade); }
@@ -86,7 +91,7 @@ final class LineMachineUpgrades {
         applyUpgrade = addButton(screen, addWidget, 148, 122, 40, Component.translatable("mcpl.pool.apply"), this::apply);
         applyHelp = null;
         returnUpgrades = addButton(screen, addWidget, 191, 122, 41, Component.empty(), () -> returnUpgrades(screen));
-        returnUpgrades.setTooltip(Tooltip.create(Component.translatable("mcpl.pool.return_help")));
+        returnHelp = null;
         addButton(screen, addWidget, 119, 122, 25, Component.translatable("mcpl.pool.coverage_toggle"), () -> {
             coverageExpanded = !coverageExpanded;
             screen.refreshMachinePanel();
@@ -215,13 +220,17 @@ final class LineMachineUpgrades {
         syncUpgradeButtons();
     }
 
-    private void apply() {
+    private List<UpgradeTarget> editedTargets() {
         var targets = new ArrayList<UpgradeTarget>(drafts.size());
         drafts.forEach((upgrade, plan) -> {
             int count = eligible(upgrade);
             if (count > 0) targets.add(new UpgradeTarget(upgrade, Math.min(count, plan.count()), plan.level()));
         });
-        node.menu().requestUpgrades(node.target(), targets);
+        return targets;
+    }
+
+    private void apply() {
+        node.menu().requestUpgrades(node.target(), editedTargets());
         drafts.clear();
         syncUpgradeButtons();
     }
@@ -231,6 +240,19 @@ final class LineMachineUpgrades {
         drafts.clear();
         screen.send(LineMenu.POOL_RETURN, node.target(), 0, returning ? 1 : 0);
         syncUpgradeButtons();
+    }
+
+    /** 预览使用整机余额。等待期间仍可进电，最终数值由服务端在生效时计算。 */
+    private void appendLoss(net.minecraft.network.chat.MutableComponent help, List<DeviceGroup> groups,
+          java.util.Collection<UpgradeTarget> targets, boolean returnAll) {
+        long current = LinePort.ENERGY.capacity(previewView);
+        long projected = DeviceBay.previewCapacity(node.type(), groups, current, targets, returnAll);
+        if (projected >= current) return;
+        long excess = LinePort.ENERGY.amount(previewView) - projected;
+        if (excess >= 0 && previewView.getBoolean("upgrade_energy_fraction") && excess < Long.MAX_VALUE) excess++;
+        if (excess <= 0) help.append("\n").append(Component.translatable("mcpl.pool.shrink").withStyle(ChatFormatting.YELLOW));
+        else help.append("\n").append(Component.translatable("mcpl.pool.energy_loss",
+              EnergyDisplay.of(excess).getTextComponent()).withStyle(ChatFormatting.RED));
     }
 
     private void syncUpgradeButtons() {
@@ -258,6 +280,30 @@ final class LineMachineUpgrades {
                 changes.put(upgrade, plan.level());
             }
             help.append("\n").append(changes.isEmpty() ? Component.translatable("mcpl.run.partial") : report.preview(changes));
+        }
+        var refund = Component.translatable(returning ? "mcpl.pool.undo_return" : "mcpl.pool.return_help");
+        previewView = node.menu().view();
+        if (previewView.contains("upgrade_energy_fraction") && !returning) {
+            var groups = new ArrayList<DeviceGroup>();
+            for (var entry : node.state().getList("groups", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                var group = (CompoundTag) entry;
+                groups.add(new DeviceGroup(group.getInt("id"), DeviceSpecSaves.menuSpec(group), group.getInt("count")));
+            }
+            appendLoss(refund, groups, List.of(), true);
+            if (applyUpgrade.active) {
+                // 服务端保留未改动的排队目标，再用本次提交的草稿逐项覆盖。
+                var targets = new EnumMap<Upgrade, UpgradeTarget>(Upgrade.class);
+                for (var upgrade : supportedUpgrades()) {
+                    var pending = target(upgrade);
+                    if (!pending.isEmpty()) targets.put(upgrade, new UpgradeTarget(upgrade, pending.getInt("count"), pending.getInt("level")));
+                }
+                for (var change : editedTargets()) targets.put(change.upgrade(), change);
+                appendLoss(help, groups, targets.values(), false);
+            }
+        }
+        if (!refund.equals(returnHelp)) {
+            returnHelp = refund;
+            returnUpgrades.setTooltip(Tooltip.create(refund));
         }
         if (!help.equals(applyHelp)) {
             applyHelp = help;

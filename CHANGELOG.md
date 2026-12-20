@@ -4,6 +4,7 @@
 
 ### English
 
+- Energy upgrades can now be removed while fully charged. Apply and Return show estimated energy loss. Only energy above the new capacity is discarded when the change takes effect.
 - Hover over a machine in Diagnostics for troubleshooting tips and counts of ticks with missing inputs, full outputs or insufficient power over the last 100 world ticks. Paused ticks are excluded.
 - Click an outlet in Diagnostics to trace missing inputs and blocked byproduct outlets. Shift-click for storage.
 
@@ -13,6 +14,7 @@
 
 ### 中文
 
+- 满电时也可拆除能量升级。「应用」和「取出」分别提示预计损失，实际生效时仅丢弃超出新容量的电量。
 - 诊断视图悬停机器可查看排查建议，以及近 100 个世界刻内缺料、满仓和缺电的刻数。暂停刻不计入有效样本。
 - 在诊断视图点击出口追踪缺料路径和堵塞的副产物出口，Shift 点击查看库存。
 - 减少加工时的临时对象分配，蒸馏塔每次运行按节点合并传热产生的存档变更通知。

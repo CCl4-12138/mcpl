@@ -185,10 +185,7 @@ final class ControllerMenuSnapshot {
                 }
                 pool.put(upgrade.getSerializedName(), counts);
             }
-            if (bay.returningUpgrades()) {
-                pool.putBoolean("returning", true);
-                pool.putLong("return_energy_shortfall", bay.upgradeEnergyShortfall());
-            }
+            if (bay.returningUpgrades()) pool.putBoolean("returning", true);
             if (hasPlan) pool.putString("plan_status", bay.allocationStatus());
             pools.put(type.key(), pool);
         }

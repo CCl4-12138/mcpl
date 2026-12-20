@@ -28,7 +28,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import mekanism.api.Upgrade;
-import mekanism.common.util.text.EnergyDisplay;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -207,19 +206,13 @@ final class ControllerInventory {
         Type type = machineType(node);
         if (type == null) return Feedback.atNode("mcpl.error.selection", target - GRAPH_TARGET);
         var bay = node.devices();
-        return upgradeFeedback(node, bay.planNodeAllocations(type, upgrades));
+        return Feedback.atNode(bay.planNodeAllocations(type, upgrades), node.definition().id());
     }
 
     Feedback returnUpgrades(int target, int settings) {
         var node = nodeAt(target);
         if (machineType(node) == null || settings < 0 || settings > 1) return INVALID_SLOT;
-        return upgradeFeedback(node, node.devices().returnUpgrades(settings == 1));
-    }
-
-    private static Feedback upgradeFeedback(NodeState node, String status) {
-        Component detail = status.equals("mcpl.error.energy") ? Component.translatable("mcpl.error.upgrade_energy_excess",
-              EnergyDisplay.of(node.devices().upgradeEnergyShortfall()).getTextComponent()) : null;
-        return Feedback.atNode(status, node.definition().id(), detail);
+        return Feedback.atNode(node.devices().returnUpgrades(settings == 1), node.definition().id());
     }
 
     Feedback assembleTower(Player player, int target, int count, int height) {
