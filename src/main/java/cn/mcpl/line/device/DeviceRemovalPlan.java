@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 
 /** 预演取回设备对电池、库存和在制批次的影响，交由设备仓统一结算。 */
-sealed interface DeviceRemovalPlan {
+public sealed interface DeviceRemovalPlan {
     /** 记录校验通过的电池容量、各设备组取回数量和待退回的原料。 */
     record Ready(long energyCapacity, Map<Group, Integer> removals, Map<Tank, Long> refunds) implements DeviceRemovalPlan {}
 
@@ -24,7 +24,7 @@ sealed interface DeviceRemovalPlan {
      * 这里只读取设备和库存，在拒绝取回时保留所有在制批次和已预留空间。
      */
     static DeviceRemovalPlan prepare(DeviceBay.Host host, DeviceBay bay, Type type, List<Group> candidates, int count) {
-        var removals = select(candidates, count);
+        var removals = select(candidates, count, Group::idle, Group::count);
         long energyCapacity = bay.capacity();
         for (var removal : removals.entrySet()) {
             energyCapacity -= type.capacity(removal.getKey().spec()) * removal.getValue();
@@ -60,17 +60,18 @@ sealed interface DeviceRemovalPlan {
     }
 
     /** 优先选择空闲设备，只有数量不足时才收回正在加工的设备。 */
-    private static Map<Group, Integer> select(List<Group> candidates, int count) {
-        var removals = new LinkedHashMap<Group, Integer>();
+    static <T> Map<T, Integer> select(List<T> candidates, int count, java.util.function.ToIntFunction<T> idle,
+          java.util.function.ToIntFunction<T> size) {
+        var removals = new LinkedHashMap<T, Integer>();
         int remaining = count;
-        for (Group group : candidates) {
-            int removed = Math.min(remaining, group.idle());
+        for (T group : candidates) {
+            int removed = Math.min(remaining, idle.applyAsInt(group));
             if (removed > 0) removals.put(group, removed);
             remaining -= removed;
         }
-        for (Group group : candidates) {
+        for (T group : candidates) {
             if (remaining == 0) break;
-            int removed = Math.min(remaining, group.count() - removals.getOrDefault(group, 0));
+            int removed = Math.min(remaining, size.applyAsInt(group) - removals.getOrDefault(group, 0));
             if (removed > 0) removals.merge(group, removed, Integer::sum);
             remaining -= removed;
         }

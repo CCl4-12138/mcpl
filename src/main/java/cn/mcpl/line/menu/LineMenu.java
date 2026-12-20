@@ -8,6 +8,7 @@ import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
+import cn.mcpl.line.recovery.ForcedNodeRemoval;
 import java.util.Set;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -64,6 +65,12 @@ public final class LineMenu extends AbstractContainerMenu {
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private Feedback feedback = Feedback.EMPTY;
     private String editError = "";
+    private long previewSequence;
+    private RemovalRequest pendingRemoval;
+
+    /** 预览绑定当前菜单和原始编辑内容。确认包只携带一次性编号，不能替换待删除节点。 */
+    private record RemovalRequest(long token, long expires, long revision, GraphDefinition graph, Set<Integer> ids,
+                                  ForcedNodeRemoval impact, CompoundTag view) {}
     private CompoundTag debugReply = new CompoundTag();
     private int lastSequence;
     private int nextSequence;
@@ -98,7 +105,7 @@ public final class LineMenu extends AbstractContainerMenu {
         void close(LineMenu menu);
         boolean frozen();
         long revision();
-        void replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player);
+        ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved);
         void importBlueprint(LineBlueprint blueprint);
         Feedback command(LineMenu menu, Player player, LinePackets.Command packet, int options);
         Feedback quickMove(LineMenu menu, Player player, LinePackets.Command packet, Slot source);
@@ -202,7 +209,12 @@ public final class LineMenu extends AbstractContainerMenu {
     public void requestGraph(GraphDefinition graph, long revision, Set<Integer> forcedRemovals) {
         if (view.getLong("session") == 0) return;
         String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 0, json, forcedRemovals));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, forcedRemovals.isEmpty() ? 0 : 2, json, forcedRemovals));
+    }
+
+    public void confirmRemoval(long revision, long token, boolean confirm) {
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision,
+              confirm ? 3 : 4, Long.toString(token), Set.of()));
     }
 
     public void requestBlueprint(String text, long revision) {
@@ -214,15 +226,28 @@ public final class LineMenu extends AbstractContainerMenu {
     void applyGraph(Player player, LinePackets.Edit request) {
         if (server == null || !stillValid(player) || request.session() != session) return;
         editError = "";
+        var previous = pendingRemoval;
+        pendingRemoval = null;
         if (server.frozen()) feedback = Feedback.message("mcpl.graph.frozen");
         else if (request.revision() != server.revision()) feedback = Feedback.message("mcpl.graph.stale");
         else {
             try {
                 switch (request.kind()) {
-                    case 0 -> {
+                    case 0, 2 -> {
+                        if ((request.kind() == 0) != request.forcedRemovals().isEmpty()) throw new IllegalArgumentException("Invalid preview request");
                         var json = com.google.gson.JsonParser.parseString(request.graph());
                         var graph = GraphDefinition.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, json).getOrThrow(IllegalArgumentException::new);
-                        server.replaceGraph(graph, request.forcedRemovals(), player);
+                        var impact = server.replaceGraph(graph, request.forcedRemovals(), player, null);
+                        if (impact != null) stageRemoval(graph, request.forcedRemovals(), impact, false);
+                    }
+                    case 3, 4 -> {
+                        if (previous == null || previous.revision != request.revision() || !request.forcedRemovals().isEmpty()
+                              || !Long.toString(previous.token).equals(request.graph())) throw new IllegalArgumentException("Invalid preview");
+                        if (request.kind() == 3) {
+                            boolean expired = net.minecraft.Util.getMillis() >= previous.expires;
+                            var impact = server.replaceGraph(previous.graph, previous.ids, player, expired ? null : previous.impact);
+                            if (impact != null) stageRemoval(previous.graph, previous.ids, impact, true);
+                        }
                     }
                     case 1 -> {
                         if (!request.forcedRemovals().isEmpty()) throw new IllegalArgumentException("Blueprint imports cannot remove equipment");
@@ -230,7 +255,8 @@ public final class LineMenu extends AbstractContainerMenu {
                     }
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
-                feedback = Feedback.message("mcpl.graph.applied");
+                feedback = Feedback.message(pendingRemoval != null ? "mcpl.loss.review"
+                      : request.kind() == 4 ? "mcpl.loss.cancelled" : "mcpl.graph.applied");
             } catch (GraphDraft.Problem problem) {
                 feedback = Feedback.atNode(problem.key(), problem.node());
             } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
@@ -241,6 +267,12 @@ public final class LineMenu extends AbstractContainerMenu {
         }
         updateDelay = 0;
         broadcastChanges();
+    }
+
+    private void stageRemoval(GraphDefinition graph, Set<Integer> ids, ForcedNodeRemoval impact, boolean changed) {
+        long token = ++previewSequence;
+        pendingRemoval = new RemovalRequest(token, net.minecraft.Util.getMillis() + 60_000, server.revision(), graph, ids,
+              impact, impact.preview(token, ids.size(), changed));
     }
 
     public boolean isOpen() { return stillValid(owner); }
@@ -327,6 +359,8 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     CompoundTag buildView() {
-        return LineMenuView.build(server.snapshot(owner), session, feedback, editError, debugReply);
+        var data = LineMenuView.build(server.snapshot(owner), session, feedback, editError, debugReply);
+        if (pendingRemoval != null) data.put("removal_preview", pendingRemoval.view);
+        return data;
     }
 }

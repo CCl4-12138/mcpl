@@ -120,6 +120,8 @@ public final class TowerRuntime {
     /** 采集各塔的物料和热状态，控制器在此基础上补充容器槽信息。 */
     public ListTag snapshot() {
         var entries = new ListTag();
+        // 重装时从环境温度开始，只有超过环境基线的热量属于可用余热。
+        double ambient = bay.towers.isEmpty() ? 0 : HeatAPI.getAmbientTemp(host.level(), host.position());
         for (var tower : bay.towers.values()) {
             var entry = new CompoundTag();
             entry.putInt("id", tower.id);
@@ -130,6 +132,8 @@ public final class TowerRuntime {
             entry.putLong("output_capacity", tower.output.capacity());
             entry.putBoolean("busy", tower.batch != null);
             entry.putDouble("temperature", tower.temperature());
+            entry.putDouble("tower_excess", Math.max(0, tower.heat - tower.heatCapacity * ambient));
+            entry.putDouble("heater_excess", tower.heater == null ? 0 : Math.max(0, tower.heaterHeat - TowerHeat.HEATER_CAPACITY * ambient));
             entry.putLong("power", tower.power);
             entry.putLong("supplied", tower.supplied);
             entry.putLong("requested_tick", host.canRun() ? tower.requestedTick : 0);

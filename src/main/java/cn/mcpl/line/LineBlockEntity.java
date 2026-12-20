@@ -91,10 +91,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     /** 先验证新运行图，再回收被强制删除的节点。候选图校验失败时保留现有设备与库存。 */
-    void replaceGraph(GraphDefinition next, Set<Integer> forcedRemovals, Player player) {
+    ForcedNodeRemoval replaceGraph(GraphDefinition next, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved) {
         if (forcedRemovals.isEmpty()) {
             replaceGraph(next);
-            return;
+            return null;
         }
         if (!graph.nodes.keySet().containsAll(forcedRemovals) || next.nodes().stream().anyMatch(node -> forcedRemovals.contains(node.id()))) {
             throw new IllegalArgumentException("Forced removal must refer to an existing node absent from the new graph");
@@ -105,6 +105,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         for (int id : forcedRemovals.stream().sorted().toList()) recovery.collect(graph.nodes.get(id));
         containerSlots.contents(forcedRemovals).forEach(recovery::give);
 
+        recovery.energy(battery.stored(), capacity, jouleRemainder.signum() > 0);
+        // 预览、背包空间改变或产线继续加工时都不提交。仅执行刚重新计算的计划。
+        if (!recovery.sameImpact(approved)) return recovery;
         containerSlots.removeNodes(forcedRemovals);
         discardEnergyAbove(capacity);
         battery.setCapacity(capacity);
@@ -113,6 +116,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         if (recovery.radiation() > 0 && ChemicalDisposal.releasesRadiation()) {
             IRadiationManager.INSTANCE.radiate(level, worldPosition, recovery.radiation());
         }
+        return null;
     }
 
     private GraphRuntime prepareGraph(GraphDefinition next, Set<Integer> forcedRemovals) {
@@ -314,8 +318,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         @Override public boolean frozen() { return LineBlockEntity.this.frozen(); }
         @Override public long revision() { return graphRevision(); }
 
-        @Override public void replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player) {
-            LineBlockEntity.this.replaceGraph(graph, forcedRemovals, player);
+        @Override public ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved) {
+            return LineBlockEntity.this.replaceGraph(graph, forcedRemovals, player, approved);
         }
 
         @Override public void importBlueprint(LineBlueprint blueprint) {

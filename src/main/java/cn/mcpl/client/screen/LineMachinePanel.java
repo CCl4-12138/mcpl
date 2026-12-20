@@ -30,6 +30,10 @@ import mekanism.common.tile.component.config.DataType;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
+import cn.mcpl.line.device.DeviceRemovalPlan;
+import cn.mcpl.persistence.DeviceSpecSaves;
+import cn.mcpl.storage.ItemPlan;
+import mekanism.common.util.text.EnergyDisplay;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
@@ -289,11 +293,36 @@ final class LineMachinePanel {
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
               Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.buffer.item_shortcut"),
               Component.translatable("mcpl.machine.slot_energy_loss")));
-        if (stack.count() > 0) tooltip.add(2, report.summary(rank));
+        if (stack.count() > 0) {
+            tooltip.add(2, report.summary(rank));
+            var item = cn.mcpl.integration.mekanism.MekMachineItems.standard(type(), rank, 1);
+            int max = item.getMaxStackSize();
+            int shift = ItemPlan.backpack(net.minecraft.client.Minecraft.getInstance().player.getInventory()).giveUpTo(item, stack.count());
+            var groups = new ArrayList<CompoundTag>();
+            for (var tag : state().getList("groups", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                var group = (CompoundTag) tag;
+                if (DeviceSpecSaves.menuSpec(group).identity().equals(rank)) groups.add(group);
+            }
+            addRemovalLoss(tooltip, groups, "left", Math.min(max, stack.count()));
+            addRemovalLoss(tooltip, groups, "right", Math.min(max, Math.ceilDiv(stack.count(), 2)));
+            addRemovalLoss(tooltip, groups, "shift", shift);
+        }
         if (rank.large()) {
             tooltip.add(2, Component.translatable("mcpl.machine.large_weight", rank.weight()));
         }
         return tooltip;
+    }
+
+    /** 与服务端按相同顺序选取设备组，Shift 只计算背包能接收的台数。 */
+    private void addRemovalLoss(List<Component> tooltip, List<CompoundTag> groups, String gesture, int count) {
+        if (count <= 0) return;
+        var selected = DeviceRemovalPlan.select(groups, count, group -> group.getInt("idle"), group -> group.getInt("count"));
+        long capacity = menu.view().getLong("capacity");
+        for (var entry : selected.entrySet()) capacity -= type().capacity(DeviceSpecSaves.menuSpec(entry.getKey())) * entry.getValue();
+        long loss = cn.mcpl.graph.LinePort.ENERGY.amount(menu.view()) - capacity;
+        if (loss >= 0 && menu.view().getBoolean("upgrade_energy_fraction") && loss < Long.MAX_VALUE) loss++;
+        if (loss > 0) tooltip.add(Component.translatable("mcpl.loss." + gesture, count,
+              EnergyDisplay.of(loss).getTextComponent()).withStyle(net.minecraft.ChatFormatting.RED));
     }
 
     private void send(int action, int target, int count, int options) {

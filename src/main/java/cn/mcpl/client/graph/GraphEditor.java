@@ -65,6 +65,7 @@ public final class GraphEditor {
     private boolean dragging;
     private Component status = Component.empty();
     private boolean submitted;
+    private long seenPreview;
     private long submitDeadline;
 
     public GraphEditor(LineScreen screen) {
@@ -577,6 +578,7 @@ public final class GraphEditor {
     private void apply() {
         if (!canSubmit() || !commitPriority()) return;
         try {
+            seenPreview = menu.view().getCompound("removal_preview").getLong("token");
             menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals());
             submit();
         } catch (GraphDraft.Problem problem) {
@@ -713,7 +715,17 @@ public final class GraphEditor {
         if (submitted) {
             var view = menu.view();
             String result = view.getString("result");
-            if (view.getBoolean("frozen") || "mcpl.graph.frozen".equals(result)) {
+            var preview = view.getCompound("removal_preview");
+            long token = preview.getLong("token");
+            if (token > seenPreview && screen.getWindows().isEmpty()) {
+                seenPreview = token;
+                message("mcpl.loss.review");
+                screen.addWindow(new RemovalWindow(screen, preview, confirm -> {
+                    menu.confirmRemoval(revision, token, confirm);
+                    if (confirm) submit();
+                    else message("mcpl.loss.cancelled");
+                }));
+            } else if (view.getBoolean("frozen") || "mcpl.graph.frozen".equals(result)) {
                 message("mcpl.graph.frozen");
             } else if ("mcpl.graph.applied".equals(result) && view.getLong("graph_revision") > revision) {
                 // 菜单快照可能还带着上一次的成功消息，版本推进后才用服务端图替换草稿。

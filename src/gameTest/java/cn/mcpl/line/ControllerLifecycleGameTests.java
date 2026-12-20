@@ -277,7 +277,10 @@ public final class ControllerLifecycleGameTests {
         var withoutInlet = new GraphDefinition("Without inlet", nodes.stream().filter(node -> node.id() != 1).toList(),
               List.of(new GraphDefinition.Link(2, 3)));
         var inletJson = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, withoutInlet).getOrThrow().toString();
-        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 0, inletJson, Set.of(1)));
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 2, inletJson, Set.of(1)));
+        var inletPreview = buildView(menu).getCompound("removal_preview");
+        helper.assertTrue(inletPreview.getLong("token") > 0 && line.graphRevision() == revision, "Missing inlet preview");
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 3, Long.toString(inletPreview.getLong("token")), Set.of()));
         helper.assertTrue(line.graphRevision() > revision && line.graph.nodes.get(2).input() == machine.input() && machine.input().amount() == 4,
               "Removing a mapped inlet removed its surviving machine's stock");
         revision = line.graphRevision();
@@ -287,11 +290,11 @@ public final class ControllerLifecycleGameTests {
         var retained = new GraphDefinition("After recovery", List.of(enrichment.nodes().getLast()), List.of());
         var json = GraphDefinition.CODEC.encodeStart(JsonOps.INSTANCE, retained).getOrThrow().toString();
         var beforeEdit = line.saveCustomOnly(level.registryAccess());
-        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 6)));
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 2, json, Set.of(2, 4, 6)));
         helper.assertTrue(line.saveCustomOnly(level.registryAccess()).equals(beforeEdit) && level.getEntitiesOfClass(ItemEntity.class, drops).isEmpty()
               && manager.getRadiationLevel(level, pos) == before && backpack.getItem(0).getCount() == 63,
               "A rejected edit returned or destroyed assets");
-        var edit = new LinePackets.Edit(2, session, revision, 0, json, Set.of(2, 4, 5, 6));
+        var edit = new LinePackets.Edit(2, session, revision, 2, json, Set.of(2, 4, 5, 6));
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
         try {
             LinePackets.Edit.CODEC.encode(buffer, edit);
@@ -301,6 +304,26 @@ public final class ControllerLifecycleGameTests {
         } finally {
             buffer.release();
         }
+        var preview = buildView(menu).getCompound("removal_preview");
+        helper.assertTrue(preview.getLong("token") > 0 && preview.toString().contains("mcpl.loss.drop")
+              && preview.toString().contains("mcpl.loss.destroy") && preview.toString().contains("mcpl.loss.return")
+              && line.saveCustomOnly(level.registryAccess()).equals(beforeEdit) && manager.getRadiationLevel(level, pos) == before
+              && level.getEntitiesOfClass(ItemEntity.class, drops).isEmpty(), "Preview modified inventory, storage or radiation");
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 4, Long.toString(preview.getLong("token")), Set.of()));
+        helper.assertTrue(!buildView(menu).contains("removal_preview") && line.graphRevision() == revision, "Cancel changed the graph");
+        applyGraph(menu, player, edit);
+        long token = buildView(menu).getCompound("removal_preview").getLong("token");
+        backpack.setItem(0, new ItemStack(Items.DIRT, 64));
+        applyGraph(menu, player, new LinePackets.Edit(2, session, revision, 3, Long.toString(token), Set.of()));
+        var refreshed = buildView(menu).getCompound("removal_preview");
+        helper.assertTrue(refreshed.getBoolean("changed") && refreshed.getLong("token") != token && line.graphRevision() == revision,
+              "Backpack change did not require a new confirmation");
+        backpack.setItem(0, new ItemStack(model.item(1), 63));
+        applyGraph(menu, player, edit);
+        var confirm = new LinePackets.Edit(2, session, revision, 3,
+              Long.toString(buildView(menu).getCompound("removal_preview").getLong("token")), Set.of());
+        applyGraph(menu, player, confirm);
+        applyGraph(menu, player, confirm);
         helper.assertTrue(line.graph.definition.equals(retained) && line.containerSlots.isEmpty() && line.graph.portTank(3).amount() == 0
               && line.battery.capacity() == LineBlockEntity.BASE_CAPACITY && line.battery.stored() == LineBlockEntity.BASE_CAPACITY,
               "Forced removal did not clear the selected nodes or shrink their capacity");

@@ -60,6 +60,7 @@ final class LineTowerPanel {
     private int count = 1;
     private int lastPower;
     private GuiTextField powerField;
+    private MekanismButton takeAll;
     private MekanismButton powerButton, dismantleButton, forceDismantleButton, recoveryButton, previous, next;
 
     LineTowerPanel(LineMenu menu) {
@@ -104,7 +105,7 @@ final class LineTowerPanel {
         }
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
-              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), Component.translatable("mcpl.tower.heater_help"),
+              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), heatHint(Component.translatable("mcpl.tower.heater_help"), current.getDouble("heater_excess")),
                     Component.translatable("mcpl.buffer.item_shortcut")))
               .setRenderHover(true).click((element, x, y) -> useHeaterSlot()));
         powerField = new GuiTextField(screen, 47, 103, 56, 15);
@@ -176,6 +177,7 @@ final class LineTowerPanel {
             mixed = false;
             installed = 0;
             totalPower = produced = temperature = paid = requested = 0;
+            takeAll.setTooltip(Tooltip.create(heatHint(label("take_all"), heaterLoss())));
             metered = !entries.isEmpty();
             for (var entry : entries) {
                 temperature += Math.round(entry.getDouble("temperature"));
@@ -231,7 +233,9 @@ final class LineTowerPanel {
         recoveryButton.active = selectedId != 0;
         dismantleButton.active = forceDismantleButton.active = selectedId != 0;
         boolean blocked = tower.getBoolean("busy") || tower.getLong("input") != 0 || tower.getLong("output") != 0;
-        dismantleButton.setTooltip(Tooltip.create(Component.translatable(blocked ? "mcpl.error.tower_full" : "mcpl.tip.discard_heat")));
+        double lost = tower.getDouble("tower_excess") + tower.getDouble("heater_excess");
+        dismantleButton.setTooltip(Tooltip.create(heatHint(Component.translatable(blocked ? "mcpl.error.tower_full" : "mcpl.tip.discard_heat"), blocked ? 0 : lost)));
+        forceDismantleButton.setTooltip(Tooltip.create(heatHint(Component.translatable("mcpl.tip.discard_heat"), lost)));
     }
 
     private void updateTank(VariableCapacityFluidTank tank, boolean isInput) {
@@ -373,6 +377,16 @@ final class LineTowerPanel {
         LineMachinePanel.centered(graphics, font, text, x, y, width);
     }
 
+    private double heaterLoss() {
+        return entries.stream().mapToDouble(entry -> entry.getDouble("heater_excess")).sum();
+    }
+
+    /** 单拆加热器时塔体保留，拆整座塔时两部分余热都要计入。 */
+    private static Component heatHint(Component title, double heat) {
+        return heat <= 0 ? title : title.copy().append("\n").append(Component.translatable("mcpl.loss.heat",
+              String.format(java.util.Locale.ROOT, "%.3g", heat)).withStyle(net.minecraft.ChatFormatting.YELLOW));
+    }
+
     private static Component label(String key, Object... args) {
         return Component.translatable("mcpl.tower." + key, args);
     }
@@ -390,11 +404,12 @@ final class LineTowerPanel {
     private void addOverview(LineScreen screen, Consumer<GuiElement> add) {
         add.accept(new GuiSlot(SlotType.NORMAL, screen, 176, 49)
               .stored(() -> installed > 0 ? new ItemStack(Type.HEATER.item(), installed) : ItemStack.EMPTY)
-              .hover(slot -> List.of(label("batch_help"))).setRenderHover(true).click((element, x, y) -> {
+              .hover(slot -> List.of(heatHint(label("batch_help"), heaterLoss()))).setRenderHover(true).click((element, x, y) -> {
                   send(menu.getCarried().isEmpty() ? LineMenu.HEAT_RETURN : LineMenu.HEAT_FILL, TowerAssembly.MAX_PER_NODE, 0, 0);
                   return true;
               }));
-        add.accept(button(screen, 195, 50, 41, label("take_all"), () -> send(LineMenu.HEAT_RETURN, 0, 0, 0)));
+        takeAll = button(screen, 195, 50, 41, label("take_all"), () -> send(LineMenu.HEAT_RETURN, 0, 0, 0));
+        add.accept(takeAll);
         powerField = new GuiTextField(screen, 175, 85, 61, 15);
         powerField.setMaxLength(6);
         powerField.setInputValidator(ch -> ch >= '0' && ch <= '9');
