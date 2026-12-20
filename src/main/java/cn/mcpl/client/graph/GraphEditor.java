@@ -65,7 +65,7 @@ public final class GraphEditor {
     private boolean dragging;
     private Component status = Component.empty();
     private boolean submitted;
-    private long seenPreview;
+    private int pendingEdit;
     private long submitDeadline;
 
     public GraphEditor(LineScreen screen) {
@@ -578,9 +578,7 @@ public final class GraphEditor {
     private void apply() {
         if (!canSubmit() || !commitPriority()) return;
         try {
-            seenPreview = menu.view().getCompound("removal_preview").getLong("token");
-            menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals());
-            submit();
+            submit(menu.requestGraph(draft.compile(Minecraft.getInstance().level), revision, draft.forcedRemovals()));
         } catch (GraphDraft.Problem problem) {
             showProblem(problem);
         } catch (IllegalArgumentException error) {
@@ -669,8 +667,7 @@ public final class GraphEditor {
         if (!canSubmit()) return;
         GuiConfirmationDialog.show(screen, Component.translatable("mcpl.blueprint.clear_confirm"), () -> {
             if (!canSubmit()) return;
-            menu.requestGraph(GraphDefinition.EMPTY, revision, Set.of());
-            submit();
+            submit(menu.requestGraph(GraphDefinition.EMPTY, revision, Set.of()));
         }, GuiConfirmationDialog.DialogType.DANGER);
     }
 
@@ -679,8 +676,7 @@ public final class GraphEditor {
         String text = Minecraft.getInstance().keyboardHandler.getClipboard().trim();
         try {
             LineBlueprint.decode(text);
-            menu.requestBlueprint(text, revision);
-            submit();
+            submit(menu.requestBlueprint(text, revision));
         } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
             message("mcpl.blueprint.invalid");
         }
@@ -688,8 +684,7 @@ public final class GraphEditor {
 
     private void builtin(String id) {
         if (!canSubmit()) return;
-        menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision);
-        submit();
+        submit(menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision));
     }
 
     private boolean canSubmit() {
@@ -700,7 +695,12 @@ public final class GraphEditor {
         return false;
     }
 
-    private void submit() {
+    private void submit(int sequence) {
+        if (sequence == 0) {
+            message("mcpl.graph.syncing");
+            return;
+        }
+        pendingEdit = sequence;
         submitted = true;
         submitDeadline = Util.getMillis() + 10_000;
         status = Component.translatable("mcpl.graph.sending");
@@ -712,17 +712,19 @@ public final class GraphEditor {
     }
 
     public void draw(GuiGraphics graphics, int mx, int my) {
-        if (submitted) {
+        // 等待期间旧快照仍会参与渲染，过期的失败、成功和预览都不能结束本次等待。
+        if (submitted && !menu.hasEditReply(pendingEdit)) {
+            if (Util.getMillis() >= submitDeadline) message("mcpl.graph.apply_timeout");
+        } else if (submitted) {
             var view = menu.view();
-            String result = view.getString("result");
+            String result = view.getString("edit_result");
             var preview = view.getCompound("removal_preview");
             long token = preview.getLong("token");
-            if (token > seenPreview && screen.getWindows().isEmpty()) {
-                seenPreview = token;
+            if (token > 0 && screen.getWindows().isEmpty()) {
                 message("mcpl.loss.review");
                 screen.addWindow(new RemovalWindow(screen, preview, confirm -> {
-                    menu.confirmRemoval(revision, token, confirm);
-                    if (confirm) submit();
+                    int sequence = menu.confirmRemoval(revision, token, confirm);
+                    if (confirm) submit(sequence);
                     else message("mcpl.loss.cancelled");
                 }));
             } else if (view.getBoolean("frozen") || "mcpl.graph.frozen".equals(result)) {
@@ -733,7 +735,7 @@ public final class GraphEditor {
                 status = Component.translatable(result);
             } else if ("mcpl.graph.retune_busy".equals(result) || "mcpl.graph.clear_busy".equals(result) || result.startsWith("mcpl.graph.draft_")) {
                 submitted = false;
-                showProblem(new GraphDraft.Problem(result, Integer.parseInt(view.getString("result_node"))));
+                showProblem(new GraphDraft.Problem(result, Integer.parseInt(view.getString("edit_node"))));
             } else if ("mcpl.graph.rejected".equals(result) || "mcpl.graph.stale".equals(result)) {
                 submitted = false;
                 status = Component.translatable(result);

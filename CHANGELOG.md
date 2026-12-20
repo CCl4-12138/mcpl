@@ -4,7 +4,9 @@
 
 ### English
 
-- Equipment and evaporation tower controls now preview energy or heat loss. Applying a forced node deletion requires confirmation and lists inventory returns, drops, discarded contents and radiation. Update both client and server to use this flow.
+- **Update both the server and all clients.** Network protocol 32 rejects protocol 31 (MCPL 1.1.0) in either direction. Existing saves and blueprints remain compatible.
+- Fixed an earlier editing error masking the next response, including the first forced deletion preview after a failed edit.
+- Equipment and evaporation tower controls now preview energy or heat loss. Applying a forced node deletion requires confirmation and lists inventory returns, drops, discarded contents and radiation.
 - Energy upgrades can now be removed while fully charged. Apply and Return show estimated energy loss. Only energy above the new capacity is discarded when the change takes effect.
 - Hover over a machine in Diagnostics for troubleshooting tips and counts of ticks with missing inputs, full outputs or insufficient power over the last 100 world ticks. Paused ticks are excluded.
 - Click an outlet in Diagnostics to trace missing inputs and blocked byproduct outlets. Shift-click for storage.
@@ -15,7 +17,9 @@
 
 ### 中文
 
-- 取回设备、加热器及拆塔前可预览电量或热量损失。应用强删操作时需确认背包返还、落地物品、销毁内容和辐射影响。请同时更新客户端和服务端以使用此流程。
+- **服务端和所有客户端必须同时更新。** 网络协议升级至 32，与 1.1.0 的协议 31 双向不兼容。原有存档和蓝图仍可使用。
+- 修复上次编辑失败后旧错误覆盖新结果、首次强删预览可能不弹出的问题。
+- 取回设备、加热器及拆塔前可预览电量或热量损失。应用强删操作时需确认背包返还、落地物品、销毁内容和辐射影响。
 - 满电时也可拆除能量升级。「应用」和「取出」分别提示预计损失，实际生效时仅丢弃超出新容量的电量。
 - 诊断视图悬停机器可查看排查建议，以及近 100 个世界刻内缺料、满仓和缺电的刻数。暂停刻不计入有效样本。
 - 在诊断视图点击出口追踪缺料路径和堵塞的副产物出口，Shift 点击查看库存。

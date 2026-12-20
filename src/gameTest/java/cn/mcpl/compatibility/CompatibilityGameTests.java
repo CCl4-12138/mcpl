@@ -13,7 +13,12 @@ import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.LineBlockEntity;
 import cn.mcpl.network.LinePackets;
 import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import net.minecraft.network.protocol.PacketFlow;
+import net.neoforged.neoforge.network.negotiation.NegotiableNetworkComponent;
+import net.neoforged.neoforge.network.negotiation.NetworkComponentNegotiator;
 import java.util.function.BiConsumer;
 import mekanism.api.Upgrade;
 import net.minecraft.core.BlockPos;
@@ -32,6 +37,24 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class CompatibilityGameTests {
     private CompatibilityGameTests() {}
+
+    /** 旧版不会显示缩容损失，也不支持强删确认，两个连接方向均须在协商时拒绝。 */
+    @GameTest(template = "internal_test")
+    public static void editProtocolRejectsLegacyPeers(GameTestHelper helper) {
+        var current = LinePackets.PROTOCOL_VERSION;
+        helper.assertTrue(!current.equals("31"), "Legacy protocol still active");
+        for (var type : List.of(LinePackets.View.TYPE, LinePackets.Command.TYPE, LinePackets.UpgradePlan.TYPE,
+              LinePackets.DebugFill.TYPE, LinePackets.Edit.TYPE)) {
+            var flow = Optional.of(type.id().equals(LinePackets.View.TYPE.id()) ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND);
+            var now = new NegotiableNetworkComponent(type.id(), current, flow, false);
+            var old = new NegotiableNetworkComponent(type.id(), "31", flow, false);
+            helper.assertTrue(NetworkComponentNegotiator.validateComponent(now, now, "client").isEmpty()
+                  && NetworkComponentNegotiator.validateComponent(now, old, "client").filter(r -> !r.success()).isPresent()
+                  && NetworkComponentNegotiator.validateComponent(old, now, "server").filter(r -> !r.success()).isPresent(),
+                  "Wrong protocol negotiation for " + type.id());
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "internal_test")
     public static void publicReleaseDeviceStateRestores(GameTestHelper helper) throws IOException {
@@ -170,7 +193,7 @@ public final class CompatibilityGameTests {
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
         var menu = openMenu(blank, player);
         var view = buildView(menu);
-        applyGraph(menu, player, new LinePackets.Edit(menu.containerId, view.getLong("session"),
+        applyGraph(menu, player, new LinePackets.Edit(menu.containerId, view.getLong("session"), 1,
               view.getLong("graph_revision"), 1, text, Set.of()));
         var imported = inspectController(blank);
         helper.assertTrue(buildView(menu).getString("result").equals("mcpl.graph.applied")

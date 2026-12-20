@@ -65,6 +65,9 @@ public final class LineMenu extends AbstractContainerMenu {
     private GraphDefinition graphDefinition = GraphDefinition.EMPTY;
     private Feedback feedback = Feedback.EMPTY;
     private String editError = "";
+    // 编辑回执独立保留，避免后续槽位操作的通用提示覆盖编辑结果。
+    private int editSequence;
+    private Feedback editFeedback = Feedback.EMPTY;
     private long previewSequence;
     private RemovalRequest pendingRemoval;
 
@@ -206,25 +209,37 @@ public final class LineMenu extends AbstractContainerMenu {
         broadcastChanges();
     }
 
-    public void requestGraph(GraphDefinition graph, long revision, Set<Integer> forcedRemovals) {
-        if (view.getLong("session") == 0) return;
+    /** 同一份草稿可以反复提交，图版本无法区分上次失败与本次回执。 */
+    public boolean hasEditReply(int sequence) {
+        return sequence > 0 && view.getInt("edit_sequence") == sequence;
+    }
+
+    /** 返回本次编辑序号，尚未取得会话时返回零。 */
+    public int requestGraph(GraphDefinition graph, long revision, Set<Integer> forcedRemovals) {
+        if (view.getLong("session") == 0) return 0;
         String json = GraphDefinition.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, graph).getOrThrow().toString();
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, forcedRemovals.isEmpty() ? 0 : 2, json, forcedRemovals));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), ++nextSequence, revision, forcedRemovals.isEmpty() ? 0 : 2, json, forcedRemovals));
+        return nextSequence;
     }
 
-    public void confirmRemoval(long revision, long token, boolean confirm) {
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision,
+    public int confirmRemoval(long revision, long token, boolean confirm) {
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), ++nextSequence, revision,
               confirm ? 3 : 4, Long.toString(token), Set.of()));
+        return nextSequence;
     }
 
-    public void requestBlueprint(String text, long revision) {
-        if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return;
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), revision, 1, text, Set.of()));
+    public int requestBlueprint(String text, long revision) {
+        if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return 0;
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), ++nextSequence, revision, 1, text, Set.of()));
+        return nextSequence;
     }
 
     /** 按客户端打开草稿时的图版本提交编辑，并立即同步结果供界面更新。 */
     void applyGraph(Player player, LinePackets.Edit request) {
         if (server == null || !stillValid(player) || request.session() != session) return;
+        // 迟到或重复的请求不能取消正在等待确认的预览。
+        if (request.sequence() <= editSequence) return;
+        editSequence = request.sequence();
         editError = "";
         var previous = pendingRemoval;
         pendingRemoval = null;
@@ -265,6 +280,7 @@ public final class LineMenu extends AbstractContainerMenu {
                 feedback = Feedback.message("mcpl.graph.rejected");
             }
         }
+        editFeedback = feedback;
         updateDelay = 0;
         broadcastChanges();
     }
@@ -360,6 +376,9 @@ public final class LineMenu extends AbstractContainerMenu {
 
     CompoundTag buildView() {
         var data = LineMenuView.build(server.snapshot(owner), session, feedback, editError, debugReply);
+        data.putInt("edit_sequence", editSequence);
+        data.putString("edit_result", editFeedback.key());
+        data.putString("edit_node", editFeedback.node());
         if (pendingRemoval != null) data.put("removal_preview", pendingRemoval.view);
         return data;
     }

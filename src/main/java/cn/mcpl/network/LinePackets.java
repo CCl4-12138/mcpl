@@ -19,7 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 /** 定义控制器菜单的双向数据包，以及快照差量的生成与合并。 */
 public final class LinePackets {
     // 协议 31 增加供电优先级整图回写和批量加热器操作。仅在消息格式或操作语义不兼容时递增。
-    public static final String PROTOCOL_VERSION = "31";
+    public static final String PROTOCOL_VERSION = "32";
 
     private LinePackets() {}
 
@@ -166,12 +166,13 @@ public final class LinePackets {
     }
 
     /** 提交产线草稿或蓝图导入请求，并记录需要强制删除的旧节点。 */
-    public record Edit(int menu, long session, long revision, int kind, String graph, Set<Integer> forcedRemovals) implements CustomPacketPayload {
+    public record Edit(int menu, long session, int sequence, long revision, int kind, String graph, Set<Integer> forcedRemovals) implements CustomPacketPayload {
         public static final Type<Edit> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(McplMod.MOD_ID, "edit"));
         public static final StreamCodec<RegistryFriendlyByteBuf, Edit> CODEC = StreamCodec.of(
               (buf, edit) -> {
                   buf.writeVarInt(edit.menu);
                   buf.writeLong(edit.session);
+                  buf.writeVarInt(edit.sequence);
                   buf.writeLong(edit.revision);
                   buf.writeByte(edit.kind);
                   buf.writeUtf(edit.graph, LineBlueprint.MAX_TEXT);
@@ -180,6 +181,7 @@ public final class LinePackets {
               }, buf -> {
                   int menu = buf.readVarInt();
                   long session = buf.readLong();
+                  int sequence = buf.readVarInt();
                   long revision = buf.readLong();
                   int kind = buf.readUnsignedByte();
                   String graph = buf.readUtf(LineBlueprint.MAX_TEXT);
@@ -190,7 +192,7 @@ public final class LinePackets {
                       int id = buf.readVarInt();
                       if (id < 1 || id > 65_535 || !removals.add(id)) throw new DecoderException("Invalid forced removal node");
                   }
-                  return new Edit(menu, session, revision, kind, graph, removals);
+                  return new Edit(menu, session, sequence, revision, kind, graph, removals);
               });
 
         public Edit {
