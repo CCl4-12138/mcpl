@@ -186,7 +186,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 flowMode = flowMode.next();
                 openPage(Page.FLOW);
             });
-            addNativeControl("mcpl.control.pause", "mcpl.control.pause", 246, 10, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", 246, 10, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {
@@ -396,6 +396,8 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
         if (debugVisible != showDebug()) openPage(Page.CONTROLLER);
         if (page == Page.CONTROLLER) {
             dashboard.sync();
+        }
+        if (page == Page.CONTROLLER || page == Page.FLOW) {
             pauseButton.setMessage(Component.translatable(menu.view().getBoolean("paused") ? "mcpl.dashboard.resume" : "mcpl.dashboard.stop"));
         }
         if (page == Page.FLOW) flowEditButton.active = canEditGraph();

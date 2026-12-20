@@ -1,5 +1,7 @@
 package cn.mcpl.client.graph;
 
+import cn.mcpl.client.LabelText;
+
 import static cn.mcpl.client.graph.GraphLayout.BOTTOM;
 import static cn.mcpl.client.graph.GraphLayout.CARD_HEIGHT;
 import static cn.mcpl.client.graph.GraphLayout.CARD_WIDTH;
@@ -179,7 +181,7 @@ public final class GraphPanel {
                   : port == null || !materialPending(menu, node, port) ? null
                   : node.external() ? "mcpl.graph.auto_items" : "mcpl.graph.auto_recipe";
             if (!rejected && mode == Mode.DIAGNOSTIC && !state.getString("reason").isEmpty()) {
-                detail = "mcpl.reason." + state.getString("reason");
+                detail = "mcpl.card.reason." + state.getString("reason");
             }
             // 产能按主产物口展示，分流后的单条线不能代表整台机器产量。
             boolean numeric = false;
@@ -488,24 +490,20 @@ public final class GraphPanel {
         graphics.renderOutline(x, y, CARD_WIDTH, CARD_HEIGHT, border);
         Component title = node.external() ? externalTitle(node.kind(), node.externalMedium())
               : GraphEditor.machineTitle(node.machine());
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), CARD_WIDTH - 6), x + 3, y + 3, 0xff333333, false);
+        // 卡片优先用全名，宽度不足才切换短名。悬停信息仍使用原始名称。
+        if (font.width(title) > CARD_WIDTH - 6) {
+            String key = node.external() ? node.kind() + "." + node.externalMedium() : node.machine().name();
+            title = Component.translatableWithFallback("mcpl.card." + key, title.getString());
+        }
+        LabelText.draw(graphics, font, title.getString(), x + 3, y + 3, CARD_WIDTH - 6, 0xff333333, false, false);
         var port = displayPort(node);
         var icon = port == null || caption != null ? ItemStack.EMPTY : port.material().item();
         if (!icon.isEmpty()) GuiUtils.renderItem(graphics, icon, x + 3, y + 12, 0.65F, font, null, false);
         String detail = caption != null ? caption.getString()
               : port == null ? Component.translatable(node.external() ? "mcpl.graph.auto_material" : "mcpl.graph.auto_recipe").getString()
               : port.material().name().getString();
-        if (numeric && font.width(detail) > CARD_WIDTH - 6) {
-            float scale = (CARD_WIDTH - 6F) / font.width(detail);
-            graphics.pose().pushPose();
-            graphics.pose().translate(x + 3, y + 14, 0);
-            graphics.pose().scale(scale, scale, 1);
-            graphics.drawString(font, detail, 0, 0, 0xff333333, false);
-            graphics.pose().popPose();
-            return;
-        }
-        graphics.drawString(font, font.plainSubstrByWidth(detail, CARD_WIDTH - (icon.isEmpty() ? 6 : 18)),
-              x + (icon.isEmpty() ? 3 : 15), y + 14, 0xff333333, false);
+        int inset = icon.isEmpty() ? 3 : 15;
+        LabelText.draw(graphics, font, detail, x + inset, y + 14, CARD_WIDTH - inset - 3, 0xff333333, false, numeric);
     }
 
     static Port displayPort(Node node) {

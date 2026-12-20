@@ -1,5 +1,7 @@
 package cn.mcpl.client.screen;
 
+import cn.mcpl.client.LabelText;
+
 import cn.mcpl.client.graph.GraphEditor;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
@@ -35,7 +37,8 @@ final class LineDashboard {
     /** 以九列背包为最小宽度。只按逻辑物料口计数，库存变化、自动换料和供电面不触发布局变化。 */
     static int width(GraphDefinition graph) {
         int ports = (int) graph.nodes().stream().filter(GraphDefinition.Node::external).count();
-        return MIN_WIDTH + Math.max(0, ports - 4) * 16;
+        // 优先给长名称留出列间距，仍以原八口面板宽度为上限。
+        return Math.clamp(ports * 38 + 32, MIN_WIDTH, 240);
     }
 
     static int inventoryX(int width) {
@@ -46,7 +49,7 @@ final class LineDashboard {
     private static final int TANK_Y = 33;
     private static final int TANK_WIDTH = 18;
     private static final int TANK_HEIGHT = 45;
-    private static final int PORT_SPACING = 26;
+    private int portSpacing = 26;
     private int inputX;
     private int outputX;
     private final LineMenu menu;
@@ -75,12 +78,14 @@ final class LineDashboard {
         return whole + (whole < 100 && digit > 0 ? "." + digit : "") + "KMBTPE".charAt(unit);
     }
 
-    /** 八口时仍为每个容器保留独立点击区域。剩余空白由两个端口区平分，单侧布局整体居中。 */
+    /** 八口时仍为每个容器保留独立点击区域。单侧布局整体居中。 */
     private void layoutPorts() {
-        int spare = width - 24 - PORT_SPACING * (inputs.size() + outputs.size());
-        boolean single = inputs.isEmpty() || outputs.isEmpty();
-        inputX = 8 + (single ? spare / 2 : spare / 4);
-        outputX = width - 16 - PORT_SPACING * outputs.size() - (single ? spare / 2 : spare / 4);
+        // 为右侧电量条和两组端口留白，槽位、点击区域和名称共用同一列距。
+        int count = inputs.size() + outputs.size();
+        int gap = inputs.isEmpty() || outputs.isEmpty() ? 0 : 6;
+        portSpacing = Math.clamp((width - 32) / Math.max(1, count), 26, 40);
+        inputX = (width - 10 - count * portSpacing - gap) / 2 + (portSpacing - TANK_WIDTH) / 2;
+        outputX = inputX + inputs.size() * portSpacing + gap;
     }
 
     private void rebuildPorts() {
@@ -133,7 +138,7 @@ final class LineDashboard {
     private void addGauges(LineScreen screen, Consumer<GuiElement> addWidget, List<LinePort> ports, int firstX) {
         for (int i = 0; i < ports.size(); i++) {
             LinePort port = ports.get(i);
-            int x = (firstX + i * PORT_SPACING);
+            int x = (firstX + i * portSpacing);
             var style = GaugeType.STANDARD.with(port.input() ? DataType.INPUT : i == 0 ? DataType.OUTPUT_1 : DataType.OUTPUT_2);
             var fluid = fluidTanks.get(port);
             var node = menu.graphDefinition().nodes().stream()
@@ -242,21 +247,21 @@ final class LineDashboard {
         String power = energyUsage(view.getLong("energy_used")).getString();
         int powerX = width - 8 - font.width(power);
         graphics.drawString(font, power, powerX, 108, TEXT, false);
-        String text = font.plainSubstrByWidth(Component.translatable(status(view)).getString(), Math.max(0, powerX - 22));
-        graphics.drawString(font, text, 18, 108, TEXT, false);
+        String text = Component.translatable(status(view)).getString();
+        LabelText.draw(graphics, font, text, 18, 108, powerX - 22, TEXT, false, false);
     }
 
     private void drawGraphHeading(GuiGraphics graphics, Font font, List<LinePort> ports, int firstX, GraphDefinition.Kind kind) {
         if (ports.isEmpty()) return;
-        int width = (ports.size() - 1) * PORT_SPACING + TANK_WIDTH;
+        int width = (ports.size() - 1) * portSpacing + TANK_WIDTH;
         centered(graphics, font, Component.translatable("mcpl.graph.kind." + kind), firstX + width / 2, 23, 48);
     }
 
     private void drawLabels(GuiGraphics graphics, Font font, List<LinePort> ports, int firstX) {
         for (int i = 0; i < ports.size(); i++) {
-            int x = (firstX + i * PORT_SPACING) + TANK_WIDTH / 2;
+            int x = (firstX + i * portSpacing) + TANK_WIDTH / 2;
             var port = ports.get(i);
-            centered(graphics, font, name(port), x, 91, PORT_SPACING - 1);
+            centered(graphics, font, name(port), x, 91, portSpacing - 4);
             if (!port.input() && menu.view().getCompound("auto_eject").getBoolean(port.medium().getTransmission())) {
                 // 绿色箭头只表示已开启主动弹出，不代表相邻容器本刻接收了物料。
                 graphics.fill(x + 10, 68, x + 15, 70, 0xff236a45);
@@ -281,7 +286,6 @@ final class LineDashboard {
     }
 
     private static void centered(GuiGraphics graphics, Font font, Component text, int x, int y, int width) {
-        String label = font.plainSubstrByWidth(text.getString(), width);
-        graphics.drawString(font, label, x - font.width(label) / 2, y, TEXT, false);
+        LabelText.draw(graphics, font, text.getString(), x - width / 2, y, width, TEXT, true, false);
     }
 }

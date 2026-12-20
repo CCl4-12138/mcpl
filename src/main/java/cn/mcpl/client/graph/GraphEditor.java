@@ -795,6 +795,9 @@ public final class GraphEditor {
             var node = GraphLayout.hit(draft.nodes(), localX, localY);
             var issue = node == null ? null : nodeProblem(node.id());
             if (issue != null) graphics.renderTooltip(screen.font(), problemLabel(issue), x, y);
+            else if (node != null && !node.external() && screen.font().width(machineTitle(node.machine())) > GraphLayout.CARD_WIDTH - 6) {
+                graphics.renderTooltip(screen.font(), machineTitle(node.machine()), x, y);
+            }
         }
     }
 
