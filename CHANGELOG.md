@@ -2,17 +2,18 @@
 
 ## Unreleased
 
+## 1.1.1
+
 ### English
 
 - **Update both the server and all clients.** Network protocol 32 rejects protocol 31 (MCPL 1.1.0) in either direction. Existing saves and blueprints remain compatible.
-- **Upgrading from 1.1.0:** Pending upgrade returns or reductions may finish automatically after loading, even while paused. Any energy above the new capacity is discarded. To avoid this loss, cancel pending returns or complete the changes before updating.
+- **Before updating from 1.1.0**, check for pending upgrade changes. Pending upgrade returns or reductions may finish automatically after loading, even while paused. Any energy above the new capacity is discarded. To avoid this loss, cancel pending returns or complete the changes before updating.
 - Outlet tracing now shows both missing inputs and blocked byproduct outlets when they occur together. The editor locks the draft while awaiting the server reply. Forced removal previews include estimated heat loss from evaporation towers and heaters.
-- Fixed an earlier editing error masking the next response, including the first forced deletion preview after a failed edit.
+- Fixed a stale error message that could hide the next server response and prevent the forced deletion preview from opening on the first try.
 - Equipment and evaporation tower controls now preview energy or heat loss. Applying a forced node deletion requires confirmation and lists inventory returns, drops, discarded contents and radiation.
 - Energy upgrades can now be removed while fully charged. Apply and Return show estimated energy loss. Only energy above the new capacity is discarded when the change takes effect.
 - Hover over a machine in Diagnostics for troubleshooting tips and counts of ticks with missing inputs, full outputs or insufficient power over the last 100 world ticks. Paused ticks are excluded.
 - Click an outlet in Diagnostics to trace missing inputs and blocked byproduct outlets. Shift-click for storage.
-
 - Reduced temporary allocations during processing and combined heat updates into one save notification per evaporation node per run.
 - Heater settings are per run. Tower views show energy paid and requested per world tick. Capacity, demand and utilization now use unrounded rates. The energy tooltip distinguishes current and average acceleration.
 - Under time acceleration, graph capacity and downstream demand now use the same average multiplier as machine reports. Evaporation towers count all production within each world tick.
