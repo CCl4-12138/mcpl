@@ -11,6 +11,7 @@ import cn.mcpl.graph.GraphMaterial;
 import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.graph.LinePort;
+import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.tower.TowerRuntime;
@@ -148,6 +149,27 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         } catch (IllegalArgumentException issue) {
             return "mcpl.error.rotary_connections";
         }
+    }
+
+    /** 只读取已应用的布局和生效设备，自动换料时不把运行中的临时配方锁进蓝图。 */
+    BalancedBlueprint exportBalancedBlueprint() {
+        var groups = new ArrayList<BalancedBlueprint.Group>();
+        var towers = new ArrayList<BalancedBlueprint.TowerBank>();
+        for (var state : graph.nodes.values()) {
+            int id = state.definition().id();
+            if (state.towers() != null) {
+                towers.add(state.towers().blueprintTarget(id));
+            } else if (state.devices() != null) {
+                // 加工批次不影响配置，排队的升级和工厂转换则会改变下一批设备。
+                if (state.devices().upgradeMaintenancePending() || state.installers() != null && state.installers().busy()) {
+                    throw new IllegalStateException("Wait for pending maintenance at node " + id);
+                }
+                for (var group : state.devices().groups()) {
+                    groups.add(new BalancedBlueprint.Group(id, group.spec(), group.count()));
+                }
+            }
+        }
+        return new BalancedBlueprint(graph.definition, groups, towers);
     }
 
     void importBlueprint(LineBlueprint blueprint) {

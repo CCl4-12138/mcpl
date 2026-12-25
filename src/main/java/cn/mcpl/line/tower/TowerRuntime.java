@@ -14,7 +14,9 @@ import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphRecipes.Operation;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ItemPlan;
+import cn.mcpl.line.blueprint.BalancedBlueprint;
 import java.util.Collections;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -61,6 +63,13 @@ public final class TowerRuntime {
     TowerBay bay() { return bay; }
 
     public int count() { return bay.towers.size(); }
+
+    /** 仅复制建造与加热设置。拆掉加热器后留下的功率值不属于新塔目标。 */
+    public BalancedBlueprint.TowerBank blueprintTarget(int node) {
+        var units = bay.towers.values().stream().map(tower -> new BalancedBlueprint.Tower(tower.height,
+              Optional.ofNullable(tower.heater).map(spec -> new BalancedBlueprint.Heater(spec, Math.toIntExact(tower.power))))).toList();
+        return new BalancedBlueprint.TowerBank(node, bay.defaultPower, units);
+    }
     public Set<Integer> ids() { return Collections.unmodifiableSet(bay.towers.navigableKeySet()); }
     public int assemblySlotsRemaining() { return bay.assemblySlotsRemaining(); }
 

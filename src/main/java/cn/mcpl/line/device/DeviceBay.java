@@ -52,7 +52,7 @@ public final class DeviceBay {
         void setChanged();
     }
 
-    static final int MAX_GROUPS = 32;
+    public static final int MAX_GROUPS = 32;
     public static final List<Type> NODE_TYPES = java.util.Arrays.stream(GraphDefinition.Machine.values()).map(GraphDefinition.Machine::device)
           .filter(java.util.Objects::nonNull).toList();
     private final UpgradePool upgrades = new UpgradePool(NODE_TYPES);
