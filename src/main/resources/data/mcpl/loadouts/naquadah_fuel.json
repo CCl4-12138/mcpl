@@ -1,0 +1,28 @@
+{
+  "basic": {
+    "groups": [
+      {"node":5,"count":1,"spec":{"type":"chemical_dissolution_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":6,"count":1,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":7,"count":1,"spec":{"type":"chemical_oxidizer","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":8,"count":1,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":15,"count":1,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":16,"count":2,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":17,"count":1,"spec":{"type":"chemical_oxidizer","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":18,"count":1,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0}}}
+    ],
+    "towers": []
+  },
+  "advanced": {
+    "groups": [
+      {"node":5,"count":5,"spec":{"type":"chemical_dissolution_chamber","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8,"chemical":8}},
+      {"node":6,"count":1,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":4},"speed":1,"energy":8}},
+      {"node":7,"count":1,"spec":{"type":"chemical_oxidizer","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":8,"count":1,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":15,"count":2,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":16,"count":4,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":17,"count":5,"spec":{"type":"chemical_oxidizer","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":18,"count":3,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}}
+    ],
+    "towers": []
+  }
+}

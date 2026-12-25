@@ -1,0 +1,22 @@
+{
+  "basic": {
+    "groups": [
+      {"node":3,"count":1,"spec":{"type":"electrolytic_separator","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":4,"count":2,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":5,"count":1,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":6,"count":1,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":7,"count":1,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0}}}
+    ],
+    "towers": []
+  },
+  "advanced": {
+    "groups": [
+      {"node":3,"count":1,"spec":{"type":"electrolytic_separator","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":4,"count":1,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}},
+      {"node":5,"count":5,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":6,"count":1,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":7,"count":12,"spec":{"type":"pressurized_reaction_chamber","identity":{"variant":"standard","factory_tier":0},"speed":4,"energy":8}}
+    ],
+    "towers": []
+  }
+}

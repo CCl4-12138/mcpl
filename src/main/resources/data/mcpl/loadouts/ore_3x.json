@@ -1,0 +1,20 @@
+{
+  "basic": {
+    "groups": [
+      {"node":10,"count":1,"spec":{"type":"purification_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":11,"count":3,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":12,"count":3,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":13,"count":3,"spec":{"type":"energized_smelter","identity":{"variant":"standard","factory_tier":0}}}
+    ],
+    "towers": []
+  },
+  "advanced": {
+    "groups": [
+      {"node":10,"count":1,"spec":{"type":"purification_chamber","identity":{"variant":"standard","factory_tier":4},"speed":5,"energy":8,"chemical":8}},
+      {"node":11,"count":1,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}},
+      {"node":12,"count":1,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}},
+      {"node":13,"count":1,"spec":{"type":"energized_smelter","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}}
+    ],
+    "towers": []
+  }
+}

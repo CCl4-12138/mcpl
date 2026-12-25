@@ -75,6 +75,13 @@ final class BalancedBlueprintCodec {
 
     private BalancedBlueprintCodec() {}
 
+    /** 内置档位只保存装机部分，复用分享蓝图的设备和蒸馏塔校验，布局始终来自普通预设。 */
+    static BalancedBlueprint preset(GraphDefinition graph, com.google.gson.JsonObject data) {
+        var groups = GROUP.listOf().parse(JsonOps.INSTANCE, data.get("groups")).getOrThrow(IllegalArgumentException::new);
+        var towers = BANK.listOf().parse(JsonOps.INSTANCE, data.get("towers")).getOrThrow(IllegalArgumentException::new);
+        return new BalancedBlueprint(graph, groups, towers);
+    }
+
     static String encode(BalancedBlueprint blueprint) {
         String text = CODEC.encodeStart(JsonOps.INSTANCE, blueprint).getOrThrow(IllegalArgumentException::new).toString();
         checkLength(text);

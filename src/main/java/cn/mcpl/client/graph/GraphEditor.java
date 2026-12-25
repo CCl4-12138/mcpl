@@ -18,6 +18,7 @@ import cn.mcpl.graph.GraphMaterial.Medium;
 import cn.mcpl.graph.GraphRecipes;
 import cn.mcpl.graph.GraphRecipes.Choice;
 import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.line.blueprint.BlueprintPreset;
 import cn.mcpl.line.menu.LineMenu;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -696,9 +697,16 @@ public final class GraphEditor {
         }
     }
 
-    private void builtin(String id) {
+    private void builtin(String id, BlueprintPreset preset) {
         if (!canSubmit()) return;
-        submit(menu.requestBlueprint(LineBlueprint.builtin(id).encode(), revision));
+        try {
+            String text = preset.encode(id);
+            // 与剪贴板共用预览及二次确认，玩家取消时控制器仍为空。
+            submit(preset == BlueprintPreset.LAYOUT ? menu.requestBlueprint(text, revision)
+                  : menu.requestBlueprint(text, revision, LineMenu.REVIEW_TARGET));
+        } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
+            message("mcpl.plan.unavailable");
+        }
     }
 
     private boolean canSubmit() {

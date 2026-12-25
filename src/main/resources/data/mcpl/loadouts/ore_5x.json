@@ -1,0 +1,28 @@
+{
+  "basic": {
+    "groups": [
+      {"node":6,"count":1,"spec":{"type":"chemical_dissolution_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":7,"count":5,"spec":{"type":"chemical_washer","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":8,"count":5,"spec":{"type":"chemical_crystallizer","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":9,"count":5,"spec":{"type":"chemical_injection_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":10,"count":5,"spec":{"type":"purification_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":11,"count":5,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":12,"count":5,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":13,"count":5,"spec":{"type":"energized_smelter","identity":{"variant":"standard","factory_tier":0}}}
+    ],
+    "towers": []
+  },
+  "advanced": {
+    "groups": [
+      {"node":6,"count":1,"spec":{"type":"chemical_dissolution_chamber","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8,"chemical":8}},
+      {"node":7,"count":3,"spec":{"type":"chemical_washer","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
+      {"node":8,"count":9,"spec":{"type":"chemical_crystallizer","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":9,"count":1,"spec":{"type":"chemical_injection_chamber","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8,"chemical":8}},
+      {"node":10,"count":1,"spec":{"type":"purification_chamber","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8,"chemical":8}},
+      {"node":11,"count":1,"spec":{"type":"crusher","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}},
+      {"node":12,"count":1,"spec":{"type":"enrichment_chamber","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}},
+      {"node":13,"count":1,"spec":{"type":"energized_smelter","identity":{"variant":"standard","factory_tier":4},"speed":8,"energy":8}}
+    ],
+    "towers": []
+  }
+}
