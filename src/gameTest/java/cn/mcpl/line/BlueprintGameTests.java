@@ -369,14 +369,14 @@ public final class BlueprintGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void hdpeBlueprintMakesPelletsAndRetainsSurplusInternally(GameTestHelper helper) {
+    public static void hdpeBlueprintFeedsReactorsBeforeExportingSurplus(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
         var level = helper.getLevel();
         prepareBiomassLine(helper, line, "hdpe_pellets", 2);
-        helper.assertTrue(line.graph.ports.size() == 3 && line.graph.ports.stream().filter(port -> !port.input()).count() == 1,
-              "The HDPE blueprint must expose only the two feed ports and the pellet outlet");
+        helper.assertTrue(line.graph.ports.size() == 5 && line.graph.ports.stream().filter(port -> !port.input()).count() == 3,
+              "HDPE needs two inputs and independent pellet, oxygen and ethylene outlets");
         var separator = line.graph.nodes.get(3);
         var firstReaction = line.graph.nodes.get(5);
         var condenser = line.graph.nodes.get(6);
@@ -397,12 +397,34 @@ public final class BlueprintGameTests {
 
         var pellets = output.extractItem(0, 64, false);
         helper.assertTrue(pellets.is(MekanismItems.HDPE_PELLET) && pellets.getCount() == 2,
-              "Two bamboo and water must produce two HDPE pellets through the single outlet");
+              "Two bamboo and water must produce two HDPE pellets through the item outlet");
         long oxygen = separator.tanks().get(GraphRecipes.SECONDARY).amount() + chamber.tanks().get(GraphRecipes.SECOND_IN).amount();
         long ethylene = firstReaction.tanks().get(GraphRecipes.SECONDARY).amount() + condenser.input().amount()
               + condenser.output().amount() + chamber.tanks().get(GraphRecipes.FLUID_IN).amount();
-        helper.assertTrue(ethylene == 100 && oxygen > 0,
-              "Surplus ethylene and oxygen must remain in the machines' tanks");
+        // 分流出口可能有独立库存，直连时则不能重复计算机器储罐。
+        if (line.graph.directPort(10) == null) ethylene += line.graph.portTank(10).amount();
+        if (line.graph.directPort(9) == null) oxygen += line.graph.portTank(9).amount();
+        helper.assertTrue(ethylene == 100 && oxygen > 0, "Unexpected surplus: ethylene=" + ethylene + ", oxygen=" + oxygen);
+
+        // 持续抽取两个余料口，跨过内部储罐填满的时间，再按整批核对外排量。
+        installMachine(helper, line, 4);
+        var chemicals = line.chemicalPort(RelativeSide.FRONT.getDirection(line.facing()));
+        long pelletsOut = 0, oxygenOut = 0, etheneOut = 0;
+        for (int tick = 0; tick < 50_000; tick++) {
+            line.graph.portTank(1).insert(1000, false);
+            line.graph.portTank(2).insert(64, false);
+            tickWithFullBattery(line, level);
+            var product = output.extractItem(0, 64, false);
+            var gas = chemicals.extractChemical(new ChemicalStack(MekanismChemicals.ETHENE, 1000), Action.EXECUTE);
+            var surplus = chemicals.extractChemical(new ChemicalStack(MekanismChemicals.OXYGEN, 1000), Action.EXECUTE);
+            if (tick >= 30_000) {
+                pelletsOut += product.getCount();
+                oxygenOut += surplus.getAmount();
+                etheneOut += gas.getAmount();
+            }
+        }
+        helper.assertTrue(pelletsOut == 200 && oxygenOut == 8_000 && etheneOut == 10_000,
+              "HDPE steady output: pellets=" + pelletsOut + ", oxygen=" + oxygenOut + ", ethene=" + etheneOut);
         helper.succeed();
     }
 

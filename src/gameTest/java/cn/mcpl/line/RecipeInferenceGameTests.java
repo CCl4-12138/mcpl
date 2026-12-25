@@ -383,10 +383,11 @@ public final class RecipeInferenceGameTests {
               "The independent electrolysis route to the second reaction still has oxygen");
 
         var chlorine = material(Medium.CHEMICAL, "mekanism:chlorine");
-        nodes.add(external(10, true, chlorine, "top", 20, 145));
-        nodes.add(draftNode(11, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.CENTRIFUGING));
-        var wrong = new GraphDefinition.Link(10, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
-        var pending = new GraphDefinition.Link(11, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
+        int chlorineId = nodes.stream().mapToInt(GraphDefinition.Node::id).max().orElseThrow() + 1;
+        nodes.add(external(chlorineId, true, chlorine, "top", 20, 145));
+        nodes.add(draftNode(chlorineId + 1, GraphDefinition.Kind.MACHINE, GraphDefinition.Machine.CENTRIFUGING));
+        var wrong = new GraphDefinition.Link(chlorineId, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
+        var pending = new GraphDefinition.Link(chlorineId + 1, GraphDefinition.OUT, 5, GraphRecipes.SECOND_IN);
         links.addFirst(pending);
         links.add(wrong);
         links.removeIf(link -> link.to() == 5 && link.toPort().equals(GraphRecipes.FLUID_IN));
@@ -398,7 +399,7 @@ public final class RecipeInferenceGameTests {
               "A missing water wire and an incompatible chemical must be attributed separately to their input ports");
         var pendingWireIssues = local.stream().filter(issue -> pending.equals(issue.wire())).toList();
         helper.assertTrue(pendingWireIssues.size() == 1 && pendingWireIssues.getFirst().waitingOnUpstream()
-              && pendingWireIssues.getFirst().upstream() == 11,
+              && pendingWireIssues.getFirst().upstream() == chlorineId + 1,
               "An unresolved wire sharing the chemical port must not inherit the other wire's incompatible material");
         helper.succeed();
     }
