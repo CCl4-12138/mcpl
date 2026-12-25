@@ -31,6 +31,11 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class LineTestFixtures {
     private LineTestFixtures() {}
 
+    /** 旧版样本只有方块数据时，走当前控制器的打包路径再验证物品放置。 */
+    public static ItemStack packController(LineBlockEntity line) {
+        return line.packed(line.getLevel().registryAccess());
+    }
+
     static final String RAW_IRON_ENRICHMENT = "mekanism:processing/iron/dust/from_raw_ore";
 
     static final ModConfigSpec.IntValue NODE_DEVICES = McplConfig.SPEC.getValues().get(List.of("devices", "maxDevicesPerNode"));

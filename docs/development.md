@@ -183,12 +183,13 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 
 控制器写入格式 13，设备组与塔加热器都保存 `variant` 和 `factory_tier`。菜单及格式 12 通过 [DeviceSlot](../src/main/java/cn/mcpl/core/DeviceSlot.java) 映射旧编号，0～8 对应普通设备与工厂，9 为大型设备，10 为先进泵。新增工厂等级时不可复用已占用的槽位编号。
 
-[ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 在格式 12 图数据的副本上转换设备字段，由 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 统一解码。无法恢复的控制器冻结并保留原始数据。成功加载后再次保存才写入格式 13。旧版无法读取格式 13。蓝图仍为格式 5。
+[ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 在格式 12 图数据的副本上转换设备字段，由 [DeviceSpecSaves](../src/main/java/cn/mcpl/persistence/DeviceSpecSaves.java) 统一解码。无法恢复的控制器冻结并保留原始数据。成功加载后再次保存才写入格式 13。旧版无法读取格式 13。普通蓝图使用格式 5，配平蓝图使用格式 6。
 
 `runGameTestServer` 读取 [v1.0.0](../src/gameTest/resources/fixtures/mcpl/v1.0.0/)（`50dc2ce`）的首发样本，以及 [v1.0.1](../src/gameTest/resources/fixtures/mcpl/v1.0.1/)（`ace02c1`）重存的方块及打包物品，复用首发蓝图。另有一份由 v1.0.1 在 Unleashed 附属环境生成的混装样本。[v1.1.0 样本](../src/gameTest/resources/fixtures/mcpl/v1.1.0/)由发布标签 `33fe56f` 载入 v1.0.1 的设备和双塔场景后重新保存方块、生成打包物品并导出蓝图，用于验证格式 13 的读写往返。
 
 - `addons.nbt` 检查先进泵及其待分配升级、普通与大型电解器混装、库存和取回。无附属时验证冻结后原样保存。
 - `devices.nbt` 检查普通设备和工厂混装、已装与待应用升级、加工库存与批次、工厂转级和电量。
+- [v1.1.1 的 hdpe.nbt](../src/gameTest/resources/fixtures/mcpl/v1.1.1/hdpe.nbt) 来自发布标签 `36243ad`。顶层 `review_layout` 是额外附带的格式 5 蓝图，加载方块前将它分离。检查旧产线保留 3 个物料口、5 台设备、2 丸成品和 1,202,945 J，使用当前版本打包再放置、重存和重载均不会补出口或生成装机目标。
 - `towers.nbt` 检查双塔的待分配原料、各塔存量、在制批次和产物预留，以及加热器状态。
 
 兼容用例集中在测试源码集的 `cn.mcpl.compatibility` 包。测试分别读取方块、放置打包物品、将恢复的控制器重存再读，并通过控制器菜单验证蓝图导入。后续修改持久化时，从受影响的公开版追加样本，用同样的方式检查状态。 [兼容用例](../src/gameTest/java/cn/mcpl/compatibility/CompatibilityGameTests.java) · [仓库维护约定](../AGENTS.md)

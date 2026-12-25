@@ -3,6 +3,7 @@ package cn.mcpl.compatibility;
 import static cn.mcpl.line.LineTestFixtures.inspectController;
 import static cn.mcpl.line.LineTestFixtures.inspectNode;
 import static cn.mcpl.line.LineTestFixtures.openMenu;
+import static cn.mcpl.line.LineTestFixtures.packController;
 import static cn.mcpl.line.menu.LineMenuTestAccess.applyGraph;
 import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
@@ -145,6 +146,45 @@ public final class CompatibilityGameTests {
             }
         }
         helper.succeed();
+    }
+
+    /** 新版 HDPE 预设增加两个出口，不能改写玩家已经建成的旧产线。 */
+    @GameTest(template = "internal_test")
+    public static void restoreHdpeFrom111(GameTestHelper helper) throws IOException {
+        try (var input = CompatibilityGameTests.class.getResourceAsStream("/fixtures/mcpl/v1.1.1/hdpe.nbt")) {
+            if (input == null) throw new IOException("Missing 1.1.1 HDPE fixture");
+            var block = NbtIo.readCompressed(input, NbtAccounter.unlimitedHeap());
+            // 样本顶层附带原版布局文本，不能把它当成方块自身的存档字段。
+            String text = block.getString("review_layout");
+            block.remove("review_layout");
+            var layout = LineBlueprint.decode(text);
+            var registry = helper.getLevel().registryAccess();
+            var source = placeController(helper, new BlockPos(1, 1, 1));
+            source.loadWithComponents(block, registry);
+            checkHdpe(helper, source, layout, "block");
+            var packed = ItemStack.parse(registry, packController(source).save(registry)).orElseThrow();
+            var pos = new BlockPos(3, 1, 1);
+            var placed = placeController(helper, pos);
+            McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), helper.absolutePos(pos), placed.getBlockState(), null, packed);
+            checkHdpe(helper, placed, layout, "packed item");
+            var reloaded = placeController(helper, new BlockPos(2, 1, 1));
+            reloaded.loadWithComponents(placed.saveWithFullMetadata(registry), registry);
+            checkHdpe(helper, reloaded, layout, "resave");
+            verifyBlueprintImport(helper, source, text);
+        }
+        helper.succeed();
+    }
+
+    private static void checkHdpe(GameTestHelper helper, LineBlockEntity line, LineBlueprint layout, String step) {
+        var state = inspectController(line);
+        helper.assertTrue(!state.frozen() && state.graph().equals(layout.graph())
+              && state.graph().nodes().stream().filter(node -> node.external()).count() == 3
+              && state.devices() == 5 && state.energy() == 1_202_945 && inspectNode(line, 7).output().amount() == 2,
+              "1.1.1 HDPE layout, inventory or energy changed after " + step);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var menu = openMenu(line, player);
+        helper.assertTrue(!buildView(menu).contains("equipment_target"), "Unexpected HDPE target after " + step);
+        menu.removed(player);
     }
 
     /** 同一公开版样本分别走方块读取、打包物品放置和蓝图导入，恢复后再检查一次保存往返。 */
