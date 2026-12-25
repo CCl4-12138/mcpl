@@ -4,6 +4,7 @@
 
 ### English
 
+- Browse presets in a list with stage and port counts. The selected setup is highlighted above the list.
 - Choose Layout, Basic or Advanced for built-in blueprints. Preview equipment, upgrades and tower settings before applying a balanced setup. Layout remains the default.
 - The HDPE preset now exports surplus oxygen and ethylene through two low-priority front outlets. Existing lines keep their layout.
 - Copy the applied layout and installed equipment with **Copy setup**. Paste into an empty controller to review the target before applying. The dashboard checklist tracks missing parts, spare upgrades and per-node progress. Clearing the target keeps the line and its contents.
@@ -12,6 +13,7 @@
 
 ### 中文
 
+- 蓝图选择窗口改为列表，显示各产线的工序数和出入口数量，顶部高亮当前档位。
 - 内置蓝图可选普通、基础配平和高级配平。默认仍为普通布局，配平档可先预览设备、升级和蒸馏塔设置，确认后按清单分批装入。
 - 高密度聚乙烯丸预设新增正面氧气和乙烯出口，优先供给内部工序，再排出余量。已应用的产线布局保持不变。
 - 使用「复制配平蓝图」分享已应用的布局及实际装机配置。粘贴到空控制器后先预览，确认后可在主界面查看装机清单、备用升级和逐节点进度。清除目标会保留产线及库存。
