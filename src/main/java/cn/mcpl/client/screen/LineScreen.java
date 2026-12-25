@@ -220,16 +220,15 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
         }.hover(slot -> {
             var amount = Component.translatable("mcpl.gauge.item_amount", graphCount(node, port.id()), graphCount(node, port.id() + "_capacity"));
-            var shortcut = Component.translatable("mcpl.buffer.item_shortcut");
             if (node.external()) {
                 var title = automatic ? Component.translatable(node.kind() == GraphDefinition.Kind.INPUT
                       ? "mcpl.graph.auto_item_inlet" : "mcpl.graph.auto_item_outlet") : GraphPanel.materialLabel(menu, node, port);
                 var face = LineDashboard.faceLabel(node.face());
                 var labels = automatic && !GraphPanel.materialPending(menu, node, port)
-                      ? List.of(title, item.getHoverName(), amount, face, shortcut) : List.of(title, amount, face, shortcut);
+                      ? List.of(title, item.getHoverName(), amount, face) : List.of(title, amount, face);
                 return LineDashboard.withStorageSource(menu, Integer.toString(node.id()), labels);
             }
-            return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port), shortcut);
+            return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
         })
           .setRenderHover(true).click((element, mx, my) -> {
               send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, slotTakeOptions());
@@ -274,9 +273,12 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             boolean input = node.external() ? node.kind() == GraphDefinition.Kind.INPUT : port.input();
             var stack = slot.source();
             if (!stack.isEmpty()) {
-                boolean infinite = tankView(node, tower).getBoolean("infinite_" + port.id());
-                String help = input ? infinite ? "mcpl.buffer.infinite_water" : "mcpl.buffer.remove_feed" : "mcpl.buffer.remove_output_container";
-                return List.of(stack.getHoverName(), Component.translatable(help), Component.translatable("mcpl.buffer.item_shortcut"));
+                // 保留物品自身的储量、介质和按键详情。只有无限水槽需要额外说明控制器赋予的行为。
+                var tooltip = new java.util.ArrayList<>(Screen.getTooltipFromItem(minecraft, stack));
+                if (input && tankView(node, tower).getBoolean("infinite_" + port.id())) {
+                    tooltip.add(Component.translatable("mcpl.buffer.infinite_water"));
+                }
+                return tooltip;
             }
             return input ? List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"))
                   : List.of(Component.translatable("mcpl.buffer.output_container"), Component.translatable("mcpl.buffer.output_container_help"));

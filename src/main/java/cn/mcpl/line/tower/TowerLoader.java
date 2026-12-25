@@ -63,6 +63,7 @@ final class TowerLoader {
             return "";
         }
         String status = "mcpl.plan.missing";
+        var candidates = new ArrayList<Candidate>();
         for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
             var stack = inventory.getItem(slot);
             if (stack.isEmpty() || !stack.is(MekDevices.Type.HEATER.item())) continue;
@@ -78,8 +79,16 @@ final class TowerLoader {
                 status = "mcpl.plan.conflict";
                 continue;
             }
+            candidates.add(new Candidate(slot, source));
+        }
+        // 先用升级完全匹配的加热器，给其他塔（包括后续节点）留下普通机和散件。
+        // 同等匹配度按背包槽位顺序尝试，带电设备无法入仓时仍可尝试下一台。
+        candidates.sort(Comparator.comparing(candidate -> !candidate.spec().equals(target.spec())));
+        for (var candidate : candidates) {
+            int slot = candidate.slot();
+            var stack = inventory.getItem(slot);
             var parts = ItemPlan.backpack(inventory);
-            if (!reserve(parts, source, target.spec())) continue;
+            if (!reserve(parts, candidate.spec(), target.spec())) continue;
             String result = bay.attach(tower.id, stack);
             if (!"mcpl.ok.heater".equals(result)) {
                 status = result;
@@ -93,6 +102,9 @@ final class TowerLoader {
         }
         return status;
     }
+
+    /** 保存通过组件校验的背包槽号和升级配置，实际安装仍由塔仓接收原物品。 */
+    private record Candidate(int slot, Spec spec) {}
 
     private static boolean canKeep(Spec source, Spec target) {
         return source.identity().equals(target.identity()) && MekDevices.counts(source).entrySet().stream()

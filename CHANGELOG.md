@@ -4,6 +4,9 @@
 
 ### English
 
+- Setup loading prefers heaters with matching upgrades, reports extra machines even for zero-count targets and keeps installed equipment. The checklist shows per-tower upgrades and flags mismatched default heater power.
+- Filled container slots show the original item tooltip. Removed redundant Shift-click hints from standard slots.
+- Resuming a setup with partial upgrade coverage no longer requires extra upgrades. Manual installation still inherits uniform settings.
 - Browse presets in a list with stage and port counts. The selected setup is highlighted above the list.
 - Choose Layout, Basic or Advanced for built-in blueprints. Preview equipment, upgrades and tower settings before applying a balanced setup. Layout remains the default.
 - The HDPE preset now exports surplus oxygen and ethylene through two low-priority front outlets. Existing lines keep their layout.
@@ -13,6 +16,9 @@
 
 ### 中文
 
+- 分批装入时优先匹配自带目标升级的加热器。目标为零时也会提示多装并保留设备。清单逐塔显示升级，并提示默认加热功率差异。
+- 容器槽放入物品后显示物品原有提示，移除常规槽位重复的 Shift 点击说明。
+- 配平蓝图续装时不再要求额外的升级件，手动装机仍继承统一配置。
 - 蓝图选择窗口改为列表，显示各产线的工序数和出入口数量，顶部高亮当前档位。
 - 内置蓝图可选普通、基础配平和高级配平。默认仍为普通布局，配平档可先预览设备、升级和蒸馏塔设置，确认后按清单分批装入。
 - 高密度聚乙烯丸预设新增正面氧气和乙烯出口，优先供给内部工序，再排出余量。已应用的产线布局保持不变。

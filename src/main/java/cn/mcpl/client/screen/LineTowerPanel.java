@@ -105,8 +105,7 @@ final class LineTowerPanel {
         }
         addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
-              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), heatHint(Component.translatable("mcpl.tower.heater_help"), current.getDouble("heater_excess")),
-                    Component.translatable("mcpl.buffer.item_shortcut")))
+              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), heatHint(Component.translatable("mcpl.tower.heater_help"), current.getDouble("heater_excess"))))
               .setRenderHover(true).click((element, x, y) -> useHeaterSlot()));
         powerField = new GuiTextField(screen, 47, 103, 56, 15);
         powerField.setMaxLength(6);

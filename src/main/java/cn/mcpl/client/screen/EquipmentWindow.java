@@ -116,6 +116,10 @@ public final class EquipmentWindow extends GuiWindow {
                 if (!sources.isEmpty()) line(Component.translatable("mcpl.plan.sources", sources));
             } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::incompatible)) {
                 line(Component.translatable("mcpl.plan.changed").withStyle(ChatFormatting.DARK_RED));
+            } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::excess)) {
+                line(Component.translatable("mcpl.plan.excess").withStyle(ChatFormatting.DARK_RED));
+            } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::defaultMismatch)) {
+                line(Component.translatable("mcpl.plan.default_mismatch").withStyle(ChatFormatting.DARK_RED));
             }
             list.totals().forEach(this::item);
         } else {
@@ -125,6 +129,7 @@ public final class EquipmentWindow extends GuiWindow {
                       : Component.translatable("mcpl.plan.stage", stage.node(), title, stage.matched(), stage.required(), stage.installed()))
                       .withStyle(ChatFormatting.DARK_BLUE));
                 if (stage.incompatible()) line(Component.translatable("mcpl.plan.mismatch").withStyle(ChatFormatting.DARK_RED));
+                if (stage.excess()) line(Component.translatable("mcpl.plan.excess").withStyle(ChatFormatting.DARK_RED));
                 for (var group : plan.groups()) {
                     if (group.node() != stage.node()) continue;
                     var spec = group.spec();
@@ -135,10 +140,15 @@ public final class EquipmentWindow extends GuiWindow {
                 }
                 for (var bank : plan.towers()) {
                     if (bank.node() != stage.node()) continue;
+                    if (stage.defaultMismatch()) line(Component.translatable("mcpl.plan.default_mismatch").withStyle(ChatFormatting.DARK_RED));
                     if (bank.defaultPower() >= 0) line(Component.translatable("mcpl.plan.default_power", bank.defaultPower()));
+                    else if (stage.defaultMismatch()) line(Component.translatable("mcpl.plan.no_default"));
                     for (var tower : bank.units()) {
-                        line(Component.translatable("mcpl.plan.tower", tower.height(), tower.heater()
-                              .map(h -> Component.translatable("mcpl.plan.power", h.power())).orElseGet(() -> Component.translatable("mcpl.plan.unheated"))));
+                        var row = Component.translatable("mcpl.plan.tower", tower.height(), tower.heater()
+                              .map(h -> Component.translatable("mcpl.plan.power", h.power())).orElseGet(() -> Component.translatable("mcpl.plan.unheated")));
+                        tower.heater().ifPresent(h -> MekDevices.counts(h.spec()).forEach((upgrade, level) ->
+                              row.append(" · ").append(MekDevices.upgradeItems().get(upgrade).getDescription()).append(" ×" + level)));
+                        line(row);
                     }
                 }
                 if (!preview) stage.entries().forEach(this::item);

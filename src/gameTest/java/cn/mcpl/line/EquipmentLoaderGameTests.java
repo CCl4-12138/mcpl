@@ -10,6 +10,7 @@ import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.line.blueprint.BalancedBlueprint.Group;
+import cn.mcpl.line.blueprint.EquipmentChecklist;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.network.LinePackets;
 import java.util.List;
@@ -31,6 +32,115 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class EquipmentLoaderGameTests {
     private EquipmentLoaderGameTests() {}
+
+    @GameTest(template = "internal_test")
+    public static void zeroDeviceTargetReportsExcess(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var plan = new BalancedBlueprint(LineTestFixtures.enrichmentFixture().graph(), List.of(), List.of());
+        line.importTarget(plan, true);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var bay = line.graph.nodes.get(2).devices();
+        bay.installShared(new ItemStack(Type.ENRICHER.item()), 1, Type.ENRICHER);
+        var result = EquipmentLoader.load(line, player);
+        var menu = LineTestFixtures.openMenu(line, player);
+        var stage = EquipmentChecklist.calculate(plan, buildView(menu).getCompound("graph_nodes")).stages().getFirst();
+        helper.assertTrue(stage.excess() && bay.count() == 1 && player.getInventory().isEmpty()
+              && result.detail().equals(net.minecraft.network.chat.Component.translatable("mcpl.plan.conflict")),
+              "Zero target must report extra equipment without removing it");
+        menu.removed(player);
+        helper.succeed();
+    }
+
+    /** 同节点异高、同高不同功率、跨节点均应保留多余散件，不受背包顺序影响。 */
+    @GameTest(template = "internal_test")
+    public static void matchHeatersBeforeSpendingLooseUpgrades(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var quiet = Type.HEATER.spec(0, 0, false, true);
+        var plain = Type.HEATER.spec(0, 0, false, false);
+        var muffling = MekDevices.upgradeItems().get(Upgrade.MUFFLING);
+        for (int mode = 0; mode < 3; mode++) {
+            for (int slot = 0; slot <= 1; slot++) {
+                helper.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR);
+                helper.setBlock(pos, McplMod.CONTROLLER.get());
+                LineBlockEntity line = helper.getBlockEntity(pos);
+                int other = mode == 2 ? 6 : 5;
+                var first = new BalancedBlueprint.Tower(mode == 1 ? 3 : 4,
+                      java.util.Optional.of(new BalancedBlueprint.Heater(quiet, 100)));
+                var second = new BalancedBlueprint.Tower(3, java.util.Optional.of(new BalancedBlueprint.Heater(plain, 200)));
+                var banks = other == 5 ? List.of(new BalancedBlueprint.TowerBank(5, 500, List.of(first, second)))
+                      : List.of(new BalancedBlueprint.TowerBank(5, 500, List.of(first)), new BalancedBlueprint.TowerBank(6, 500, List.of(second)));
+                var plan = new BalancedBlueprint(LineBlueprint.builtin("fusion_fuel").graph(), List.of(), banks);
+                line.importTarget(plan, true);
+                var towers = line.graph.nodes.get(5).towers();
+                towers.assemble(first.height(), 1, null);
+                line.graph.nodes.get(other).towers().assemble(3, 1, null);
+                var player = helper.makeMockPlayer(GameType.SURVIVAL);
+                var inv = player.getInventory();
+                var charged = MekMachineItems.heater(quiet, 50);
+                charged.set(MekanismDataComponents.ATTACHED_ENERGY, new AttachedEnergy(List.of(123L)));
+                inv.setItem(slot, charged);
+                inv.setItem(1 - slot, new ItemStack(Type.HEATER.item()));
+                inv.setItem(2, new ItemStack(muffling));
+                EquipmentLoader.load(line, player);
+                EquipmentLoader.load(line, player);
+                helper.assertTrue(inv.getItem(0).isEmpty() && inv.getItem(1).isEmpty() && inv.countItem(muffling) == 1
+                      && line.battery.stored() == 123 && towers.blueprintTarget(5).units().contains(first)
+                      && line.graph.nodes.get(other).towers().blueprintTarget(other).units().contains(second),
+                      "Heater order or repeated load changed inventory or power: " + mode + "/" + slot);
+                var menu = LineTestFixtures.openMenu(line, player);
+                towers.powerAll(42, false);
+                towers.power(1, 100);
+                if (other == 5) towers.power(2, 200);
+                var stage = EquipmentChecklist.calculate(plan, buildView(menu).getCompound("graph_nodes")).stages().stream()
+                      .filter(s -> s.node() == 5).findFirst().orElseThrow();
+                helper.assertTrue(stage.defaultMismatch() && stage.matched() == stage.required(), "Default power mismatch masked");
+                EquipmentLoader.load(line, player);
+                helper.assertTrue(towers.defaultPower() == 500 && inv.countItem(muffling) == 1, "Failed to restore default power");
+                menu.removed(player);
+            }
+        }
+        helper.succeed();
+    }
+
+    /** 手动装好高档组后，只提供低档组所需的物资；重载和重复装机都不能额外扣件。 */
+    @GameTest(template = "internal_test")
+    public static void resumePartialUpgradeCoverage(GameTestHelper helper) {
+        var type = Type.ENRICHER;
+        var pos = new BlockPos(1, 1, 1);
+        for (int high : List.of(1, 8)) {
+            int low = high == 1 ? 0 : 1;
+            int tier = high == 1 ? 0 : 1;
+            helper.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            LineBlockEntity line = helper.getBlockEntity(pos);
+            var first = type.spec(high, 0, false, false);
+            var second = type.spec(low, 0, false, false).withTier(tier);
+            var plan = new BalancedBlueprint(LineTestFixtures.enrichmentFixture().graph(),
+                  List.of(new Group(2, first, 1), new Group(2, second, 1)), List.of());
+            line.importTarget(plan, true);
+            var bay = line.graph.nodes.get(2).devices();
+            bay.installShared(MekMachineItems.withUpgrades(first, 1), 1, type);
+            bay.planNodeAllocation(type, 1, Upgrade.SPEED, high);
+            helper.assertTrue(bay.allocated(type, Upgrade.SPEED) == high && bay.installShared(new ItemStack(type.item(tier)), 1, type)
+                  .equals("mcpl.error.install_upgrade_shortage"), "Manual placement must still inherit upgrades");
+            var registries = helper.getLevel().registryAccess();
+            line.loadWithComponents(line.saveWithFullMetadata(registries), registries);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var inventory = player.getInventory();
+            inventory.setItem(0, new ItemStack(type.item(tier)));
+            if (low > 0) inventory.setItem(1, new ItemStack(MekDevices.upgradeItems().get(Upgrade.SPEED), low));
+            EquipmentLoader.load(line, player);
+            helper.assertTrue(inventory.isEmpty() && line.exportBalancedBlueprint().groups().size() == 2
+                  && line.exportBalancedBlueprint().groups().containsAll(plan.groups()), "Wrong partial coverage " + high);
+            inventory.setItem(0, new ItemStack(type.item(tier)));
+            EquipmentLoader.load(line, player);
+            helper.assertTrue(inventory.getItem(0).getCount() == 1 && line.deviceSlotsUsed() == 2, "Repeated load took an extra device");
+        }
+        helper.succeed();
+    }
+
 
     @GameTest(template = "internal_test")
     public static void loadMoreThanOneInventory(GameTestHelper helper) {

@@ -291,7 +291,7 @@ final class LineMachinePanel {
         var tooltip = new ArrayList<>(List.of(new ItemStack(type().item(rank)).getHoverName(),
               Component.translatable("mcpl.machine.stack_summary", tierLabel(rank), stack.count(), stack.idle(), stack.count() * rank.channels()),
               Component.translatable("mcpl.machine.slot_help"), Component.translatable("mcpl.machine.slot_recover"),
-              Component.translatable("mcpl.machine.slot_recover_limit"), Component.translatable("mcpl.buffer.item_shortcut"),
+              Component.translatable("mcpl.machine.slot_recover_limit"),
               Component.translatable("mcpl.machine.slot_energy_loss")));
         if (stack.count() > 0) {
             tooltip.add(2, report.summary(rank));

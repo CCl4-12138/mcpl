@@ -45,11 +45,18 @@ final class EquipmentLoader {
         String blocked = "";
         // 只相信服务端保存的目标。编辑后编号可能复用，维护中的节点也不能抢用已预留的升级。
         for (var node : plan.graph().nodes()) {
-            if (!needs.containsKey(node.id())) continue;
+            if (node.external()) continue;
             var state = line.graph.nodes.get(node.id());
             if (state == null || state.definition().machine() != node.machine()) {
                 needs.remove(node.id());
                 blocked = "mcpl.plan.changed";
+            } else if (!needs.containsKey(node.id())) {
+                // 导出的空节点没有设备组。只报告多装，不替玩家拆机或清空库存。
+                if (state.devices() != null && state.devices().count() > 0
+                      || state.towers() != null && state.towers().count() > 0
+                      && plan.towers().stream().noneMatch(bank -> bank.node() == node.id())) {
+                    blocked = "mcpl.plan.conflict";
+                }
             } else if (state.devices().upgradeMaintenancePending() || state.installers() != null && state.installers().busy()) {
                 needs.remove(node.id());
                 blocked = "mcpl.error.maintenance";
@@ -84,7 +91,7 @@ final class EquipmentLoader {
                     }
                     // 整组试装失败时，仅数量相关的拒绝值得缩小批次重试。失败不会写入设备或电池。
                     while (count > 0) {
-                        String result = bay.installShared(stack, count, type);
+                        String result = bay.installForBlueprint(stack, count, type);
                         if ("mcpl.ok.installed".equals(result)) {
                             inventory.removeItem(slot, count);
                             missing -= count;

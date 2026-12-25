@@ -22,7 +22,10 @@ public record EquipmentChecklist(List<Entry> totals, List<Stage> stages) {
     public record Entry(Item item, int required, int active, int spare, int missing) {}
 
     /** 单个节点的物资与完全匹配的配置数。物资齐备不代表分配正确。 */
-    public record Stage(int node, Machine machine, List<Entry> entries, int matched, int required, int installed, boolean incompatible) {}
+    public record Stage(int node, Machine machine, List<Entry> entries, int matched, int required, int installed,
+                        boolean incompatible, boolean defaultMismatch) {
+        public boolean excess() { return installed > required; }
+    }
 
     /** 同一物品先逐节点算缺口，再累加；其他节点的余量不能自动调拨。 */
     private static final class Balance {
@@ -50,6 +53,7 @@ public record EquipmentChecklist(List<Entry> totals, List<Stage> stages) {
             var items = new LinkedHashMap<Item, Balance>();
             var expected = new HashMap<Spec, Integer>();
             int required = 0, installed = 0, matched = 0;
+            boolean defaultMismatch = false;
             for (var group : plan.groups()) {
                 if (group.node() != node.id()) continue;
                 expected.put(group.spec(), group.count());
@@ -75,7 +79,12 @@ public record EquipmentChecklist(List<Entry> totals, List<Stage> stages) {
                 });
             } else {
                 var desired = new ArrayList<BalancedBlueprint.Tower>();
-                for (var bank : plan.towers()) if (bank.node() == node.id()) desired.addAll(bank.units());
+                for (var bank : plan.towers()) {
+                    if (bank.node() != node.id()) continue;
+                    desired.addAll(bank.units());
+                    // 默认功率只影响以后装入的加热器，独立提示，不扣减已匹配塔数。
+                    defaultMismatch = state.contains("heater_default") && state.getInt("heater_default") != bank.defaultPower();
+                }
                 required = desired.size();
                 for (var tower : desired) towerItems(items, tower, true);
                 for (var tag : state.getList("towers", Tag.TAG_COMPOUND)) {
@@ -95,7 +104,7 @@ public record EquipmentChecklist(List<Entry> totals, List<Stage> stages) {
                 rows.add(entry);
                 totals.computeIfAbsent(item, ignored -> new Balance()).add(entry);
             });
-            stages.add(new Stage(node.id(), node.machine(), List.copyOf(rows), matched, required, installed, incompatible));
+            stages.add(new Stage(node.id(), node.machine(), List.copyOf(rows), matched, required, installed, incompatible, defaultMismatch));
         }
         return new EquipmentChecklist(totals.entrySet().stream().map(e -> e.getValue().entry(e.getKey())).toList(), List.copyOf(stages));
     }

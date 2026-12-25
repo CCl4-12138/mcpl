@@ -337,6 +337,16 @@ public final class DeviceBay {
 
     /** 预演装机对共享升级池和电池的影响，校验通过后安装。原物品的扣减由调用方根据结果处理。 */
     public String installShared(ItemStack source, int count, Type expected) {
+        return installShared(source, count, expected, true);
+    }
+
+    /** 配平补机不继承当前组的升级。随设备带入的升级留在共享池，装齐后再按蓝图精确分配。 */
+    public String installForBlueprint(ItemStack source, int count, Type expected) {
+        if (upgradeMaintenancePending() || pendingFactoryConversion()) return "mcpl.error.maintenance";
+        return installShared(source, count, expected, false);
+    }
+
+    private String installShared(ItemStack source, int count, Type expected, boolean inherit) {
         if (!accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         if (returningUpgrades) return "mcpl.error.maintenance";
@@ -355,7 +365,7 @@ public final class DeviceBay {
             for (Upgrade upgrade : orderedUpgrades) {
                 if (!expected.supports(upgrade)) continue;
                 boolean eligible = expected.supports(target.identity(), upgrade) && MekDevices.eligibleForEmpowered(target, upgrade);
-                int level = eligible ? uniformLevel(upgrade) : 0;
+                int level = inherit && eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
                 long importedCount = (long) UpgradePool.count(admission.spec(), upgrade) * count;
                 int inherited = level * count;
