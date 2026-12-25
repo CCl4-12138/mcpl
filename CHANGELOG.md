@@ -2,33 +2,29 @@
 
 ## Unreleased
 
+## 1.2.0
+
 ### English
 
-- Fully charged machines can now complete a setup when the target energy upgrades can be applied immediately and hold all incoming energy.
+**Multiplayer requires updating the server and every client together.** MCPL 1.2.0 uses network protocol 33. Existing saves, packed controllers and layout-only blueprints remain supported.
 
-- Setup loading prefers heaters with matching upgrades, reports extra machines even for zero-count targets and keeps installed equipment. The checklist shows per-tower upgrades and flags mismatched default heater power.
+- **Balanced blueprints.** Choose Layout (default), Basic or Advanced from the preset list. Compare stage and port counts, then preview machines, upgrades, tower heights and heater settings before importing.
+- **Share a setup.** Use **Copy setup** to copy the applied layout and installed equipment configuration. Paste it into an empty controller to preview the build. You still supply the parts.
+- **Build in batches.** Open the dashboard checklist and click **Load items**. Bring more parts and repeat as needed. Each fully supplied node applies its upgrade combinations when idle. Towers are assembled individually with their heaters and power settings.
+- **Resume safely.** Installed upgrades count toward the target, including mixed configurations. Matching heaters are preferred. Fully charged machines can use the final capacity if the target upgrades can take effect immediately. The checklist flags excess equipment and power differences. Clearing the target keeps the line and its contents.
+- **HDPE preset.** Two low-priority front outlets export surplus oxygen and ethylene after internal demand is met. Keep both drained to avoid a backup. Existing lines retain their layout.
 - Filled container slots show the original item tooltip. Removed redundant Shift-click hints from standard slots.
-- Resuming a setup with partial upgrade coverage no longer requires extra upgrades. Manual installation still inherits uniform settings.
-- Browse presets in a list with stage and port counts. The selected setup is highlighted above the list.
-- Choose Layout, Basic or Advanced for built-in blueprints. Preview equipment, upgrades and tower settings before applying a balanced setup. Layout remains the default.
-- The HDPE preset now exports surplus oxygen and ethylene through two low-priority front outlets. Existing lines keep their layout.
-- Copy the applied layout and installed equipment with **Copy setup**. Paste into an empty controller to review the target before applying. The dashboard checklist tracks missing parts, spare upgrades and per-node progress. Clearing the target keeps the line and its contents.
-- Use **Load items** in the checklist to install missing machines from your inventory, then stock missing upgrades. Each node applies its exact upgrade combinations once fully supplied and idle. Towers are built individually, including heaters and power settings. Restock and retry as needed. Conflicting equipment is never dismantled automatically.
-- Update both the server and all clients for network protocol 33. Existing saves and layout-only blueprints remain supported.
 
 ### 中文
 
-- 配平续装时，若本批装机能立即应用目标升级且最终容量足够，满电机器也能装入，所有电量都会保留。
+**联机时，服务端和所有客户端必须一起更新。** MCPL 1.2.0 使用网络协议 33。原有存档、打包控制器和普通布局蓝图仍可使用。
 
-- 分批装入时优先匹配自带目标升级的加热器。目标为零时也会提示多装并保留设备。清单逐塔显示升级，并提示默认加热功率差异。
+- **配平蓝图。** 内置蓝图可选普通布局（默认）、基础配平和高级配平。列表显示工序数和出入口数量，导入前可预览机器、升级、蒸馏塔高度和加热功率。
+- **分享装机配置。** 使用「复制配平蓝图」复制已应用的布局和实际装机配置。粘贴到空控制器后可预览，复建所需物资由玩家提供。
+- **分批装入。** 打开主界面的装机清单，点击「分批装入」从背包补件。背包装不下时可分多次补齐。各节点备齐且设备空闲时按目标组合应用升级。蒸馏塔逐座组装，安装加热器并恢复默认及独立功率。
+- **续装与核对。** 已有升级计入目标，支持同一节点混合升级配置，优先匹配自带目标升级的加热器。若本批能立即应用目标升级，满电机器可使用升级后的容量。清单会提示多装的设备和功率差异。清除目标会保留产线及库存。
+- **高密度聚乙烯丸预设。** 正面新增两个低优先级出口，优先供给内部工序，再排出多余的氧气和乙烯。请持续抽走两者以免堵塞。已有产线保留原布局。
 - 容器槽放入物品后显示物品原有提示，移除常规槽位重复的 Shift 点击说明。
-- 配平蓝图续装时不再要求额外的升级件，手动装机仍继承统一配置。
-- 蓝图选择窗口改为列表，显示各产线的工序数和出入口数量，顶部高亮当前档位。
-- 内置蓝图可选普通、基础配平和高级配平。默认仍为普通布局，配平档可先预览设备、升级和蒸馏塔设置，确认后按清单分批装入。
-- 高密度聚乙烯丸预设新增正面氧气和乙烯出口，优先供给内部工序，再排出余量。已应用的产线布局保持不变。
-- 使用「复制配平蓝图」分享已应用的布局及实际装机配置。粘贴到空控制器后先预览，确认后可在主界面查看装机清单、备用升级和逐节点进度。清除目标会保留产线及库存。
-- 在装机清单点击「分批装入」，按节点顺序从背包补齐机器，再补充待生效升级。节点备齐后在设备空闲时按目标组合应用升级。蒸馏塔按高度逐座组装，安装加热器并恢复默认及独立功率。缺件或忙碌时可再次点击，冲突设备不会自动拆除。
-- 网络协议升级至 33，服务端和所有客户端需要一起更新。原存档和普通布局蓝图仍可使用。
 
 ## 1.1.1
 
