@@ -91,7 +91,7 @@ final class EquipmentLoader {
                     }
                     // 整组试装失败时，仅数量相关的拒绝值得缩小批次重试。失败不会写入设备或电池。
                     while (count > 0) {
-                        String result = bay.installForBlueprint(stack, count, type);
+                        String result = bay.installForBlueprint(stack, count, type, entry.getValue().groups);
                         if ("mcpl.ok.installed".equals(result)) {
                             inventory.removeItem(slot, count);
                             missing -= count;

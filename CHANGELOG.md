@@ -4,6 +4,8 @@
 
 ### English
 
+- Fully charged machines can now complete a setup when the target energy upgrades can be applied immediately and hold all incoming energy.
+
 - Setup loading prefers heaters with matching upgrades, reports extra machines even for zero-count targets and keeps installed equipment. The checklist shows per-tower upgrades and flags mismatched default heater power.
 - Filled container slots show the original item tooltip. Removed redundant Shift-click hints from standard slots.
 - Resuming a setup with partial upgrade coverage no longer requires extra upgrades. Manual installation still inherits uniform settings.
@@ -15,6 +17,8 @@
 - Update both the server and all clients for network protocol 33. Existing saves and layout-only blueprints remain supported.
 
 ### 中文
+
+- 配平续装时，若本批装机能立即应用目标升级且最终容量足够，满电机器也能装入，所有电量都会保留。
 
 - 分批装入时优先匹配自带目标升级的加热器。目标为零时也会提示多装并保留设备。清单逐塔显示升级，并提示默认加热功率差异。
 - 容器槽放入物品后显示物品原有提示，移除常规槽位重复的 Shift 点击说明。

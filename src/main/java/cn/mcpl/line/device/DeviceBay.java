@@ -337,16 +337,16 @@ public final class DeviceBay {
 
     /** 预演装机对共享升级池和电池的影响，校验通过后安装。原物品的扣减由调用方根据结果处理。 */
     public String installShared(ItemStack source, int count, Type expected) {
-        return installShared(source, count, expected, true);
+        return installShared(source, count, expected, null);
     }
 
     /** 配平补机不继承当前组的升级。随设备带入的升级留在共享池，装齐后再按蓝图精确分配。 */
-    public String installForBlueprint(ItemStack source, int count, Type expected) {
+    public String installForBlueprint(ItemStack source, int count, Type expected, Map<Spec, Integer> targets) {
         if (upgradeMaintenancePending() || pendingFactoryConversion()) return "mcpl.error.maintenance";
-        return installShared(source, count, expected, false);
+        return installShared(source, count, expected, targets);
     }
 
-    private String installShared(ItemStack source, int count, Type expected, boolean inherit) {
+    private String installShared(ItemStack source, int count, Type expected, @Nullable Map<Spec, Integer> targets) {
         if (!accepts(expected)) return "mcpl.error.node_machine";
         if (count <= 0 || count > source.getCount()) return "mcpl.error.selection";
         if (returningUpgrades) return "mcpl.error.maintenance";
@@ -365,7 +365,7 @@ public final class DeviceBay {
             for (Upgrade upgrade : orderedUpgrades) {
                 if (!expected.supports(upgrade)) continue;
                 boolean eligible = expected.supports(target.identity(), upgrade) && MekDevices.eligibleForEmpowered(target, upgrade);
-                int level = inherit && eligible ? uniformLevel(upgrade) : 0;
+                int level = targets == null && eligible ? uniformLevel(upgrade) : 0;
                 target = MekDevices.withUpgrade(target, upgrade, level);
                 long importedCount = (long) UpgradePool.count(admission.spec(), upgrade) * count;
                 int inherited = level * count;
@@ -386,7 +386,12 @@ public final class DeviceBay {
             if (destination == null && (groups.size() >= MAX_GROUPS || nextId == Integer.MAX_VALUE)) return "mcpl.error.limit";
             long capacity = Math.addExact(capacity(), Math.multiplyExact(expected.capacity(target), count));
             long moved = Math.multiplyExact(admission.energy(), count);
-            if (!host.energyFits(capacity, moved)) return "mcpl.error.energy";
+            if (!host.energyFits(capacity, moved)) {
+                if (targets != null && finishChargedSetup(targets, target, count, stockChanges, capacity, moved)) {
+                    return "mcpl.ok.installed";
+                }
+                return "mcpl.error.energy";
+            }
             stockChanges.forEach((kind, change) -> upgrades.change(expected, kind, change));
             allocations.putAll(updated);
             host.updateBattery(capacity, moved);
@@ -398,6 +403,39 @@ public final class DeviceBay {
         } catch (IllegalArgumentException e) {
             return e.getMessage();
         }
+    }
+
+    /** 裸机放不下随机器带入的电量时，只有本批能立即完成整个节点的配平才可使用升级后的容量。 */
+    private boolean finishChargedSetup(Map<Spec, Integer> targets, Spec bare, int count,
+          EnumMap<Upgrade, Integer> imported, long capacity, long moved) {
+        if (targets.entrySet().stream().anyMatch(e -> e.getValue() <= 0 || !nodeDevice.valid(e.getKey()))) return false;
+        // 临时组只参与预演，避免失败时已经写入机器、升级或电量。
+        var incoming = new Group(new DeviceGroup(nextId, bare, count));
+        var candidates = new ArrayList<>(groups());
+        candidates.add(incoming);
+        var plan = DeviceUpgradePlan.exact(candidates, targets);
+        if (plan == null || !plan.ready()) return false;
+        var projection = plan.project(nodeDevice, candidates, capacity);
+        int kept = count - plan.departing().getOrDefault(incoming, 0);
+        if (projection.groupCount() > MAX_GROUPS
+              || nextId > Integer.MAX_VALUE - projection.newGroups() - (kept > 0 ? 1 : 0)
+              || !host.energyFits(projection.capacity(), moved)) return false;
+        for (Upgrade upgrade : MekDevices.upgradeItems().keySet()) {
+            if (!nodeDevice.supports(upgrade)) continue;
+            int delta = imported.getOrDefault(upgrade, 0) + plan.poolDelta(upgrade);
+            if (withdrawable(nodeDevice, upgrade) + delta < 0) return false;
+            imported.put(upgrade, delta);
+        }
+        // 临时组不在设备仓内，只落入保留的裸机和实际目标组，电池一次性更新到最终容量。
+        imported.forEach((kind, delta) -> upgrades.change(nodeDevice, kind, delta));
+        plan.departing().forEach((group, amount) -> {
+            if (group != incoming) decrease(group, amount);
+        });
+        if (kept > 0) add(bare, kept, find(bare));
+        for (var move : plan.moves()) add(move.destination(), move.count(), find(move.destination()));
+        host.updateBattery(projection.capacity(), moved);
+        host.setChanged();
+        return true;
     }
 
     private int uniformLevel(Upgrade upgrade) {

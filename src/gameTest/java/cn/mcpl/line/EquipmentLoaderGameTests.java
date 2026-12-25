@@ -33,6 +33,41 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class EquipmentLoaderGameTests {
     private EquipmentLoaderGameTests() {}
 
+    /** 满电续装只允许使用目标实际分配的容量，重复点击不得重复扣机或充电。 */
+    @GameTest(template = "internal_test")
+    public static void chargedBlueprintResume(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        var type = Type.ENRICHER;
+        var charged = type.spec(0, 8, false, false);
+        var bare = type.spec(0, 0, false, false);
+        for (boolean fits : List.of(false, true)) {
+            helper.setBlock(pos, net.minecraft.world.level.block.Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            LineBlockEntity line = helper.getBlockEntity(pos);
+            var groups = fits ? List.of(new Group(2, charged, 2))
+                  : List.of(new Group(2, charged, 1), new Group(2, bare, 1));
+            line.importTarget(new BalancedBlueprint(LineTestFixtures.enrichmentFixture().graph(), groups, List.of()), true);
+            var bay = line.graph.nodes.get(2).devices();
+            bay.installShared(MekMachineItems.withUpgrades(charged, 1), 1, type);
+            bay.planNodeAllocation(type, 1, Upgrade.ENERGY, 8);
+            long full = line.battery.capacity();
+            line.battery.add(full, false);
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            var stack = MekMachineItems.withUpgrades(charged, 1);
+            stack.set(MekanismDataComponents.ATTACHED_ENERGY, new AttachedEnergy(List.of(type.capacity(charged))));
+            player.getInventory().setItem(0, stack.copy());
+            EquipmentLoader.load(line, player);
+            EquipmentLoader.load(line, player);
+            int count = fits ? 2 : 1;
+            helper.assertTrue(bay.count() == count && bay.allocated(type, Upgrade.ENERGY) == 8 * count
+                  && bay.held(type, Upgrade.ENERGY) == 8 * count && line.battery.stored() == line.battery.capacity()
+                  && line.battery.stored() == full + (fits ? type.capacity(charged) : 0)
+                  && (fits ? player.getInventory().isEmpty() : ItemStack.matches(stack, player.getInventory().getItem(0))),
+                  "Charged resume violated target or conservation, fits=" + fits);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test")
     public static void zeroDeviceTargetReportsExcess(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
