@@ -144,6 +144,12 @@ Windows PowerShell 在仓库根目录运行以下任务。Linux 或 macOS 使用
 
 两个实例各用一种加速附属，配置与日志分别保存在实例的 `config/` 和 `logs/`。Unleashed 的 32 件用例使用默认的 `maxUpgrades = 32`，在实例中的 `config/mekanism_unleashed-startup.toml` 可以核对。GameTest 会检查所选组合的附属已加载，并检查高倍率或强化升级条件是否生效。 [环境校验用例](../src/gameTest/java/cn/mcpl/compatibility/CompatibilityGameTests.java)
 
+### 配平蓝图复建对照
+
+[复建测试](../src/gameTest/java/cn/mcpl/line/BlueprintRebuildGameTests.java) 在同一位置先运行实装原线，再导入其导出的配置，每次最多从背包交付一组物资，首次交付后重载控制器。基础环境覆盖高级乙烯、聚变燃料、五倍矿和混合等级富集工厂。附属环境额外混入 Extras 八级工厂，并用 MekMM 大型电解器替换乙烯线的普通电解器。
+
+在三套 GameTest 日志中搜索 `MCPL rebuild`。两次冷启动均固定正午，每轮向入口补料、抽取出口并充满电池，全程逐刻比较各口实际转移量和电池扣款。日志按端口编号依次列出预热 4,000 刻后连续 2,000 刻的累计值，最后一列是焦耳。`menu_bytes` 是复建后带装机目标的首份菜单快照编码大小。测试直接驱动运行图，不测外部管网吞吐。不同环境的绝对数值允许变化，只比较同一环境下的原线和复建线。
+
 ### 负载与同步检查
 
 运行上述三组 GameTest 后，在日志中查找 `MCPL full graph profile` 和 `MCPL mixed profile`。两项均预热 40 tick，再记录 200 tick，每 5 tick 采一份菜单。耗时只用于同机对照，避免用固定毫秒数判断测试成败。
