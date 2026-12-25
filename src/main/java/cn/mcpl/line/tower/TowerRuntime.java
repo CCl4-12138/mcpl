@@ -26,6 +26,7 @@ import mekanism.common.config.MekanismConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -83,6 +84,16 @@ public final class TowerRuntime {
     private static boolean occupied(Tank tank) { return tank.amount() > 0 || tank.reserved() > 0; }
 
     public String assemble(int height, int count, @Nullable ItemPlan plan) { return bay.assemble(height, count, plan); }
+    /** 恢复默认功率时只改继承设置，不用批量调功覆盖各座塔的独立值。 */
+    public String loadBlueprint(BalancedBlueprint.TowerBank target, Inventory inventory) {
+        String status = TowerLoader.load(bay, target, inventory);
+        if (!"mcpl.plan.conflict".equals(status) && bay.defaultPower != target.defaultPower()) {
+            bay.defaultPower = target.defaultPower();
+            host.setChanged();
+        }
+        return status;
+    }
+
     public int defaultPower() { return bay.defaultPower; }
     public String assembleHeated(int height, int count, ItemPlan plan, int power) { return bay.assemble(height, count, plan, power); }
     public String powerAll(int amount, boolean inherit) { return bay.powerAll(amount, inherit); }

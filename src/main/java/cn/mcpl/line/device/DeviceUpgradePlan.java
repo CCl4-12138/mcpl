@@ -30,6 +30,31 @@ final class DeviceUpgradePlan {
 
     private DeviceUpgradePlan() {}
 
+    /** 先保留完全匹配的设备，再在同一型号内配对剩余台数，避免把工厂等级或升级组合打散。 */
+    static @Nullable DeviceUpgradePlan exact(Collection<Group> groups, Map<Spec, Integer> targets) {
+        var remaining = new LinkedHashMap<>(targets);
+        var sources = new LinkedHashMap<Group, Integer>();
+        for (var group : groups) {
+            int kept = Math.min(group.count(), remaining.getOrDefault(group.spec(), 0));
+            if (kept > 0) remaining.merge(group.spec(), -kept, Integer::sum);
+            if (kept < group.count()) sources.put(group, group.count() - kept);
+        }
+        var plan = new DeviceUpgradePlan();
+        for (var source : sources.entrySet()) {
+            int left = source.getValue();
+            for (var target : remaining.entrySet()) {
+                if (!source.getKey().spec().identity().equals(target.getKey().identity())) continue;
+                int moved = Math.min(left, target.getValue());
+                plan.addMove(source.getKey(), target.getKey(), moved);
+                left -= moved;
+                target.setValue(target.getValue() - moved);
+                if (left == 0) break;
+            }
+            if (left != 0) return null;
+        }
+        return remaining.values().stream().allMatch(n -> n == 0) ? plan : null;
+    }
+
     static DeviceUpgradePlan returnAll(Type type, Collection<Group> groups) {
         Spec clean = type.spec(0, 0, false, false);
         var plan = new DeviceUpgradePlan();

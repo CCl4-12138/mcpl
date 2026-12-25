@@ -1,8 +1,11 @@
 {
   "mcpl.plan.load": "分批装入",
-  "mcpl.plan.load_hint": "按节点顺序从背包补机器，再将缺少的升级存入待生效槽。可分批补齐。升级需手动应用，蒸馏塔需手动组装。",
+  "mcpl.plan.load_hint": "从背包补机器和升级，逐节点应用完整配置。按塔高组装蒸馏塔，安装加热器并恢复功率。缺件或忙碌时可再次点击。",
   "mcpl.plan.loaded": "本次装入 %s 台机器，补充 %s 件升级。",
-  "mcpl.plan.no_items": "背包中没有可补入的机器或升级。",
+  "mcpl.plan.complete": "装机目标已完成。",
+  "mcpl.plan.conflict": "设备或塔配置冲突，请逐节点核对。",
+  "mcpl.plan.busy": "设备忙碌，请在空闲时重试。",
+  "mcpl.plan.missing": "仍有缺件，补齐后可继续装入。",
   "mcpl.plan.sources": "装机物资来源：%s",
   "mcpl.plan.changed": "布局已变更，请逐节点核对。",
   "mcpl.plan.mismatch": "节点已删除或机型已更换。",

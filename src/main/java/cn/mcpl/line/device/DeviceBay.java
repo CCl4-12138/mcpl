@@ -275,6 +275,32 @@ public final class DeviceBay {
         return "mcpl.ok.maintained";
     }
 
+    /** 蓝图只在整组到齐时一次结算。忙碌或缩容会丢电时保留现状，等玩家下次点击重试。 */
+    public String applyBlueprint(Map<Spec, Integer> targets) {
+        if (upgradeMaintenancePending() || pendingFactoryConversion()) return "mcpl.error.maintenance";
+        for (var entry : targets.entrySet()) {
+            if (entry.getValue() <= 0 || !nodeDevice.valid(entry.getKey())) return "mcpl.plan.conflict";
+        }
+        var plan = DeviceUpgradePlan.exact(groups(), targets);
+        if (plan == null) return "mcpl.plan.conflict";
+        if (plan.isEmpty()) return "";
+        for (Upgrade upgrade : MekDevices.upgradeItems().keySet()) {
+            if (nodeDevice.supports(upgrade) && withdrawable(nodeDevice, upgrade) + plan.poolDelta(upgrade) < 0) {
+                return "mcpl.plan.missing";
+            }
+        }
+        if (!plan.ready()) return "mcpl.plan.busy";
+        try {
+            long next = plan.project(nodeDevice, groups(), capacity()).capacity();
+            if (next < host.batteryCapacity() && !host.energyFits(next, 0)) return "mcpl.error.energy";
+        } catch (ArithmeticException overflow) {
+            return "mcpl.error.limit";
+        }
+        String status = applyUpgradePlan(plan, true);
+        if (status.isEmpty()) host.setChanged();
+        return status;
+    }
+
     private String applyUpgradePlan(DeviceUpgradePlan plan, boolean apply) {
         if (plan.isEmpty()) return "";
         try {
