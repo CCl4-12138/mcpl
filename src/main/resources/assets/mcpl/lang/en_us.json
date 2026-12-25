@@ -1,4 +1,8 @@
 {
+  "mcpl.plan.load": "Load items",
+  "mcpl.plan.load_hint": "Load missing machines from your inventory in node order, then stock spare upgrades. Repeat as needed. Apply upgrades and assemble towers manually.",
+  "mcpl.plan.loaded": "Loaded %s machines and %s upgrades.",
+  "mcpl.plan.no_items": "No matching items needed from your inventory.",
   "mcpl.plan.sources": "Equipment mods: %s",
   "mcpl.plan.changed": "Layout changed. Check the affected nodes.",
   "mcpl.plan.mismatch": "Node removed or machine type changed.",

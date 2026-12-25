@@ -13,6 +13,9 @@ import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -47,10 +50,16 @@ public final class EquipmentWindow extends GuiWindow {
         select(false);
         button(9, 164, 20, "<", () -> page = Math.max(0, page - 1));
         button(73, 164, 20, ">", () -> page = Math.min(pages() - 1, page + 1));
-        button(101, 164, 65, preview ? "gui.cancel" : "gui.done", this::close);
         if (apply != null) {
+            button(101, 164, 65, "gui.cancel", this::close);
             button(171, 164, 85, "mcpl.plan.apply", () -> { close(); apply.run(); }).active = plan != null;
         } else {
+            var load = button(101, 164, 65, "mcpl.plan.load", () -> {
+                page = 0;
+                screen.send(LineMenu.LOAD_TARGET, 0, 0, 0);
+            });
+            load.active = plan != null;
+            load.setTooltip(Tooltip.create(Component.translatable("mcpl.plan.load_hint")));
             button(171, 164, 85, "mcpl.plan.clear", () -> {
                 close();
                 var menu = screen.getMenu();
@@ -92,6 +101,10 @@ public final class EquipmentWindow extends GuiWindow {
         previous = view;
         var list = EquipmentChecklist.calculate(plan, preview ? new CompoundTag() : view.getCompound("graph_nodes"));
         lines.clear();
+        if (!preview && "mcpl.plan.load".equals(view.getString("result")) && view.contains("result_detail")) {
+            ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, view.get("result_detail")).result()
+                  .ifPresent(text -> line(text.copy().withStyle(ChatFormatting.DARK_PURPLE)));
+        }
         if (!details) {
             int slots = plan.groups().stream().mapToInt(g -> g.count() * g.spec().identity().weight()).sum();
             line(Component.translatable("mcpl.plan.slots", plan.graph().name(), slots, view.getInt("device_limit")).withStyle(ChatFormatting.DARK_BLUE));

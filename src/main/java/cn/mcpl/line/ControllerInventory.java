@@ -71,6 +71,7 @@ final class ControllerInventory {
             case LineMenu.PAUSE -> { line.togglePause(); yield Feedback.EMPTY; }
             case LineMenu.REDSTONE -> { line.toggleRedstone(); yield Feedback.EMPTY; }
             case LineMenu.TOGGLE_EJECT -> Feedback.message(line.toggleEjector(settings));
+            case LineMenu.LOAD_TARGET -> EquipmentLoader.load(line, player);
             case LineMenu.NODE_INSTALL -> installMachine(target, count, settings);
             case LineMenu.STACK_REMOVE -> removeMachine(player, target, count, settings);
             case LineMenu.POOL_DEPOSIT, LineMenu.POOL_WITHDRAW ->

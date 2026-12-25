@@ -4,12 +4,14 @@
 
 ### English
 
-- Copy the applied layout and installed equipment with **Copy setup**. Paste into an empty controller to review the target before applying. The dashboard checklist tracks missing parts, spare upgrades and per-node progress. Supply equipment manually. Clearing the target keeps the line and its contents.
+- Copy the applied layout and installed equipment with **Copy setup**. Paste into an empty controller to review the target before applying. The dashboard checklist tracks missing parts, spare upgrades and per-node progress. Clearing the target keeps the line and its contents.
+- Use **Load items** in the checklist to install missing machines from your inventory, then stock missing upgrades. Repeat after restocking. Apply upgrades and assemble towers manually.
 - Update both the server and all clients for network protocol 33. Existing saves and layout-only blueprints remain supported.
 
 ### 中文
 
-- 使用「复制配平蓝图」分享已应用的布局及实际装机配置。粘贴到空控制器后先预览，确认后可在主界面查看装机清单、备用升级和逐节点进度。设备仍需手动放入。清除目标会保留产线及库存。
+- 使用「复制配平蓝图」分享已应用的布局及实际装机配置。粘贴到空控制器后先预览，确认后可在主界面查看装机清单、备用升级和逐节点进度。清除目标会保留产线及库存。
+- 在装机清单点击「分批装入」，按节点顺序从背包补齐机器，再补充待生效升级。补货后可继续装入。升级仍需手动应用，蒸馏塔仍需手动组装。
 - 网络协议升级至 33，服务端和所有客户端需要一起更新。原存档和普通布局蓝图仍可使用。
 
 ## 1.1.1

@@ -59,6 +59,7 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int HEAT_FILL = 44;
     public static final int HEAT_RETURN = 45;
     public static final int ASSEMBLE_HEATED = 46;
+    public static final int LOAD_TARGET = 47;
     public static final int GRAPH_TARGET = 65_536;
     private static final int PLAYER_END = Inventory.INVENTORY_SIZE;
     private final @Nullable ServerAccess server;
@@ -366,7 +367,7 @@ public final class LineMenu extends AbstractContainerMenu {
               && packet.action() != NODE_MOVE && packet.action() != TANK_MOVE) return;
         // 节点和端口编号依赖图版本；旧界面的请求可能指向换图后的其他库存。
         if ((packet.target() >= GRAPH_TARGET || packet.action() == GRAPH_ITEM || packet.action() == GRAPH_DRAIN || packet.action() == GRAPH_DUMP
-              || packet.action() == GRAPH_CONTAINER || packet.action() == TANK_MOVE)
+              || packet.action() == GRAPH_CONTAINER || packet.action() == TANK_MOVE || packet.action() == LOAD_TARGET)
               && packet.revision() != server.revision()) return;
         int target = packet.target();
         int settings = (int) packet.options();
