@@ -72,12 +72,16 @@ final class ControllerMenuSnapshot {
         view.putInt("device_limit", McplConfig.controllerDeviceLimit());
         view.putInt("node_device_limit", McplConfig.nodeDeviceLimit());
         view.put("graph", graph.definitionTag());
+        if (!line.equipmentTarget().isEmpty()) view.putString("equipment_target", line.equipmentTarget());
         var knownMaterials = graph.knownMaterials();
         var diagnostics = line.graph.diagnostics(line);
         for (var meter : graph.meters) meter.write(diagnostics.getCompound(Integer.toString(meter.id())));
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
+            if (!line.equipmentTarget().isEmpty() && !node.definition().external()) {
+                state.putString("target_machine", node.definition().machine().name());
+            }
             int pending = 0;
             var ports = node.definition().ports();
             for (int index = 0; index < ports.size(); index++) {

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### English
+
+- Copy the applied layout and installed equipment with **Copy setup**. Paste into an empty controller to review the target before applying. The dashboard checklist tracks missing parts, spare upgrades and per-node progress. Supply equipment manually. Clearing the target keeps the line and its contents.
+- Update both the server and all clients for network protocol 33. Existing saves and layout-only blueprints remain supported.
+
+### 中文
+
+- 使用「复制配平蓝图」分享已应用的布局及实际装机配置。粘贴到空控制器后先预览，确认后可在主界面查看装机清单、备用升级和逐节点进度。设备仍需手动放入。清除目标会保留产线及库存。
+- 网络协议升级至 33，服务端和所有客户端需要一起更新。原存档和普通布局蓝图仍可使用。
+
 ## 1.1.1
 
 ### English

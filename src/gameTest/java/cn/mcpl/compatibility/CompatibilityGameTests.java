@@ -38,20 +38,22 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class CompatibilityGameTests {
     private CompatibilityGameTests() {}
 
-    /** 旧版不会显示缩容损失，也不支持强删确认，两个连接方向均须在协商时拒绝。 */
+    /** 协议 31 不支持强删确认，32 不支持配平预览。两个连接方向均须在协商时拒绝。 */
     @GameTest(template = "internal_test")
     public static void editProtocolRejectsLegacyPeers(GameTestHelper helper) {
         var current = LinePackets.PROTOCOL_VERSION;
-        helper.assertTrue(!current.equals("31"), "Legacy protocol still active");
+        helper.assertTrue(current.equals("33"), "Equipment preview protocol not enabled");
         for (var type : List.of(LinePackets.View.TYPE, LinePackets.Command.TYPE, LinePackets.UpgradePlan.TYPE,
               LinePackets.DebugFill.TYPE, LinePackets.Edit.TYPE)) {
             var flow = Optional.of(type.id().equals(LinePackets.View.TYPE.id()) ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND);
             var now = new NegotiableNetworkComponent(type.id(), current, flow, false);
-            var old = new NegotiableNetworkComponent(type.id(), "31", flow, false);
-            helper.assertTrue(NetworkComponentNegotiator.validateComponent(now, now, "client").isEmpty()
-                  && NetworkComponentNegotiator.validateComponent(now, old, "client").filter(r -> !r.success()).isPresent()
-                  && NetworkComponentNegotiator.validateComponent(old, now, "server").filter(r -> !r.success()).isPresent(),
-                  "Wrong protocol negotiation for " + type.id());
+            for (var legacy : List.of("31", "32")) {
+                var old = new NegotiableNetworkComponent(type.id(), legacy, flow, false);
+                helper.assertTrue(NetworkComponentNegotiator.validateComponent(now, now, "client").isEmpty()
+                      && NetworkComponentNegotiator.validateComponent(now, old, "client").filter(r -> !r.success()).isPresent()
+                      && NetworkComponentNegotiator.validateComponent(old, now, "server").filter(r -> !r.success()).isPresent(),
+                      "Wrong protocol negotiation for " + type.id() + " with " + legacy);
+            }
         }
         helper.succeed();
     }

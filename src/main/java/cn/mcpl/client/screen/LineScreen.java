@@ -87,6 +87,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private GraphPanel.Mode flowMode = GraphPanel.Mode.FLOW;
     private MekanismButton flowEditButton;
     private MekanismButton pauseButton;
+    private boolean checklistVisible;
     private Page page = Page.CONTROLLER;
     private TransmissionType sideMedium = TransmissionType.ITEM;
     private boolean debugVisible;
@@ -165,8 +166,17 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             };
             pack.setTooltip(Tooltip.create(Component.translatable("mcpl.dashboard.pack_hint")));
             addRenderableWidget(pack);
-            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", (imageWidth - 162) / 2, 119, 79, () -> openPage(Page.FLOW));
-            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", imageWidth / 2 + 2, 119, 79, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            checklistVisible = menu.view().contains("equipment_target");
+            int controlWidth = checklistVisible ? 51 : 79;
+            int start = (imageWidth - 162) / 2;
+            addNativeControl("mcpl.dashboard.flow", "mcpl.tab.overview", start, 119, controlWidth, () -> openPage(Page.FLOW));
+            if (checklistVisible) {
+                addNativeControl("mcpl.plan.list", "mcpl.plan.list_hint", start + 55, 119, 52, () -> {
+                    if (getWindows().isEmpty()) addWindow(new EquipmentWindow(this, menu.view().getString("equipment_target"), null));
+                });
+            }
+            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", start + 162 - controlWidth, 119,
+                  controlWidth, () -> send(LineMenu.PAUSE, 0, 0, 0));
             if (debugVisible) {
                 addNativeControl("mcpl.debug.title", "mcpl.debug.hint", (imageWidth - 94) / 2, LineDashboard.HEIGHT - 3, 94, () -> {
                     if (getWindows().isEmpty() && showDebug()) addWindow(new LineDebugWindow(this));
@@ -393,7 +403,9 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             else if (page == Page.MACHINE && getWindows().isEmpty() && machine.refreshNode(displayedGraph)) refreshMachinePanel();
             else if (page == Page.TOWER || page == Page.MACHINE) openPage(Page.FLOW);
         }
-        if (debugVisible != showDebug()) openPage(Page.CONTROLLER);
+        if (debugVisible != showDebug() || page == Page.CONTROLLER && checklistVisible != menu.view().contains("equipment_target")) {
+            openPage(Page.CONTROLLER);
+        }
         if (page == Page.CONTROLLER) {
             dashboard.sync();
         }

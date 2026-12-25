@@ -16,7 +16,7 @@ public final class ControllerSaves {
 
     /** 携带控制器自身字段和各模块的存档数据，供方块实体恢复实际状态。 */
     public record State(long storedEnergy, BigDecimal energyFraction, boolean paused, boolean redstoneControl,
-                       long graphRevision, CompoundTag autoEject, CompoundTag graph, CompoundTag containers) {}
+                       long graphRevision, CompoundTag autoEject, CompoundTag graph, CompoundTag containers, String equipmentTarget) {}
 
     /** 读取原始存档标签，缺失时返回 null，由调用方保留初始状态。 */
     public static @Nullable CompoundTag payload(CompoundTag snapshot) {
@@ -37,7 +37,7 @@ public final class ControllerSaves {
         return new State(stored, fraction, state.getBoolean("paused"), state.getBoolean("redstone"),
               Math.max(0, state.getLong("graph_revision")), state.getCompound("auto_eject"),
               version == 12 ? migrateGraph12(state.getCompound(GRAPH_KEY)) : state.getCompound(GRAPH_KEY),
-              state.getCompound("feed_containers"));
+              state.getCompound("feed_containers"), state.getString("equipment_target"));
     }
 
     /** 仅迁移旧图副本中的三处设备配置。若附属缺失或数据无效，冻结时仍可原样写回旧图。 */
@@ -72,6 +72,8 @@ public final class ControllerSaves {
         state.putBoolean("paused", data.paused());
         state.putBoolean("redstone", data.redstoneControl());
         state.put("auto_eject", data.autoEject());
+        // 旧存档没有此可选字段。只保存目标，不保存容易随手动装拆失效的进度。
+        if (!data.equipmentTarget().isEmpty()) state.putString("equipment_target", data.equipmentTarget());
         state.put(GRAPH_KEY, data.graph());
         if (!data.containers().isEmpty()) state.put("feed_containers", data.containers());
         state.putLong("graph_revision", data.graphRevision());

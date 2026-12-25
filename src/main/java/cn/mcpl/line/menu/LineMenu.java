@@ -5,6 +5,7 @@ import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.LineBlueprint;
+import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
@@ -70,6 +71,12 @@ public final class LineMenu extends AbstractContainerMenu {
     private Feedback editFeedback = Feedback.EMPTY;
     private long previewSequence;
     private RemovalRequest pendingRemoval;
+    public static final int REVIEW_TARGET = 5, APPLY_TARGET = 6, CLEAR_TARGET = 7, COPY_TARGET = 8;
+    private String blueprintReply = "";
+    private TargetPreview pendingTarget;
+
+    /** 确认只接受本菜单最近一次预览的序号，客户端不能在确认时替换蓝图内容。 */
+    private record TargetPreview(int sequence, long revision, String text) {}
 
     /** 预览绑定当前菜单和原始编辑内容。确认包只携带一次性编号，不能替换待删除节点。 */
     private record RemovalRequest(long token, long expires, long revision, GraphDefinition graph, Set<Integer> ids,
@@ -110,6 +117,9 @@ public final class LineMenu extends AbstractContainerMenu {
         long revision();
         ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved);
         void importBlueprint(LineBlueprint blueprint);
+        String copyTarget();
+        void target(BalancedBlueprint plan, boolean apply);
+        void clearTarget();
         Feedback command(LineMenu menu, Player player, LinePackets.Command packet, int options);
         Feedback quickMove(LineMenu menu, Player player, LinePackets.Command packet, Slot source);
         Feedback applyUpgrades(LineMenu menu, LinePackets.UpgradePlan request);
@@ -229,8 +239,12 @@ public final class LineMenu extends AbstractContainerMenu {
     }
 
     public int requestBlueprint(String text, long revision) {
+        return requestBlueprint(text, revision, 1);
+    }
+
+    public int requestBlueprint(String text, long revision, int kind) {
         if (view.getLong("session") == 0 || text.length() > LineBlueprint.MAX_TEXT) return 0;
-        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), ++nextSequence, revision, 1, text, Set.of()));
+        PacketDistributor.sendToServer(new LinePackets.Edit(containerId, view.getLong("session"), ++nextSequence, revision, kind, text, Set.of()));
         return nextSequence;
     }
 
@@ -241,13 +255,33 @@ public final class LineMenu extends AbstractContainerMenu {
         if (request.sequence() <= editSequence) return;
         editSequence = request.sequence();
         editError = "";
+        var target = pendingTarget;
+        pendingTarget = null;
+        blueprintReply = "";
         var previous = pendingRemoval;
         pendingRemoval = null;
         if (server.frozen()) feedback = Feedback.message("mcpl.graph.frozen");
         else if (request.revision() != server.revision()) feedback = Feedback.message("mcpl.graph.stale");
         else {
             try {
+                if (request.kind() >= REVIEW_TARGET && !request.forcedRemovals().isEmpty()) {
+                    throw new IllegalArgumentException("Blueprint actions cannot force removal");
+                }
                 switch (request.kind()) {
+                    case REVIEW_TARGET -> {
+                        var plan = BalancedBlueprint.decode(request.graph());
+                        server.target(plan, false);
+                        blueprintReply = plan.encode();
+                        pendingTarget = new TargetPreview(request.sequence(), request.revision(), blueprintReply);
+                    }
+                    case APPLY_TARGET -> {
+                        if (target == null || target.revision != request.revision() || !Integer.toString(target.sequence).equals(request.graph())) {
+                            throw new IllegalArgumentException("Invalid blueprint preview");
+                        }
+                        server.target(BalancedBlueprint.decode(target.text), true);
+                    }
+                    case CLEAR_TARGET -> server.clearTarget();
+                    case COPY_TARGET -> blueprintReply = server.copyTarget();
                     case 0, 2 -> {
                         if ((request.kind() == 0) != request.forcedRemovals().isEmpty()) throw new IllegalArgumentException("Invalid preview request");
                         var json = com.google.gson.JsonParser.parseString(request.graph());
@@ -271,10 +305,13 @@ public final class LineMenu extends AbstractContainerMenu {
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 feedback = Feedback.message(pendingRemoval != null ? "mcpl.loss.review"
+                      : request.kind() == REVIEW_TARGET ? "mcpl.plan.preview"
+                      : request.kind() == COPY_TARGET ? "mcpl.plan.copied"
+                      : request.kind() == CLEAR_TARGET ? "mcpl.plan.cleared"
                       : request.kind() == 4 ? "mcpl.loss.cancelled" : "mcpl.graph.applied");
             } catch (GraphDraft.Problem problem) {
                 feedback = Feedback.atNode(problem.key(), problem.node());
-            } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
+            } catch (IllegalArgumentException | IllegalStateException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();
                 editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));
                 feedback = Feedback.message("mcpl.graph.rejected");
@@ -380,6 +417,7 @@ public final class LineMenu extends AbstractContainerMenu {
         data.putString("edit_result", editFeedback.key());
         data.putString("edit_node", editFeedback.node());
         if (pendingRemoval != null) data.put("removal_preview", pendingRemoval.view);
+        if (!blueprintReply.isEmpty()) data.putString("blueprint_reply", blueprintReply);
         return data;
     }
 }

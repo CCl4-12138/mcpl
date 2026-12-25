@@ -15,6 +15,7 @@ import cn.mcpl.graph.GraphRecipes.Operation;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.storage.ItemPlan;
 import cn.mcpl.line.blueprint.BalancedBlueprint;
+import cn.mcpl.persistence.DeviceSpecSaves;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -152,6 +153,7 @@ public final class TowerRuntime {
             entry.putLong("requested_tick", host.canRun() ? tower.requestedTick : 0);
             entry.putLong("paid_tick", host.canRun() ? tower.paidTick : 0);
             entry.putBoolean("heater", tower.heater != null);
+            if (tower.heater != null) entry.put("heater_spec", DeviceSpecSaves.menuEntry(tower.heater));
             entry.putDouble("transfer", tower.transfer);
             entry.putDouble("loss", tower.loss);
             entry.putDouble("rate", tower.rate);

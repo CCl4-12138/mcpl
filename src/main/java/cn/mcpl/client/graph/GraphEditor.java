@@ -3,6 +3,7 @@ package cn.mcpl.client.graph;
 import cn.mcpl.client.graph.GraphLayout.PortPin;
 import cn.mcpl.client.integration.GraphRecipeBrowser;
 import cn.mcpl.client.screen.LineScreen;
+import cn.mcpl.client.screen.EquipmentWindow;
 import cn.mcpl.client.screen.LineSideWindow;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Kind;
@@ -658,7 +659,7 @@ public final class GraphEditor {
     private void openBlueprints() {
         if (screen.getWindows().isEmpty()) {
             boolean canClear = !draft.nodes().isEmpty() || !menu.graphDefinition().nodes().isEmpty();
-            screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::paste, this::builtin, canClear, this::confirmClear));
+            screen.addWindow(new GraphBlueprintWindow(screen, this::copy, this::copyTarget, this::paste, this::builtin, canClear, this::confirmClear));
         }
     }
 
@@ -670,12 +671,26 @@ public final class GraphEditor {
         }, GuiConfirmationDialog.DialogType.DANGER);
     }
 
+    private void copyTarget() {
+        if (canSubmit()) submit(menu.requestBlueprint("", revision, LineMenu.COPY_TARGET));
+    }
+
     private void paste() {
         if (!canSubmit()) return;
         String text = Minecraft.getInstance().keyboardHandler.getClipboard().trim();
         try {
-            LineBlueprint.decode(text);
-            submit(menu.requestBlueprint(text, revision));
+            if (text.length() > LineBlueprint.MAX_TEXT) {
+                message("mcpl.plan.too_long");
+                return;
+            }
+            // 格式 5 继续直接导入。带目标的蓝图先由服务端核对实际配方和装机限制。
+            var json = com.google.gson.JsonParser.parseString(text);
+            if (json.isJsonObject() && json.getAsJsonObject().has("groups")) {
+                submit(menu.requestBlueprint(text, revision, LineMenu.REVIEW_TARGET));
+            } else {
+                LineBlueprint.decode(text);
+                submit(menu.requestBlueprint(text, revision));
+            }
         } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
             message("mcpl.blueprint.invalid");
         }
@@ -722,7 +737,15 @@ public final class GraphEditor {
             String result = view.getString("edit_result");
             var preview = view.getCompound("removal_preview");
             long token = preview.getLong("token");
-            if (token > 0 && screen.getWindows().isEmpty()) {
+            if ("mcpl.plan.copied".equals(result)) {
+                Minecraft.getInstance().keyboardHandler.setClipboard(view.getString("blueprint_reply"));
+                message(result);
+            } else if ("mcpl.plan.preview".equals(result) && screen.getWindows().isEmpty()) {
+                int sequence = pendingEdit;
+                message(result);
+                screen.addWindow(new EquipmentWindow(screen, view.getString("blueprint_reply"),
+                      () -> submit(menu.requestBlueprint(Integer.toString(sequence), revision, LineMenu.APPLY_TARGET))));
+            } else if (token > 0 && screen.getWindows().isEmpty()) {
                 message("mcpl.loss.review");
                 screen.addWindow(new RemovalWindow(screen, preview, confirm -> {
                     int sequence = menu.confirmRemoval(revision, token, confirm);
@@ -783,6 +806,10 @@ public final class GraphEditor {
     public void tooltip(GuiGraphics graphics, int x, int y) {
         int localX = x - screen.getGuiLeft();
         int localY = y - screen.getGuiTop();
+        if (localY >= 236 && localY < HEIGHT && !status.getString().isBlank()) {
+            graphics.renderTooltip(screen.font(), status, x, y);
+            return;
+        }
         var pin = GraphLayout.portAt(draft.nodes(), localX, localY);
         var wire = GraphLayout.linkAt(draft.nodes(), draft.links(), localX, localY);
         if (GraphLayout.preferPin(pin, wire, localX, source != null)) {

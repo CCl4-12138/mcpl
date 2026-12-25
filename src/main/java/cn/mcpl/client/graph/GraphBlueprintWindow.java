@@ -17,7 +17,7 @@ final class GraphBlueprintWindow extends GuiWindow {
     private static final int CLEAR_Y = 43 + Math.ceilDiv(LineBlueprint.examples().size(), 2) * EXAMPLE_ROW_HEIGHT;
     private static final int HEIGHT = CLEAR_Y + 24;
 
-    GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable paste, Consumer<String> loadExample, boolean canClear, Runnable clear) {
+    GraphBlueprintWindow(LineScreen screen, Runnable copy, Runnable copyTarget, Runnable paste, Consumer<String> loadExample, boolean canClear, Runnable clear) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - HEIGHT) / 2, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         interactionStrategy = InteractionStrategy.NONE;
         boolean empty = screen.getMenu().graphDefinition().nodes().isEmpty();
@@ -40,7 +40,9 @@ final class GraphBlueprintWindow extends GuiWindow {
                 button.setTooltip(Tooltip.create(text));
             }
         }
-        addAction(screen, 49, CLEAR_Y, "mcpl.blueprint.clear", canClear, clear);
+        var target = addAction(screen, 8, CLEAR_Y, "mcpl.plan.copy", !empty, copyTarget);
+        target.setTooltip(Tooltip.create(Component.translatable("mcpl.plan.copy_hint")));
+        addAction(screen, 90, CLEAR_Y, "mcpl.blueprint.clear", canClear, clear);
     }
 
     private MekanismButton addAction(LineScreen screen, int x, int y, String label, boolean enabled, Runnable action) {

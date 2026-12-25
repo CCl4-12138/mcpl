@@ -66,6 +66,29 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     private final TowerRuntime.Host processingHost = new ProcessingHostAdapter();
     GraphRuntime graph = new GraphRuntime(this, GraphDefinition.EMPTY, null);
     private long graphRevision;
+    private String equipmentTarget = "";
+
+    String equipmentTarget() { return equipmentTarget; }
+
+    /** 两次都校验当前空图和配方，预览不提交运行图，确认也不能替换已有产线。 */
+    void importTarget(BalancedBlueprint target, boolean apply) {
+        if (!graph.definition.nodes().isEmpty() || !equipmentTarget.isEmpty() || target.graph().nodes().isEmpty()) {
+            throw new IllegalArgumentException("Balanced blueprint requires an empty controller and a nonempty layout");
+        }
+        var next = prepareGraph(target.graph(), Set.of());
+        if (apply) {
+            equipmentTarget = target.encode();
+            installGraph(next);
+        }
+    }
+
+    /** 清除目标不经过拆机或换图流程，保留实体设备、库存和在制批次。 */
+    void clearTarget() {
+        if (equipmentTarget.isEmpty()) throw new IllegalArgumentException("No equipment target");
+        equipmentTarget = "";
+        graphRevision++;
+        setChanged();
+    }
     private BigDecimal jouleRemainder = BigDecimal.ZERO;
     private long intakeTick = Long.MIN_VALUE;
     private int receivedThisTick;
@@ -128,6 +151,8 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     private void installGraph(GraphRuntime next) {
+        // 清空整条产线时清除关联目标。局部改图保留清单，由清单明确标注无法匹配的工序。
+        if (next.definition.nodes().isEmpty()) equipmentTarget = "";
         graph = next;
         feedProblem = null;
         graphRevision++;
@@ -344,6 +369,10 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             return LineBlockEntity.this.replaceGraph(graph, forcedRemovals, player, approved);
         }
 
+        @Override public String copyTarget() { return exportBalancedBlueprint().encode(); }
+        @Override public void target(BalancedBlueprint plan, boolean apply) { importTarget(plan, apply); }
+        @Override public void clearTarget() { LineBlockEntity.this.clearTarget(); }
+
         @Override public void importBlueprint(LineBlueprint blueprint) {
             LineBlockEntity.this.importBlueprint(blueprint);
         }
@@ -435,6 +464,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
 
         graph = restored;
         graphRevision = state.graphRevision();
+        equipmentTarget = state.equipmentTarget();
         // 充电上限取当前设备容量，存档里的超额电量仍可继续消耗。
         battery.restore(0);
         battery.setCapacity(capacity);
@@ -454,7 +484,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             return;
         }
         ControllerSaves.write(tag, new ControllerSaves.State(battery.stored(), jouleRemainder, paused, redstoneControl,
-              graphRevision, ejector.save(), graph.save(), containerSlots.save(registries)));
+              graphRevision, ejector.save(), graph.save(), containerSlots.save(registries), equipmentTarget));
     }
 
     /** 主动打包保留完整状态，由放置流程恢复。 */
