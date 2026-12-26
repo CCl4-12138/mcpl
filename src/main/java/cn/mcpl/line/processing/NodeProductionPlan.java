@@ -163,6 +163,27 @@ public final class NodeProductionPlan {
     /** 保留精确分数直到台数向上取整，避免循环小数导致恰好达标时多推荐一台。 */
     record Rate(BigInteger numerator, BigInteger denominator) {
         static final Rate ZERO = new Rate(BigInteger.ZERO, BigInteger.ONE);
+        static final Rate ONE = new Rate(BigInteger.ONE, BigInteger.ONE);
+
+        // 汇流后再分流会反复相乘分母，每次运算后约分以限制中间整数大小。
+        Rate {
+            if (denominator.signum() <= 0) throw new ArithmeticException("Invalid denominator");
+            var gcd = numerator.gcd(denominator);
+            numerator = numerator.divide(gcd);
+            denominator = denominator.divide(gcd);
+        }
+
+        Rate times(Rate other) {
+            return new Rate(numerator.multiply(other.numerator), denominator.multiply(other.denominator));
+        }
+
+        Rate divide(Rate other) {
+            return new Rate(numerator.multiply(other.denominator), denominator.multiply(other.numerator));
+        }
+
+        Rate max(Rate other) {
+            return numerator.multiply(other.denominator).compareTo(other.numerator.multiply(denominator)) >= 0 ? this : other;
+        }
 
         static Rate target(BigDecimal value) {
             if (value.signum() < 0 || value.precision() > 64 || value.scale() < -64 || value.scale() > 64) {

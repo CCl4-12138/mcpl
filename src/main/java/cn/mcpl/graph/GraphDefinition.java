@@ -380,6 +380,9 @@ public record GraphDefinition(String name, List<Node> nodes, List<Link> links, S
                     && source.media().stream().anyMatch(target.media()::contains)));
     }
 
+    /** 上游排在下游之前，逆序遍历可在处理共享节点前收齐所有下游需求。 */
+    public List<Node> topologicalOrder() { return topologicalOrder(nodes, links); }
+
     static List<Node> topologicalOrder(List<Node> nodes, List<Link> links) {
         var byId = new HashMap<Integer, Node>();
         var incoming = new HashMap<Integer, Integer>();
