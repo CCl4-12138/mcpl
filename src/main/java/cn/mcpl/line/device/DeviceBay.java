@@ -117,6 +117,9 @@ public final class DeviceBay {
 
     public boolean accepts(Type type) { return nodeDevice == type; }
 
+    /** 多节点一起预演时共用整机额度，按设备权重扣减，不能向每个节点重复发放。 */
+    public int controllerSlotsRemaining() { return host.deviceSlotsRemaining(); }
+
     public int deviceSlotsRemaining(DeviceIdentity identity) {
         return Math.min(host.deviceSlotsRemaining() / identity.weight(), Math.max(0, McplConfig.nodeDeviceLimit() - count()));
     }

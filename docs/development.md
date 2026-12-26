@@ -101,6 +101,7 @@ MekMM 大型即时设备在未装 Empowered Unleashed 时，每台每刻最多�
 | 改装机数量、升级件或工厂等级 | 原机和附属参数看 [Mekanism 适配](../src/main/java/cn/mcpl/integration/mekanism/)，装拆与升级事务看 [设备维护子包](../src/main/java/cn/mcpl/line/device/)。 |
 | 查容量、连线限速或对外出入料 | [NodeStorage](../src/main/java/cn/mcpl/line/processing/NodeStorage.java) 算节点容量，[GraphCapacity](../src/main/java/cn/mcpl/line/processing/GraphCapacity.java) 估算产能和需求，[GraphTransport](../src/main/java/cn/mcpl/line/transport/GraphTransport.java) 执行连线转运，[LineEjector](../src/main/java/cn/mcpl/line/LineEjector.java) 处理主动弹出。 |
 | 反推单节点装机 | [NodeProductionPlan.estimate](../src/main/java/cn/mcpl/line/processing/NodeProductionPlan.java) 接收已解析节点、输出端口、每刻目标和一种追加配置。按常速、原料与供电充足、产物能排出的条件估算。返回理论追加数、额度内追加数、缺少的升级件、前后各端口满载速率和功率（J/t）。仅按需调用，不接入每刻调度。塔温和光照工况暂不支持。 |
+| 反推固定配方单链 | [ChainProductionPlan.estimate](../src/main/java/cn/mcpl/line/processing/ChainProductionPlan.java) 从同一运行图传入布局、节点状态、出口 ID、目标速率、按节点指定的追加配置和可用额度。只处理锁定配方的单入单出路径。需求按配方比例逆推，产能按上游供应与本机能力的较小值正推。返回入口需求、各工序建议、出口产能和全链满载功率上限。额度由出口向入口依次分配，未达标看 shortfall。遇到分支、汇流、动态配方或特殊工况会返回阻塞位置，其他独立路径不参与。 |
 | 改主界面或槽位手势 | 从 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java) 找控件，再检查 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java) 的请求及服务端存取。新增提示时同步中英文语言文件。 [语言资源](../src/main/resources/assets/mcpl/lang/) |
 | 改打包或存档结构 | 从 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 和 [PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 追到 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 的节点状态恢复。 |
 

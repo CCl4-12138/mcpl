@@ -24,7 +24,7 @@ public final class NodeProductionPlan {
     public sealed interface Result permits Unavailable, Estimate {}
 
     /** 特殊工况、配方和数值边界需要调用方分别提示。 */
-    public enum Unavailable implements Result {
+    public enum Unavailable implements Result, Calculation {
         UNSUPPORTED, NO_RECIPE, INVALID_OUTPUT, INVALID_DEVICE, NUMERIC_LIMIT
     }
 
@@ -37,16 +37,29 @@ public final class NodeProductionPlan {
 
     /** 目标单位为件/t 或 mB/t。按新批次配方计算，不用在制批次和最近流量推测满载能力。 */
     public static Result estimate(Level level, NodeState node, String output, BigDecimal target, Spec candidate) {
-        if (target.signum() < 0 || target.precision() > 64 || target.scale() < -64 || target.scale() > 64) {
-            throw new IllegalArgumentException("Invalid production target");
-        }
+        var demand = Rate.target(target);
+        if (node.definition().external() || node.devices() == null) return Unavailable.UNSUPPORTED;
+        var result = calculate(node, output, demand, candidate, recipe(level, node), Integer.MAX_VALUE);
+        return switch (result) {
+            case Computed computed -> computed.estimate();
+            case Unavailable reason -> reason;
+        };
+    }
+
+    /** 单链需要精确速率换算瓶颈，单节点界面只使用最终的十进制显示值。 */
+    sealed interface Calculation permits Computed, Unavailable {}
+
+    /** 保留选定端口在追加前后的精确产能。 */
+    record Computed(Estimate estimate, Rate current, Rate projected) implements Calculation {}
+
+    static Calculation calculate(NodeState node, String output, Rate target, Spec candidate,
+                                 GraphRecipes.Operation operation, int remainingSlots) {
         var machine = node.definition().machine();
         if (node.definition().external() || node.devices() == null || machine == Machine.ACTIVATING
               || node.towers() != null) return Unavailable.UNSUPPORTED;
         var type = machine.device();
         if (!type.valid(candidate)) return Unavailable.INVALID_DEVICE;
         try {
-            var operation = recipe(level, node);
             if (operation == null) return Unavailable.NO_RECIPE;
             if (operation.outputs().getOrDefault(output, 0L) <= 0) return Unavailable.INVALID_OUTPUT;
             var bay = node.devices();
@@ -61,9 +74,10 @@ public final class NodeProductionPlan {
             var unit = single.outputs.get(output);
             if (unit == null || unit.numerator.signum() == 0) return Unavailable.INVALID_DEVICE;
             var current = total.load();
-            var gap = Rate.of(target).minus(total.outputs.getOrDefault(output, Rate.ZERO));
+            var before = total.outputs.getOrDefault(output, Rate.ZERO);
+            var gap = target.minus(before);
             BigInteger required = gap.ceilDivide(unit);
-            int limit = bay.deviceSlotsRemaining(candidate.identity());
+            int limit = Math.min(bay.deviceSlotsRemaining(candidate.identity()), remainingSlots / candidate.identity().weight());
             if (matching == 0 && bay.groups().size() >= DeviceBay.MAX_GROUPS) limit = 0;
             var upgrades = MekDevices.counts(candidate);
             for (var entry : upgrades.entrySet()) {
@@ -80,15 +94,16 @@ public final class NodeProductionPlan {
                 if ((long) (matching + additional) * singleLanes > Integer.MAX_VALUE) return Unavailable.NUMERIC_LIMIT;
                 total.include(node, operation, candidate, additional);
             }
-            var remaining = Rate.of(target).minus(total.outputs.getOrDefault(output, Rate.ZERO));
-            return new Estimate(required, additional, Map.copyOf(missing), current, total.load(), remaining.decimal());
+            var after = total.outputs.getOrDefault(output, Rate.ZERO);
+            return new Computed(new Estimate(required, additional, Map.copyOf(missing), current, total.load(),
+                  target.minus(after).decimal()), before, after);
         } catch (ArithmeticException overflow) {
             return Unavailable.NUMERIC_LIMIT;
         }
     }
 
     /** 普通物品机由运行时按真实输入解析，其余节点直接用当前世界的配方。 */
-    private static GraphRecipes.Operation recipe(Level level, NodeState node) {
+    static GraphRecipes.Operation recipe(Level level, NodeState node) {
         if (node.machine() == null) return GraphRecipes.resolve(level, node.execution());
         var process = node.machine().recipe(level);
         return process == null ? null : new GraphRecipes.Operation(
@@ -146,12 +161,23 @@ public final class NodeProductionPlan {
     }
 
     /** 保留精确分数直到台数向上取整，避免循环小数导致恰好达标时多推荐一台。 */
-    private record Rate(BigInteger numerator, BigInteger denominator) {
+    record Rate(BigInteger numerator, BigInteger denominator) {
         static final Rate ZERO = new Rate(BigInteger.ZERO, BigInteger.ONE);
 
-        static Rate of(BigDecimal value) {
+        static Rate target(BigDecimal value) {
+            if (value.signum() < 0 || value.precision() > 64 || value.scale() < -64 || value.scale() > 64) {
+                throw new IllegalArgumentException("Invalid production target");
+            }
             return new Rate(value.unscaledValue().multiply(BigInteger.TEN.pow(Math.max(0, -value.scale()))),
                   BigInteger.TEN.pow(Math.max(0, value.scale())));
+        }
+
+        Rate scale(long units, long per) {
+            return new Rate(numerator.multiply(BigInteger.valueOf(units)), denominator.multiply(BigInteger.valueOf(per)));
+        }
+
+        Rate min(Rate other) {
+            return numerator.multiply(other.denominator).compareTo(other.numerator.multiply(denominator)) <= 0 ? this : other;
         }
 
         Rate plus(Rate other) {
