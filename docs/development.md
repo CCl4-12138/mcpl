@@ -100,6 +100,7 @@ MekMM 大型即时设备在未装 Empowered Unleashed 时，每台每刻最多�
 | 增加机器或支持新的配方类型 | 从 [GraphRecipeCatalog](../src/main/java/cn/mcpl/graph/GraphRecipeCatalog.java) 的配方候选与端口定义、[GraphRecipeRules](../src/main/java/cn/mcpl/graph/GraphRecipeRules.java) 的配方过滤查起，再核对 [GraphRecipes](../src/main/java/cn/mcpl/graph/GraphRecipes.java) 的实际配方解析和对应运行类。整合包修改后的配方走同一条运行时解析路径。 |
 | 改装机数量、升级件或工厂等级 | 原机和附属参数看 [Mekanism 适配](../src/main/java/cn/mcpl/integration/mekanism/)，装拆与升级事务看 [设备维护子包](../src/main/java/cn/mcpl/line/device/)。 |
 | 查容量、连线限速或对外出入料 | [NodeStorage](../src/main/java/cn/mcpl/line/processing/NodeStorage.java) 算节点容量，[GraphCapacity](../src/main/java/cn/mcpl/line/processing/GraphCapacity.java) 估算产能和需求，[GraphTransport](../src/main/java/cn/mcpl/line/transport/GraphTransport.java) 执行连线转运，[LineEjector](../src/main/java/cn/mcpl/line/LineEjector.java) 处理主动弹出。 |
+| 反推单节点装机 | [NodeProductionPlan.estimate](../src/main/java/cn/mcpl/line/processing/NodeProductionPlan.java) 接收已解析节点、输出端口、每刻目标和一种追加配置。按常速、原料与供电充足、产物能排出的条件估算。返回理论追加数、额度内追加数、缺少的升级件、前后各端口满载速率和功率（J/t）。仅按需调用，不接入每刻调度。塔温和光照工况暂不支持。 |
 | 改主界面或槽位手势 | 从 [LineScreen](../src/main/java/cn/mcpl/client/screen/LineScreen.java) 找控件，再检查 [LineMenu](../src/main/java/cn/mcpl/line/menu/LineMenu.java) 的请求及服务端存取。新增提示时同步中英文语言文件。 [语言资源](../src/main/resources/assets/mcpl/lang/) |
 | 改打包或存档结构 | 从 [ControllerSaves](../src/main/java/cn/mcpl/persistence/ControllerSaves.java) 和 [PackedControllerItem](../src/main/java/cn/mcpl/persistence/PackedControllerItem.java) 追到 [GraphRuntime](../src/main/java/cn/mcpl/line/GraphRuntime.java) 的节点状态恢复。 |
 
