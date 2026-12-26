@@ -36,24 +36,40 @@ public final class NodeStorage {
     }
 
     public long capacity(Port port, Map<DeviceBay.Group, Integer> removals) {
-        var type = node.machine().device();
-        var material = port.material();
-        boolean item = material.medium() == Medium.ITEM;
-        int itemLimit = item && material.known() ? BuiltInRegistries.ITEM.get(material.id()).getDefaultMaxStackSize() : 64;
+        int itemLimit = itemLimit(port);
         var operation = McplConfig.expandTickStorage() ? operation() : null;
         long capacity = 0;
         for (var group : devices.groups()) {
             int count = group.count() - removals.getOrDefault(group, 0);
             if (count == 0) continue;
             var spec = group.spec();
-            long nativeCapacity = item
-                  ? MekStorage.items(type, spec, port.input(), port.id().equals(GraphRecipes.SECOND_IN), itemLimit)
-                  : MekStorage.tank(type, spec, material.medium() == Medium.FLUID, port.input());
+            long nativeCapacity = nativeCapacity(port, spec, itemLimit);
             long expanded = operation == null ? 0 : tickWork(port, operation, spec, group.channels());
             capacity += Math.min(Integer.MAX_VALUE, Work.scaleOperations(Math.max(nativeCapacity, expanded), count));
             if (capacity >= Integer.MAX_VALUE) return Integer.MAX_VALUE;
         }
         return capacity;
+    }
+
+    private static int itemLimit(Port port) {
+        var material = port.material();
+        return material.medium() == Medium.ITEM && material.known()
+              ? BuiltInRegistries.ITEM.get(material.id()).getDefaultMaxStackSize() : 64;
+    }
+
+    private long nativeCapacity(Port port, Spec spec, int itemLimit) {
+        var type = node.machine().device();
+        return port.material().medium() == Medium.ITEM
+              ? MekStorage.items(type, spec, port.input(), port.id().equals(GraphRecipes.SECOND_IN), itemLimit)
+              : MekStorage.tank(type, spec, port.material().medium() == Medium.FLUID, port.input());
+    }
+
+    /** 反推尚未安装的设备，沿用实际槽容量与可选的单刻扩容设置。 */
+    long plannedCapacity(Port port, Spec spec) {
+        long capacity = nativeCapacity(port, spec, itemLimit(port));
+        var recipe = McplConfig.expandTickStorage() ? operation() : null;
+        if (recipe != null) capacity = Math.max(capacity, tickWork(port, recipe, spec, spec.identity().channels()));
+        return Math.min(Integer.MAX_VALUE, capacity);
     }
 
     private GraphRecipes.Operation operation() {

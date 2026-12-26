@@ -52,13 +52,24 @@ public final class NodeProductionPlan {
     /** 保留选定端口在追加前后的精确产能。 */
     record Computed(Estimate estimate, Rate current, Rate projected) implements Calculation {}
 
+    static boolean validCandidate(MekDevices.Type type, Spec spec) {
+        return spec != null && type.valid(spec) && MekDevices.clearIneligibleEmpowered(spec).equals(spec);
+    }
+
     static Calculation calculate(NodeState node, String output, Rate target, Spec candidate,
                                  GraphRecipes.Operation operation, int remainingSlots) {
+        return calculate(node, output, target, candidate, operation, remainingSlots, 0);
+    }
+
+    static Calculation calculate(NodeState node, String output, Rate target, Spec candidate,
+                                 GraphRecipes.Operation operation, int remainingSlots, int minimum) {
         var machine = node.definition().machine();
         if (node.definition().external() || node.devices() == null || machine == Machine.ACTIVATING
               || node.towers() != null) return Unavailable.UNSUPPORTED;
         var type = machine.device();
-        if (!type.valid(candidate)) return Unavailable.INVALID_DEVICE;
+        if (!validCandidate(type, candidate)) {
+            return Unavailable.INVALID_DEVICE;
+        }
         try {
             if (operation == null) return Unavailable.NO_RECIPE;
             if (operation.outputs().getOrDefault(output, 0L) <= 0) return Unavailable.INVALID_OUTPUT;
@@ -76,7 +87,7 @@ public final class NodeProductionPlan {
             var current = total.load();
             var before = total.outputs.getOrDefault(output, Rate.ZERO);
             var gap = target.minus(before);
-            BigInteger required = gap.ceilDivide(unit);
+            BigInteger required = gap.ceilDivide(unit).max(BigInteger.valueOf(minimum));
             int limit = Math.min(bay.deviceSlotsRemaining(candidate.identity()), remainingSlots / candidate.identity().weight());
             if (matching == 0 && bay.groups().size() >= DeviceBay.MAX_GROUPS) limit = 0;
             var upgrades = MekDevices.counts(candidate);
@@ -126,7 +137,16 @@ public final class NodeProductionPlan {
                 if (recipe == null) return 0;
             }
             var work = MachineWork.of(machine, spec, recipe);
-            long lanes = Math.multiplyExact(work.operationsPerChannel(), (long) count * spec.identity().channels());
+            long parallel = Math.multiplyExact(work.operationsPerChannel(), (long) spec.identity().channels());
+            // 高倍率工厂可能在一个周期内产出超过槽容量。按能实际预扣和预留的份数同时折算产量与耗电。
+            for (var port : node.execution().ports()) {
+                if (port.discard() || (port.input() && GraphRecipes.isHeavyWaterPump(node.execution()))) continue;
+                long units = (port.input() ? recipe.inputs() : recipe.outputs()).getOrDefault(port.id(), 0L);
+                if (units == 0) continue;
+                if (port.input()) units = work.inputUnits(machine, spec, recipe, port.id(), units);
+                parallel = Math.min(parallel, node.storage().plannedCapacity(port, spec) / units);
+            }
+            long lanes = Math.multiplyExact(parallel, count);
             if (lanes > Integer.MAX_VALUE) throw new ArithmeticException("Operation limit");
             // 计时机每刻为所有并行份数付费，只有物料速率需要除以周期。
             long cost = switch (machine.model()) {

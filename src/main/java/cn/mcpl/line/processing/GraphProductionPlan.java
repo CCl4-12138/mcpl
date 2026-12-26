@@ -28,7 +28,7 @@ public final class GraphProductionPlan {
     /** 区分缺线、余料堵塞、竞争支路和无法按固定比例折算的工况。 */
     public enum Reason {
         INVALID_OUTLET, DISCONNECTED, UNLOCKED, NO_RECIPE, INVALID_DEVICE, UNSUPPORTED,
-        NO_SINK, COMPETING_ROUTE, NUMERIC_LIMIT
+        NO_SINK, COMPETING_ROUTE, NUMERIC_LIMIT, BATCH_RESERVE
     }
 
     /** 目标工况的各端口总流量，含联产的余料。设备负载仍按整组满载计算。 */
@@ -47,6 +47,16 @@ public final class GraphProductionPlan {
      */
     public static Result estimate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
                                   BigDecimal target, Map<Integer, Spec> candidates, int remainingSlots) {
+        var first = solve(level, graph, nodes, outlet, target, candidates, remainingSlots, Map.of());
+        if (!(first instanceof Estimate plan) || plan.shortfall().signum() != 0) return first;
+        // 先按平均流量求解，再检查低优先级外排抢走脉冲产物的风险。补机时重新核算整线额度和耗电。
+        var reserve = BatchReserve.minimum(level, nodes, plan);
+        return reserve.isEmpty() ? first : solve(level, graph, nodes, outlet, target, candidates, remainingSlots, reserve);
+    }
+
+    private static Result solve(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
+                                BigDecimal target, Map<Integer, Spec> candidates, int remainingSlots,
+                                Map<Integer, Integer> reserve) {
         if (remainingSlots < 0) throw new IllegalArgumentException("Negative device budget");
         var end = nodes.get(outlet);
         if (end == null || end.definition().kind() != Kind.OUTPUT) return new Blocked(outlet, "", Reason.INVALID_OUTLET);
@@ -78,7 +88,9 @@ public final class GraphProductionPlan {
             if (state.devices() == null || node.machine() == GraphDefinition.Machine.ACTIVATING
                   || GraphRecipes.isHeavyWaterPump(state.execution())) return new Blocked(id, "", Reason.UNSUPPORTED);
             var spec = candidates.get(id);
-            if (spec == null || !node.machine().device().valid(spec)) return new Blocked(id, "", Reason.INVALID_DEVICE);
+            if (!NodeProductionPlan.validCandidate(node.machine().device(), spec)) {
+                return new Blocked(id, "", Reason.INVALID_DEVICE);
+            }
             try {
                 var operation = NodeProductionPlan.recipe(level, state);
                 if (operation == null) return new Blocked(id, "", Reason.NO_RECIPE);
@@ -121,7 +133,9 @@ public final class GraphProductionPlan {
                 String reference = demand.keySet().stream().sorted().findFirst().orElseThrow();
                 var ratio = yields.get(reference);
                 remainingSlots = Math.min(remainingSlots, state.devices().controllerSlotsRemaining());
-                var calculation = NodeProductionPlan.calculate(state, reference, ratio.times(goal), spec, operation, remainingSlots - used);
+                int minimum = reserve.getOrDefault(id, 0);
+                var calculation = NodeProductionPlan.calculate(state, reference, ratio.times(goal), spec, operation,
+                      remainingSlots - used, minimum);
                 if (calculation instanceof NodeProductionPlan.Unavailable failure) {
                     return new Blocked(id, reference, switch (failure) {
                         case INVALID_DEVICE -> Reason.INVALID_DEVICE;
@@ -132,6 +146,7 @@ public final class GraphProductionPlan {
                 }
                 var capacity = (NodeProductionPlan.Computed) calculation;
                 var equipment = capacity.estimate();
+                if (equipment.additional() < minimum) return new Blocked(id, reference, Reason.BATCH_RESERVE);
                 used += equipment.additional() * spec.identity().weight();
                 before = Math.addExact(before, equipment.current().power());
                 after = Math.addExact(after, equipment.projected().power());
