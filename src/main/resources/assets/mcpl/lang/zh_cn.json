@@ -1,4 +1,11 @@
 {
+  "mcpl.production.copy": "复制配平蓝图",
+  "mcpl.production.copied": "已复制",
+  "mcpl.production.review": "预览装机清单",
+  "mcpl.production.set_target": "设为装机目标",
+  "mcpl.production.confirm": "只设置目标，确认后点击「分批装入」才会消耗物品。",
+  "mcpl.production.replace": "将替换已有装机目标，保留已安装设备和库存。",
+  "mcpl.production.applied": "已设置装机目标",
   "mcpl.production.stages": "工序配置",
   "mcpl.production.custom": "#%s · 独立配置",
   "mcpl.production.global": "#%s · 跟随全局",

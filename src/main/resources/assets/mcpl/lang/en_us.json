@@ -1,4 +1,11 @@
 {
+  "mcpl.production.copy": "Copy plan",
+  "mcpl.production.copied": "Copied",
+  "mcpl.production.review": "Review checklist",
+  "mcpl.production.set_target": "Set target",
+  "mcpl.production.confirm": "Only sets the target. Use Load items to install.",
+  "mcpl.production.replace": "Replaces the previous target. Installed equipment stays.",
+  "mcpl.production.applied": "Equipment target set",
   "mcpl.production.stages": "Stages",
   "mcpl.production.custom": "#%s · Custom",
   "mcpl.production.global": "#%s · Global",

@@ -79,7 +79,8 @@ final class ControllerMenuSnapshot {
         var states = new CompoundTag();
         graph.nodes.forEach((id, node) -> {
             var state = new CompoundTag();
-            if (!line.equipmentTarget().isEmpty() && !node.definition().external()) {
+            // 反推清单在设置目标前就要核对现有设备，首次预览也需要机器类型。
+            if (!node.definition().external()) {
                 state.putString("target_machine", node.definition().machine().name());
             }
             int pending = 0;

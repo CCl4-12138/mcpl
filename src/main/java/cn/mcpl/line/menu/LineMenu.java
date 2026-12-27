@@ -76,6 +76,7 @@ public final class LineMenu extends AbstractContainerMenu {
     private long previewSequence;
     private RemovalRequest pendingRemoval;
     public static final int REVIEW_TARGET = 5, APPLY_TARGET = 6, CLEAR_TARGET = 7, COPY_TARGET = 8;
+    public static final int APPLY_PRODUCTION = 9;
     private String blueprintReply = "";
     private TargetPreview pendingTarget;
 
@@ -90,6 +91,10 @@ public final class LineMenu extends AbstractContainerMenu {
     private int nextSequence;
     private int productionSequence;
     private ProductionPackets.Reply productionReply;
+    private ProductionPreview pendingProduction;
+
+    /** 只接受本次菜单最近一次成功计算的蓝图，客户端确认时仅回传计算序号。 */
+    private record ProductionPreview(ProductionPackets.Request request, String text) {}
     private long lastPlanTick = Long.MIN_VALUE;
     private int updateDelay;
     private boolean playerSlotsVisible = true;
@@ -123,6 +128,7 @@ public final class LineMenu extends AbstractContainerMenu {
         boolean frozen();
         long revision();
         CompoundTag production(ProductionPackets.Request request);
+        void applyProduction(String target);
         ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved);
         void importBlueprint(LineBlueprint blueprint);
         String copyTarget();
@@ -241,6 +247,7 @@ public final class LineMenu extends AbstractContainerMenu {
         if (server == null || !stillValid(player) || packet.menu() != containerId || packet.session() != session
               || packet.sequence() <= lastSequence) return null;
         lastSequence = packet.sequence();
+        pendingProduction = null;
         long tick = player.level().getGameTime();
         CompoundTag result;
         if (server.frozen() || server.revision() != packet.revision()) result = ProductionReport.error("stale", 0);
@@ -248,6 +255,7 @@ public final class LineMenu extends AbstractContainerMenu {
         else {
             lastPlanTick = tick;
             result = server.production(packet);
+            if (result.contains("blueprint")) pendingProduction = new ProductionPreview(packet, result.getString("blueprint"));
         }
         return new ProductionPackets.Reply(containerId, session, packet.sequence(), packet.revision(), result);
     }
@@ -310,6 +318,8 @@ public final class LineMenu extends AbstractContainerMenu {
         editSequence = request.sequence();
         editError = "";
         var target = pendingTarget;
+        var production = pendingProduction;
+        pendingProduction = null;
         pendingTarget = null;
         blueprintReply = "";
         var previous = pendingRemoval;
@@ -322,6 +332,15 @@ public final class LineMenu extends AbstractContainerMenu {
                     throw new IllegalArgumentException("Blueprint actions cannot force removal");
                 }
                 switch (request.kind()) {
+                    case APPLY_PRODUCTION -> {
+                        // 安装设备、升级或改变加热功率不一定改变布局版本，确认前重新求解并逐字核对。
+                        if (production == null || production.request.revision() != request.revision()
+                              || !Integer.toString(production.request.sequence()).equals(request.graph())
+                              || !production.text.equals(server.production(production.request).getString("blueprint"))) {
+                            throw new IllegalArgumentException("Expired production preview");
+                        }
+                        server.applyProduction(production.text);
+                    }
                     case REVIEW_TARGET -> {
                         var plan = BalancedBlueprint.decode(request.graph());
                         server.target(plan, false);
@@ -359,6 +378,7 @@ public final class LineMenu extends AbstractContainerMenu {
                     default -> throw new IllegalArgumentException("Unknown graph edit");
                 }
                 feedback = Feedback.message(pendingRemoval != null ? "mcpl.loss.review"
+                      : request.kind() == APPLY_PRODUCTION ? "mcpl.production.applied"
                       : request.kind() == REVIEW_TARGET ? "mcpl.plan.preview"
                       : request.kind() == COPY_TARGET ? "mcpl.plan.copied"
                       : request.kind() == CLEAR_TARGET ? "mcpl.plan.cleared"
@@ -368,7 +388,7 @@ public final class LineMenu extends AbstractContainerMenu {
             } catch (IllegalArgumentException | IllegalStateException | com.google.gson.JsonParseException error) {
                 String detail = error.getMessage();
                 editError = detail == null ? "" : detail.substring(0, Math.min(160, detail.length()));
-                feedback = Feedback.message("mcpl.graph.rejected");
+                feedback = Feedback.message(request.kind() == APPLY_PRODUCTION ? "mcpl.production.error.stale" : "mcpl.graph.rejected");
             }
         }
         editFeedback = feedback;

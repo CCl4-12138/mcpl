@@ -114,7 +114,7 @@ final class ProductionWindow extends GuiWindow {
             if (!outputs.isEmpty() && unit.perTick(amount.getText()) != null) {
                 var settings = new ProductionSettings(outputs.get(index).id(), amount.getText(), unit, tier, large, levels, overrides);
                 accept.accept(settings);
-                screen.addWindow(new ProductionResultWindow(screen, settings));
+                screen.addWindow(new ProductionResultWindow(screen, settings, this::close));
             }
         });
         save.setTooltip(Tooltip.create(Component.translatable("mcpl.production.help")));

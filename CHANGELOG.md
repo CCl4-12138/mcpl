@@ -4,11 +4,15 @@
 
 ### English
 
+- Copy a reachable production plan as a balanced blueprint or preview missing parts and set it as the current line's equipment target. Load parts from your inventory in batches without rebuilding the line.
+
 - Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
 - Plan an outlet rate from the flow chart. The server estimates capacity, energy use, equipment additions, inputs and surplus without installing devices. Settings last for the current menu session.
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 产量目标可达时，可复制配平蓝图，或预览缺件后设为当前产线的装机目标。支持从背包分批补齐，保留原产线的库存和加工进度。
 
 - 产量规划可为每道工序单独指定设备型号、工厂等级和升级数量，修改全局设置时保留独立配置，可逐项或全部恢复跟随全局。
 - 从流程图指定出口和目标产量，服务端反推产能、耗电、各工序追加设备、原料与余料。设置仅在本次打开控制器期间保留，不会实际装机。

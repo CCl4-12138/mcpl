@@ -27,6 +27,7 @@ public final class EquipmentWindow extends GuiWindow {
     private static final int WIDTH = 266, ROWS = 11;
     private final LineScreen screen;
     private final boolean preview;
+    private final boolean production;
     private final List<FormattedCharSequence> lines = new ArrayList<>();
     private BalancedBlueprint plan;
     private CompoundTag previous;
@@ -35,9 +36,15 @@ public final class EquipmentWindow extends GuiWindow {
     private final MekanismButton summary, nodes;
 
     public EquipmentWindow(LineScreen screen, String text, @Nullable Runnable apply) {
+        this(screen, text, apply, false);
+    }
+
+    /** 规划预览与普通导入共用确认操作，但按当前设备、塔和备用升级计算缺件。 */
+    EquipmentWindow(LineScreen screen, String text, @Nullable Runnable apply, boolean production) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - 190) / 2, WIDTH, 190, WindowType.UNSPECIFIED);
         this.screen = screen;
-        preview = apply != null;
+        this.production = production;
+        preview = apply != null && !production;
         interactionStrategy = InteractionStrategy.NONE;
         try {
             plan = BalancedBlueprint.decode(text);
@@ -52,7 +59,8 @@ public final class EquipmentWindow extends GuiWindow {
         button(73, 164, 20, ">", () -> page = Math.min(pages() - 1, page + 1));
         if (apply != null) {
             button(101, 164, 65, "gui.cancel", this::close);
-            button(171, 164, 85, "mcpl.plan.apply", () -> { close(); apply.run(); }).active = plan != null;
+            button(171, 164, 85, production ? "mcpl.production.set_target" : "mcpl.plan.apply",
+                  () -> { close(); apply.run(); }).active = plan != null;
         } else {
             var load = button(101, 164, 65, "mcpl.plan.load", () -> {
                 page = 0;
@@ -101,7 +109,11 @@ public final class EquipmentWindow extends GuiWindow {
         previous = view;
         var list = EquipmentChecklist.calculate(plan, preview ? new CompoundTag() : view.getCompound("graph_nodes"));
         lines.clear();
-        if (!preview && "mcpl.plan.load".equals(view.getString("result")) && view.contains("result_detail")) {
+        if (production) {
+            boolean replacing = view.contains("equipment_target");
+            line(Component.translatable(replacing ? "mcpl.production.replace" : "mcpl.production.confirm")
+                  .withStyle(replacing ? ChatFormatting.DARK_RED : ChatFormatting.DARK_GREEN));
+        } else if (!preview && "mcpl.plan.load".equals(view.getString("result")) && view.contains("result_detail")) {
             ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, view.get("result_detail")).result()
                   .ifPresent(text -> line(text.copy().withStyle(ChatFormatting.DARK_PURPLE)));
         }
@@ -161,7 +173,7 @@ public final class EquipmentWindow extends GuiWindow {
         super.renderForeground(graphics, mouseX, mouseY);
         refresh();
         var font = screen.font();
-        graphics.drawCenteredString(font, Component.translatable(preview ? "mcpl.plan.preview" : "mcpl.plan.list"),
+        graphics.drawCenteredString(font, Component.translatable(preview || production ? "mcpl.plan.preview" : "mcpl.plan.list"),
               relativeX + WIDTH / 2, relativeY + 8, 0xff333333);
         for (int row = 0; row < ROWS && page * ROWS + row < lines.size(); row++) {
             graphics.drawString(font, lines.get(page * ROWS + row), relativeX + 11, relativeY + 41 + row * 11, 0xff303030, false);

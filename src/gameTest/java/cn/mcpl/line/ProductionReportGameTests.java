@@ -1,6 +1,13 @@
 package cn.mcpl.line;
 
 import cn.mcpl.McplMod;
+import cn.mcpl.integration.mekanism.MekDevices.Type;
+import cn.mcpl.line.blueprint.BalancedBlueprint;
+import cn.mcpl.line.blueprint.EquipmentChecklist;
+import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.network.LinePackets;
+import java.util.Set;
+import net.minecraft.world.item.ItemStack;
 import cn.mcpl.line.menu.LineMenuTestAccess;
 import cn.mcpl.line.processing.ProductionReport;
 import cn.mcpl.network.ProductionPackets.Choice;
@@ -72,13 +79,81 @@ public final class ProductionReportGameTests {
     }
 
     @GameTest(template = "internal_test")
+    public static void productionExpansion(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        LineTestFixtures.placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var graph = line.graph;
+        var bay = graph.nodes.get(4).devices();
+        bay.installShared(new ItemStack(Type.CRUSHER.item()), 1, Type.CRUSHER);
+        var player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "mcpl_expand"));
+        var menu = LineTestFixtures.openMenu(line, player);
+        var view = LineMenuTestAccess.buildView(menu);
+        long session = view.getLong("session"), revision = view.getLong("graph_revision");
+        var request = new Request(1, session, 1, revision, 6, "20", "MB_SECOND", choices(line));
+        var text = LineMenuTestAccess.calculate(menu, player, request).data().getString("blueprint");
+        var plan = BalancedBlueprint.decode(text);
+        var preview = EquipmentChecklist.calculate(plan, view.getCompound("graph_nodes"));
+        helper.assertTrue(preview.stages().stream().noneMatch(EquipmentChecklist.Stage::incompatible)
+              && preview.stages().stream().mapToInt(EquipmentChecklist.Stage::matched).sum() == 1, "Incorrect first preview");
+        helper.assertTrue(plan.groups().stream().mapToInt(g -> g.count()).sum() == 4
+              && line.equipmentTarget().isEmpty() && bay.count() == 1, "Preview must include existing equipment");
+        LineMenuTestAccess.applyGraph(menu, player, new LinePackets.Edit(1, session, 2, revision,
+              LineMenu.APPLY_PRODUCTION, "1", Set.of()));
+        helper.assertTrue(line.graph == graph && line.equipmentTarget().equals(text)
+              && line.graphRevision() == revision + 1, "Expansion replaced runtime or lost target");
+        LineMenuTestAccess.applyGraph(menu, player, new LinePackets.Edit(1, session, 3, revision + 1,
+              LineMenu.APPLY_PRODUCTION, "1", Set.of()));
+        helper.assertTrue(line.graphRevision() == revision + 1, "Reused preview");
+        // 首批只补一台粉碎机，余下机器从第二批背包物品中补齐。
+        var inventory = player.getInventory();
+        inventory.setItem(0, new ItemStack(Type.CRUSHER.item(), 2));
+        EquipmentLoader.load(line, player);
+        helper.assertTrue(bay.count() == 2 && inventory.getItem(0).getCount() == 1, "Wrong crusher shortage");
+        inventory.setItem(1, new ItemStack(Type.SEPARATOR.item()));
+        inventory.setItem(2, new ItemStack(Type.REACTION_CHAMBER.item()));
+        EquipmentLoader.load(line, player);
+        helper.assertTrue(inventory.getItem(0).getCount() == 1 && inventory.getItem(1).isEmpty()
+              && inventory.getItem(2).isEmpty(), "Wrong inventory after rebuild");
+        // 蓝图按首次出现顺序合并同配置组，导出按节点遍历。比较含节点、型号、升级和台数的完整组。
+        var actual = line.exportBalancedBlueprint().groups();
+        helper.assertTrue(Set.copyOf(actual).equals(Set.copyOf(plan.groups())), "Wrong rebuild " + actual + " vs " + plan.groups());
+        menu.removed(player);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void productionExpiredTarget(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        LineTestFixtures.placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "mcpl_stale"));
+        var menu = LineTestFixtures.openMenu(line, player);
+        var view = LineMenuTestAccess.buildView(menu);
+        long session = view.getLong("session"), revision = view.getLong("graph_revision");
+        var request = new Request(1, session, 1, revision, 6, "20", "MB_SECOND", choices(line));
+        helper.assertTrue(LineMenuTestAccess.calculate(menu, player, request).data().contains("blueprint"), "Missing plan");
+        // 装机不改变图修订号。多装一台后，旧预览不能覆盖新的装机现场。
+        var bay = line.graph.nodes.get(4).devices();
+        bay.installShared(new ItemStack(Type.CRUSHER.item(), 3), 3, Type.CRUSHER);
+        LineMenuTestAccess.applyGraph(menu, player, new LinePackets.Edit(1, session, 2, revision,
+              LineMenu.APPLY_PRODUCTION, "1", Set.of()));
+        helper.assertTrue(bay.count() == 3 && line.equipmentTarget().isEmpty()
+              && line.graphRevision() == revision, "Accepted outdated equipment list");
+        menu.removed(player);
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void productionReportLimits(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         LineTestFixtures.placeGraph(helper, pos, "hdpe_pellets");
         LineBlockEntity line = helper.getBlockEntity(pos);
         var graph = line.graph;
         var request = new Request(1, 1, 1, 1, 8, "12", "ITEMS_MINUTE", choices(line));
-        var limited = ProductionReport.calculate(helper.getLevel(), graph.definition, graph.nodes, request, 1);
+        var limited = ProductionReport.calculate(helper.getLevel(), graph.definition, graph.nodes, request, 1,
+              line::exportBalancedBlueprint);
+        helper.assertTrue(!limited.contains("blueprint"), "Generated unreachable plan");
         helper.assertTrue(!limited.contains("average") && !limited.getString("shortfall").isEmpty()
               && limited.getString("shortfall").equals("0.01") && limited.getInt("used") == 1, "Budget " + limited);
         var wrongUnit = new Request(1, 1, 1, 1, 8, "1", "MB", choices(line));

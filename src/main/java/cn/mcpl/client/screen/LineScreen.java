@@ -405,6 +405,11 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     @Override public void render(GuiGraphics graphics, int x, int y, float delta) {
+        if (!getWindows().isEmpty() && getWindows().iterator().next() instanceof ProductionResultWindow result
+              && result.finishApplication()) {
+            openPage(Page.CONTROLLER);
+            addWindow(new EquipmentWindow(this, menu.view().getString("equipment_target"), null));
+        }
         if (displayedGraph != menu.graphDefinition()) {
             displayedGraph = menu.graphDefinition();
             if (page == Page.CONTROLLER) openPage(Page.CONTROLLER);

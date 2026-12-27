@@ -367,7 +367,15 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         @Override public boolean frozen() { return LineBlockEntity.this.frozen(); }
         @Override public long revision() { return graphRevision(); }
         @Override public CompoundTag production(ProductionPackets.Request request) {
-            return ProductionReport.calculate(level, graph.definition, graph.nodes, request, deviceSlotsRemaining());
+            return ProductionReport.calculate(level, graph.definition, graph.nodes, request, deviceSlotsRemaining(),
+                  LineBlockEntity.this::exportBalancedBlueprint);
+        }
+
+        @Override public void applyProduction(String target) {
+            // 只替换物资清单。绝不走空控制器的蓝图导入流程，避免重建运行图和正在加工的批次。
+            equipmentTarget = target;
+            graphRevision++;
+            setChanged();
         }
 
         @Override public ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved) {

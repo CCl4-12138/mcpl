@@ -7,6 +7,9 @@ import cn.mcpl.core.DeviceSlot;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.line.processing.ProductionSettings;
+import cn.mcpl.line.menu.LineMenu;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Tooltip;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
@@ -30,15 +33,22 @@ final class ProductionResultWindow extends GuiWindow {
     private final Map<Integer, Node> nodes = new HashMap<>();
     private final MekanismButton[] tabs = new MekanismButton[3];
     private final MekanismButton previous, next;
+    private final MekanismButton copy, review;
+    private final long revision;
+    private final Runnable closeSettings;
+    private int applying;
+    private long deadline;
+    private String failure;
     private final int sequence;
     private final long started = Util.getMillis();
     private int tab, page;
 
-    ProductionResultWindow(LineScreen screen, ProductionSettings settings) {
+    ProductionResultWindow(LineScreen screen, ProductionSettings settings, Runnable closeSettings) {
         super(screen, (screen.getXSize() - WIDTH) / 2, (screen.getYSize() - HEIGHT) / 2, WIDTH, HEIGHT, WindowType.UNSPECIFIED);
         this.screen = screen;
         for (var node : screen.getMenu().graphDefinition().nodes()) nodes.put(node.id(), node);
         sequence = screen.getMenu().requestProduction(settings);
+        revision = screen.getMenu().view().getLong("graph_revision");
         String[] keys = {"overview", "stages", "materials"};
         for (int i = 0; i < tabs.length; i++) {
             int index = i;
@@ -48,7 +58,47 @@ final class ProductionResultWindow extends GuiWindow {
         previous = button(9, 198, 25, Component.literal("‹"), () -> page--);
         next = button(98, 198, 25, Component.literal("›"), () -> page++);
         previous.active = next.active = false;
-        button(170, 198, 125, tr("back"), this::close);
+        button(221, 198, 74, tr("back"), this::close);
+        copy = button(9, 198, 88, tr("copy"), () -> {
+            var result = screen.getMenu().productionResult(sequence);
+            if (result == null || !result.contains("blueprint")) return;
+            Minecraft.getInstance().keyboardHandler.setClipboard(result.getString("blueprint"));
+            copied();
+        });
+        review = button(101, 198, 116, tr("review"), () -> {
+            var menu = screen.getMenu();
+            var result = menu.productionResult(sequence);
+            if (result == null || !result.contains("blueprint")) return;
+            screen.addWindow(new EquipmentWindow(screen, result.getString("blueprint"), () -> {
+                applying = menu.requestBlueprint(Integer.toString(sequence), revision, LineMenu.APPLY_PRODUCTION);
+                deadline = Util.getMillis() + 10_000;
+                tab = 0;
+            }, true));
+        });
+        copy.active = review.active = false;
+        this.closeSettings = closeSettings;
+    }
+
+    private void copied() { copy.setMessage(tr("copied")); }
+
+    /** 在屏幕绘制窗口列表前处理回执，避免绘制中改变窗口栈。 */
+    boolean finishApplication() {
+        if (applying == 0) return false;
+        var menu = screen.getMenu();
+        if (menu.hasEditReply(applying)) {
+            applying = 0;
+            String key = menu.view().getString("edit_result");
+            if ("mcpl.production.applied".equals(key) && menu.view().contains("equipment_target")) {
+                close();
+                closeSettings.run();
+                return true;
+            }
+            failure = key;
+        } else if (Util.getMillis() >= deadline) {
+            applying = 0;
+            failure = "mcpl.graph.apply_timeout";
+        }
+        return false;
     }
 
     private MekanismButton button(int x, int y, int width, Component label, Runnable action) {
@@ -64,7 +114,21 @@ final class ProductionResultWindow extends GuiWindow {
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         var data = screen.getMenu().productionResult(sequence);
+        if (applying != 0 || failure != null) {
+            for (var button : tabs) button.active = false;
+            copy.active = review.active = false;
+            super.renderForeground(graphics, mouseX, mouseY);
+            draw(graphics, applying != 0 ? tr("waiting") : Component.translatable(failure), 12, 100, 280, WARN, true);
+            return;
+        }
         boolean ready = data != null && !data.contains("error");
+        copy.visible = review.visible = tab == 0;
+        copy.active = review.active = ready && data.contains("blueprint");
+        if (ready && !copy.active) {
+            var reason = Tooltip.create(data.contains("plan_error") ? Component.translatable(data.getString("plan_error")) : tr("unreachable"));
+            copy.setTooltip(reason);
+            review.setTooltip(reason);
+        }
         for (int i = 0; i < tabs.length; i++) tabs[i].active = ready && tab != i;
         var rows = ready && tab != 0 ? data.getList(tab == 1 ? "stages" : "materials", Tag.TAG_COMPOUND) : null;
         int count = tab == 1 ? 4 : 7;

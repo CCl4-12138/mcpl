@@ -4,10 +4,13 @@ import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.core.DeviceSlot;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.graph.GraphRecipes;
+import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.network.ProductionPackets;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.level.Level;
@@ -25,6 +28,12 @@ public final class ProductionReport {
 
     public static CompoundTag calculate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes,
                                         ProductionPackets.Request request, int slots) {
+        return calculate(level, graph, nodes, request, slots, null);
+    }
+
+    /** 仅在目标可达时导出当前装机，导出受维护或大小限制时仍可查看数值报告。 */
+    public static CompoundTag calculate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes,
+                                        ProductionPackets.Request request, int slots, Supplier<BalancedBlueprint> installed) {
         var end = nodes.get(request.outlet());
         if (end == null || end.definition().kind() != GraphDefinition.Kind.OUTPUT) return error("invalid_outlet", request.outlet());
         var unit = ProductionSettings.Unit.choices(end.definition().externalPort().material().medium()).stream()
@@ -93,7 +102,26 @@ public final class ProductionReport {
         append(materials, estimate.inputs());
         append(materials, estimate.exports());
         data.put("materials", materials);
+        if (installed != null && estimate.shortfall().signum() == 0) {
+            try {
+                data.putString("blueprint", expand(installed.get(), estimate).encode());
+            } catch (IllegalStateException maintenance) {
+                data.putString("plan_error", "mcpl.error.maintenance");
+            } catch (IllegalArgumentException invalid) {
+                data.putString("plan_error", "mcpl.plan.unavailable");
+            }
+        }
         return data;
+    }
+
+    /** 只追加实际可装台数，保留同节点不同配置、非目标支路及所有塔。相同配置由蓝图构造器合并。 */
+    private static BalancedBlueprint expand(BalancedBlueprint current, GraphProductionPlan.Estimate estimate) {
+        var groups = new ArrayList<>(current.groups());
+        for (var stage : estimate.stages()) {
+            int count = stage.equipment().additional();
+            if (count > 0) groups.add(new BalancedBlueprint.Group(stage.node(), stage.candidate(), count));
+        }
+        return new BalancedBlueprint(current.graph(), groups, current.towers());
     }
 
     private static void append(ListTag rows, Map<Integer, BigDecimal> amounts) {
