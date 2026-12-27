@@ -57,6 +57,41 @@ public final class ControllerLifecycleGameTests {
     private ControllerLifecycleGameTests() {}
 
     @GameTest(template = "internal_test")
+    public static void pickaxesSpeedUpMiningWithoutChangingControllerDrops(GameTestHelper helper) {
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, enrichmentFixture());
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        var level = helper.getLevel();
+        var pos = line.getBlockPos();
+        var state = line.getBlockState();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+        // 镐只负责加速，不能把空手可回收的控制器改成必须使用特定等级的工具。
+        float empty = state.getDestroyProgress(player, level, pos);
+        helper.assertTrue(empty > 0 && player.hasCorrectToolForDrops(state), "Bare hands must still recover the controller");
+        player.setItemInHand(hand, new ItemStack(Items.WOODEN_PICKAXE));
+        float wood = state.getDestroyProgress(player, level, pos);
+        player.setItemInHand(hand, new ItemStack(Items.DIAMOND_PICKAXE));
+        helper.assertTrue(wood > empty && state.getDestroyProgress(player, level, pos) > wood, "Pickaxe speed ignored");
+
+        var node = line.graph.nodes.get(2);
+        node.devices().installShared(new ItemStack(Type.ENRICHER.item(), 2), 2, Type.ENRICHER);
+        node.input().insert(21, false);
+        helper.assertTrue(level.destroyBlock(pos, true), "Could not break the controller");
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(0.25));
+        helper.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(McplMod.CONTROLLER_ITEM.get())
+              && drops.getFirst().getItem().getCount() == 1, "Expected one packed controller");
+        var packed = drops.getFirst().getItem().copy();
+        drops.getFirst().discard();
+        helper.setBlock(origin, McplMod.CONTROLLER.get());
+        LineBlockEntity restored = helper.getBlockEntity(origin);
+        McplMod.CONTROLLER.get().setPlacedBy(level, pos, restored.getBlockState(), player, packed);
+        helper.assertTrue(restored.deviceCount() == 2 && restored.graph.nodes.get(2).input().amount() == 21,
+              "Breaking and replacing lost devices or input");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void currentFormatRejectsOldLayoutsAndSavesFreshController(GameTestHelper helper) {
         var source = new BlockPos(1, 1, 1);
         var target = new BlockPos(3, 1, 1);

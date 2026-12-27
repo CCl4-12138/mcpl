@@ -4,6 +4,8 @@
 
 ### English
 
+- Pickaxes now mine production line controllers faster. Breaking one by hand still drops the packed controller.
+
 - Show compact machine diagnostics with full details on hover, distinguish missing pumps from missing upgrades, and improve spacing around the editor's power priority field.
 
 - Copy a reachable production plan as a balanced blueprint or preview missing parts and set it as the current line's equipment target. Load parts from your inventory in batches without rebuilding the line.
@@ -13,6 +15,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 使用镐可以更快地挖掘产线控制器，空手破坏仍会掉落打包后的控制器。
 
 - 机器状态栏空间不足时显示短提示，悬停查看完整诊断。区分未安装泵与缺少升级，改善编辑器供电优先级输入框间距。
 
