@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### English
+
+- Added target settings to the flow chart. Select an outlet, preview the rate per tick and set preferred machines and upgrades for the current menu session. This step does not calculate or install equipment.
+
+### 中文
+
+- 流程图新增产量规划设置，可选择出口、预览每刻目标产量并设置设备及升级偏好。设置仅在本次打开控制器期间保留，暂不计算或安装设备。
+
 ## 1.2.0
 
 ### English

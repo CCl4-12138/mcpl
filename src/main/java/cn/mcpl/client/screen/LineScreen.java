@@ -5,6 +5,7 @@ import cn.mcpl.client.graph.GraphEditor;
 import cn.mcpl.client.graph.GraphPanel;
 import cn.mcpl.graph.GraphDefinition;
 import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.line.processing.ProductionSettings;
 import java.util.function.Consumer;
 import java.util.List;
 import java.util.function.Supplier;
@@ -84,6 +85,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     private final LineTowerPanel towers;
     private GraphEditor editor;
     private int tracedOutlet = -1;
+    private ProductionSettings productionSettings;
     private GraphPanel.Mode flowMode = GraphPanel.Mode.FLOW;
     private MekanismButton flowEditButton;
     private MekanismButton pauseButton;
@@ -183,20 +185,24 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 });
             }
         } else if (page == Page.FLOW) {
-            addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 91, () -> openPage(Page.CONTROLLER));
-            flowEditButton = addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 103, 10, 68, () -> {
+            addNativeControl("mcpl.navigation.controller", "mcpl.navigation.controller", 8, 10, 66, () -> openPage(Page.CONTROLLER));
+            flowEditButton = addNativeControl("mcpl.graph.edit", "mcpl.graph.edit", 77, 10, 54, () -> {
                 if (canEditGraph() && getWindows().isEmpty()) {
                     editor = new GraphEditor(this);
                     openPage(Page.EDIT);
                 }
             });
             flowEditButton.active = canEditGraph();
-            addNativeControl(flowMode.key(), "mcpl.views.help", 175, 10, 67, () -> {
+            addNativeControl(flowMode.key(), "mcpl.views.help", 134, 10, 65, () -> {
                 tracedOutlet = -1;
                 flowMode = flowMode.next();
                 openPage(Page.FLOW);
             });
-            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", 246, 10, 64, () -> send(LineMenu.PAUSE, 0, 0, 0));
+            addNativeControl("mcpl.production.title", "mcpl.production.help", 202, 10, 58, () -> {
+                if (getWindows().isEmpty()) addWindow(new ProductionWindow(this, tracedOutlet, productionSettings,
+                      settings -> productionSettings = settings));
+            });
+            pauseButton = addNativeControl("mcpl.dashboard.stop", "mcpl.control.pause", 263, 10, 47, () -> send(LineMenu.PAUSE, 0, 0, 0));
         } else if (page == Page.EDIT) {
             editor.addWidgets(this::addRenderableWidget, () -> openPage(Page.FLOW));
         } else if (page == Page.MACHINE) {

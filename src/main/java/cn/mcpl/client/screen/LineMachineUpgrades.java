@@ -311,7 +311,7 @@ final class LineMachineUpgrades {
         }
     }
 
-    private static Component upgradeName(Upgrade upgrade) {
+    static Component upgradeName(Upgrade upgrade) {
         return Component.translatableWithFallback("mcpl.pool.kind." + upgrade.getSerializedName(),
               Component.translatable(upgrade.getTranslationKey()).getString());
     }
