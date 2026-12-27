@@ -95,18 +95,20 @@ public final class GraphProductionPlanGameTests {
         helper.assertTrue(installed.usedSlots() == 0 && installed.currentPower() == initial.projectedPower()
               && installed.currentCapacity().equals(initial.projectedCapacity()), "Replanned installed devices");
         // 先让内部储罐和出口进入稳态，再对照完整周期内真实注入、抽取和扣电，避免用预存物料冒充产量。
+        // 同级均分后，每丸约有 15 mB 氧气先进入内部缓存，填满前外排量低于稳态值。
+        int warmup = hdpe ? 80_000 : 30_000;
         var totals = new HashMap<Integer, Long>();
         long energy = 0;
-        for (int tick = 0; tick < 50_000; tick++) {
+        for (int tick = 0; tick < warmup + 20_000; tick++) {
             for (int id : initial.inputs().keySet()) {
                 long amount = line.graph.portTank(id).insert(100_000, false);
-                if (tick >= 30_000) totals.merge(id, amount, Long::sum);
+                if (tick >= warmup) totals.merge(id, amount, Long::sum);
             }
             LineTestFixtures.tickWithFullBattery(line, helper.getLevel());
-            if (tick >= 30_000) energy += line.battery.capacity() - line.battery.stored();
+            if (tick >= warmup) energy += line.battery.capacity() - line.battery.stored();
             for (int id : initial.exports().keySet()) {
                 long amount = line.graph.portTank(id).extract(100_000, false);
-                if (tick >= 30_000) totals.merge(id, amount, Long::sum);
+                if (tick >= warmup) totals.merge(id, amount, Long::sum);
             }
         }
         var expected = new HashMap<Integer, Long>();

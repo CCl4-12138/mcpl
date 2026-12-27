@@ -369,7 +369,7 @@ public final class BlueprintGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void hdpeBlueprintFeedsReactorsBeforeExportingSurplus(GameTestHelper helper) {
+    public static void hdpeBlueprintSharesAtEqualPriority(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(origin);
@@ -407,17 +407,19 @@ public final class BlueprintGameTests {
         helper.assertTrue(ethylene == 100 && oxygen > 0, "Unexpected surplus: ethylene=" + ethylene + ", oxygen=" + oxygen);
 
         // 持续抽取两个余料口，跨过内部储罐填满的时间，再按整批核对外排量。
+        helper.assertTrue(line.graph.portTank(9).amount() > 0 && line.graph.portTank(10).amount() > 0,
+              "Both same-priority outlets must receive material before the internal buffers fill");
         installMachine(helper, line, 4);
         var chemicals = line.chemicalPort(RelativeSide.FRONT.getDirection(line.facing()));
         long pelletsOut = 0, oxygenOut = 0, etheneOut = 0;
-        for (int tick = 0; tick < 50_000; tick++) {
+        for (int tick = 0; tick < 100_000; tick++) {
             line.graph.portTank(1).insert(1000, false);
             line.graph.portTank(2).insert(64, false);
             tickWithFullBattery(line, level);
             var product = output.extractItem(0, 64, false);
             var gas = chemicals.extractChemical(new ChemicalStack(MekanismChemicals.ETHENE, 1000), Action.EXECUTE);
             var surplus = chemicals.extractChemical(new ChemicalStack(MekanismChemicals.OXYGEN, 1000), Action.EXECUTE);
-            if (tick >= 30_000) {
+            if (tick >= 80_000) {
                 pelletsOut += product.getCount();
                 oxygenOut += surplus.getAmount();
                 etheneOut += gas.getAmount();

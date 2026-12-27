@@ -50,7 +50,6 @@
   "mcpl.production.error.no_sink": "Give the surplus an outlet or configure dumping.",
   "mcpl.production.error.competing_route": "Another route competes for material. Check priorities.",
   "mcpl.production.error.numeric_limit": "Reduce the rate or upgrade levels.",
-  "mcpl.production.error.batch_reserve": "Not enough slots to reserve a complete batch.",
   "mcpl.production.error.busy": "Please retry in a moment.",
   "mcpl.production.error.stale": "Line changed or unavailable. Reopen the planner.",
   "mcpl.production.none": "No upgrades",

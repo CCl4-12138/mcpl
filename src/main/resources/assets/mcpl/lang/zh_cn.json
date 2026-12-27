@@ -50,7 +50,6 @@
   "mcpl.production.error.no_sink": "请为余料连接出口或设置销毁策略。",
   "mcpl.production.error.competing_route": "存在物料竞争支路，请检查连线优先级。",
   "mcpl.production.error.numeric_limit": "超出数值范围，请降低目标产量或升级等级。",
-  "mcpl.production.error.batch_reserve": "设备额度不足，无法为下游预留完整批次。",
   "mcpl.production.error.busy": "请求过于频繁，请稍后重试。",
   "mcpl.production.error.stale": "产线已变化或不可用，请重新打开规划。",
   "mcpl.production.none": "无升级",

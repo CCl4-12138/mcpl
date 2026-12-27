@@ -4,6 +4,8 @@
 
 ### English
 
+- Material links now fill higher priorities first. Machines and outlets share equally at the same priority. New HDPE blueprints use priority 0 for oxygen and ethene exports. Saved priorities are preserved, so lower-priority exports may wait for internal buffers to fill.
+
 - Breaking or packing a controller in its factory-default state returns a stackable controller. Configured controllers retain their data and remain unstackable.
 
 - Pickaxes now mine production line controllers faster. Breaking one by hand still drops the packed controller.
@@ -17,6 +19,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 物料先送往能接收的高优先级目标，同级机器和出口轮转均分。新 HDPE 蓝图的氧气和乙烯出口改为 0。已有连线保留原值，低优先级出口可能要等内部缓存填满才开始出料。
 
 - 挖回或主动打包已恢复出厂状态的控制器时，可以与新制控制器堆叠。有配置或库存的控制器仍单独保存完整快照。
 

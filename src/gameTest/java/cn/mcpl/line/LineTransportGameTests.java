@@ -43,7 +43,7 @@ public final class LineTransportGameTests {
     private LineTransportGameTests() {}
 
     @GameTest(template = "internal_test")
-    public static void transportFeedsInternalMachinesBeforeExportingSurplus(GameTestHelper helper) {
+    public static void transportSharesByPriorityAcrossMachinesAndOutlets(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -63,13 +63,13 @@ public final class LineTransportGameTests {
         helper.assertTrue(needed > 0, "Expected a positive requirement for an electrolyzer batch");
         source.insert(needed + 6, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(graph.moved(0) == 6 && graph.moved(1) == needed && source.amount() == 0 && outlet.amount() == 6,
-              "An outlet listed first must only receive stock left after the installed consumer has enough for its next batch");
+        helper.assertTrue(graph.moved(0) == 0 && graph.moved(1) == needed + 6 && source.amount() == 0 && outlet.amount() == 0,
+              "A preferred machine should accept more than one batch");
 
         outlet.insert(outlet.space(), false);
         source.insert(4, false);
         graph.tick(line, helper.getLevel());
-        helper.assertTrue(source.amount() == 0 && consumer.input().amount() == needed + 4,
+        helper.assertTrue(source.amount() == 0 && consumer.input().amount() == needed + 10,
               "A full outlet should leave the internal buffer available for surplus");
         consumer.input().insert(consumer.input().space(), false);
         source.insert(4, false);
@@ -78,6 +78,10 @@ public final class LineTransportGameTests {
               "Backpressure from both destinations should keep all stock in the source");
         consumer.input().extract(consumer.input().amount(), false);
         outlet.extract(outlet.amount(), false);
+        line.replaceGraph(new GraphDefinition("Equal priority", nodes, List.of(links.getFirst().withPriority(0), links.getLast())));
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.moved(0) == 2 && line.graph.moved(1) == 2, "Same-tier outlet and machine must share equally");
+        line.graph.nodes.get(2).output().insert(4, false);
         line.replaceGraph(new GraphDefinition("Export priority", nodes, List.of(links.getFirst().withPriority(10), links.getLast())));
         line.graph.tick(line, helper.getLevel());
         helper.assertTrue(line.graph.moved(0) == 4 && line.graph.moved(1) == 0,
@@ -86,7 +90,7 @@ public final class LineTransportGameTests {
     }
 
     @GameTest(template = "internal_test")
-    public static void sharedWaterUsesBatchPriorityAndRotatesIntermittentFeeds(GameTestHelper helper) {
+    public static void sharedWaterUsesStrictPriorityAndRotatesIntermittentFeeds(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);
         helper.setBlock(pos, McplMod.CONTROLLER.get());
         LineBlockEntity line = helper.getBlockEntity(pos);
@@ -121,8 +125,8 @@ public final class LineTransportGameTests {
         inlet = line.graph.portTank(1);
         inlet.insert(batch + 1, false);
         line.graph.tick(line, level);
-        helper.assertTrue(line.graph.moved(0) == 1 && line.graph.moved(1) == batch,
-              "A preferred branch must take its batch before the other branch and leave any excess available");
+        helper.assertTrue(line.graph.moved(0) == 0 && line.graph.moved(1) == batch + 1,
+              "A preferred branch must fill before sharing any excess");
         second.input().insert(second.input().space(), false);
         inlet.insert(batch, false);
         line.graph.tick(line, level);

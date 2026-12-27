@@ -335,7 +335,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         java.util.Arrays.fill(directMoved, 0);
         if (host.canRun()) {
             var waitingForBuckets = host.containerSlots.waitingForBuckets(host);
-            if (transport.transfer(level, moved, waitingForBuckets)) host.setChanged();
+            if (transport.transfer(moved, waitingForBuckets)) host.setChanged();
             checkPortStorage(host);
             for (var output : overflowOutputs) {
                 if (!waitingForBuckets.contains(output) && ChemicalDisposal.canDiscard(output) && output.extract(output.amount(), false) != 0) host.setChanged();

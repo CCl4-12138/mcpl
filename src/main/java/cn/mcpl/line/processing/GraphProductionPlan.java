@@ -28,7 +28,7 @@ public final class GraphProductionPlan {
     /** 区分缺线、余料堵塞、竞争支路和无法按固定比例折算的工况。 */
     public enum Reason {
         INVALID_OUTLET, DISCONNECTED, UNLOCKED, NO_RECIPE, INVALID_DEVICE, UNSUPPORTED,
-        NO_SINK, COMPETING_ROUTE, NUMERIC_LIMIT, BATCH_RESERVE
+        NO_SINK, COMPETING_ROUTE, NUMERIC_LIMIT
     }
 
     /** 目标工况的各端口总流量，含联产的余料。设备负载仍按整组满载计算。 */
@@ -52,17 +52,7 @@ public final class GraphProductionPlan {
 
     /** 菜单传入精确分数，避免每分钟换算的舍入误差在设备数量向上取整时被放大。 */
     static Result estimate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
-                           Rate target, Map<Integer, Spec> candidates, int remainingSlots) {
-        var first = solve(level, graph, nodes, outlet, target, candidates, remainingSlots, Map.of());
-        if (!(first instanceof Estimate plan) || plan.shortfall().signum() != 0) return first;
-        // 先按平均流量求解，再检查低优先级外排抢走脉冲产物的风险。补机时重新核算整线额度和耗电。
-        var reserve = BatchReserve.minimum(level, nodes, plan);
-        return reserve.isEmpty() ? first : solve(level, graph, nodes, outlet, target, candidates, remainingSlots, reserve);
-    }
-
-    private static Result solve(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
-                                Rate goal, Map<Integer, Spec> candidates, int remainingSlots,
-                                Map<Integer, Integer> reserve) {
+                           Rate goal, Map<Integer, Spec> candidates, int remainingSlots) {
         if (remainingSlots < 0) throw new IllegalArgumentException("Negative device budget");
         var end = nodes.get(outlet);
         if (end == null || end.definition().kind() != Kind.OUTPUT) return new Blocked(outlet, "", Reason.INVALID_OUTLET);
@@ -138,9 +128,8 @@ public final class GraphProductionPlan {
                 String reference = demand.keySet().stream().sorted().findFirst().orElseThrow();
                 var ratio = yields.get(reference);
                 remainingSlots = Math.min(remainingSlots, state.devices().controllerSlotsRemaining());
-                int minimum = reserve.getOrDefault(id, 0);
                 var calculation = NodeProductionPlan.calculate(state, reference, ratio.times(goal), spec, operation,
-                      remainingSlots - used, minimum);
+                      remainingSlots - used);
                 if (calculation instanceof NodeProductionPlan.Unavailable failure) {
                     return new Blocked(id, reference, switch (failure) {
                         case INVALID_DEVICE -> Reason.INVALID_DEVICE;
@@ -151,7 +140,6 @@ public final class GraphProductionPlan {
                 }
                 var capacity = (NodeProductionPlan.Computed) calculation;
                 var equipment = capacity.estimate();
-                if (equipment.additional() < minimum) return new Blocked(id, reference, Reason.BATCH_RESERVE);
                 used += equipment.additional() * spec.identity().weight();
                 before = Math.addExact(before, equipment.current().power());
                 after = Math.addExact(after, equipment.projected().power());
@@ -216,13 +204,26 @@ public final class GraphProductionPlan {
             return true;
         }
 
-        /** 未纳入求解的支路不能抢占原料。低优先级出口只抽取满足下游之后的剩余量。 */
+        /** 同级出口参与均分，只有余料足够覆盖其份额时才能保证内部供料。 */
         Blocked drain(Node node, String port, Rate extra) {
             var outgoing = links.stream().filter(l -> l.from() == node.id() && l.fromPort().equals(port)).toList();
             var drains = outgoing.stream().filter(l -> !flows.containsKey(l)).toList();
             var minimum = outgoing.stream().filter(flows::containsKey).mapToInt(Link::priority).min();
+            if (minimum.isPresent()) {
+                int priority = minimum.getAsInt();
+                long peers = drains.stream().filter(l -> l.priority() == priority).count();
+                if (peers > 0) {
+                    var share = extra.scale(1, peers);
+                    for (var route : outgoing) {
+                        var need = flows.get(route);
+                        if (route.priority() == priority && need != null && !need.min(share).equals(need)) {
+                            return new Blocked(node.id(), port, Reason.COMPETING_ROUTE);
+                        }
+                    }
+                }
+            }
             for (var link : drains) {
-                if (minimum.isPresent() && link.priority() >= minimum.getAsInt()
+                if (minimum.isPresent() && link.priority() > minimum.getAsInt()
                       || graph.nodes().stream().noneMatch(n -> n.id() == link.to() && n.kind() == Kind.OUTPUT)) {
                     return new Blocked(node.id(), port, Reason.COMPETING_ROUTE);
                 }

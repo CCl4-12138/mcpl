@@ -58,11 +58,6 @@ public final class NodeProductionPlan {
 
     static Calculation calculate(NodeState node, String output, Rate target, Spec candidate,
                                  GraphRecipes.Operation operation, int remainingSlots) {
-        return calculate(node, output, target, candidate, operation, remainingSlots, 0);
-    }
-
-    static Calculation calculate(NodeState node, String output, Rate target, Spec candidate,
-                                 GraphRecipes.Operation operation, int remainingSlots, int minimum) {
         var machine = node.definition().machine();
         if (node.definition().external() || node.devices() == null || machine == Machine.ACTIVATING
               || node.towers() != null) return Unavailable.UNSUPPORTED;
@@ -87,7 +82,7 @@ public final class NodeProductionPlan {
             var current = total.load();
             var before = total.outputs.getOrDefault(output, Rate.ZERO);
             var gap = target.minus(before);
-            BigInteger required = gap.ceilDivide(unit).max(BigInteger.valueOf(minimum));
+            BigInteger required = gap.ceilDivide(unit);
             int limit = Math.min(bay.deviceSlotsRemaining(candidate.identity()), remainingSlots / candidate.identity().weight());
             if (matching == 0 && bay.groups().size() >= DeviceBay.MAX_GROUPS) limit = 0;
             var upgrades = MekDevices.counts(candidate);
