@@ -11,7 +11,6 @@ import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.window.GuiConfirmationDialog;
 import mekanism.client.gui.element.window.GuiWindow;
 import mekanism.common.inventory.container.SelectedWindowData.WindowType;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.nbt.NbtOps;
@@ -25,6 +24,8 @@ import org.jetbrains.annotations.Nullable;
 /** 导入前查看建造需求，导入后从菜单快照核对总缺件和逐节点配置。 */
 public final class EquipmentWindow extends GuiWindow {
     private static final int WIDTH = 266, ROWS = 11;
+    // 清单使用浅灰底且文字无阴影，聊天栏的标准色在这里对比度不足。
+    private static final int READY = 0x124D2C, MISSING = 0x781C1C, STATUS = 0x532865, HEADING = 0x183960;
     private final LineScreen screen;
     private final boolean preview;
     private final boolean production;
@@ -50,7 +51,7 @@ public final class EquipmentWindow extends GuiWindow {
             plan = BalancedBlueprint.decode(text);
         } catch (IllegalArgumentException | com.google.gson.JsonParseException error) {
             // 调低配置或移除附属后，仍允许玩家清除无法读取的目标，不动已安装的设备。
-            line(Component.translatable("mcpl.plan.unavailable").withStyle(ChatFormatting.DARK_RED));
+            line(Component.translatable("mcpl.plan.unavailable").withColor(MISSING));
         }
         summary = button(9, 21, 119, "mcpl.plan.summary", () -> select(false));
         nodes = button(137, 21, 119, "mcpl.plan.nodes", () -> select(true));
@@ -100,7 +101,7 @@ public final class EquipmentWindow extends GuiWindow {
         var name = entry.item().getDescription();
         if (preview) line(Component.literal(entry.required() + " × ").append(name));
         else line(Component.translatable("mcpl.plan.item", name, entry.active(), entry.spare(), entry.required(), entry.missing())
-              .withStyle(entry.missing() > 0 ? ChatFormatting.DARK_RED : ChatFormatting.DARK_GREEN));
+              .withColor(entry.missing() > 0 ? MISSING : READY));
     }
 
     private void refresh() {
@@ -112,14 +113,14 @@ public final class EquipmentWindow extends GuiWindow {
         if (production) {
             boolean replacing = view.contains("equipment_target");
             line(Component.translatable(replacing ? "mcpl.production.replace" : "mcpl.production.confirm")
-                  .withStyle(replacing ? ChatFormatting.DARK_RED : ChatFormatting.DARK_GREEN));
+                  .withColor(replacing ? MISSING : READY));
         } else if (!preview && "mcpl.plan.load".equals(view.getString("result")) && view.contains("result_detail")) {
             ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, view.get("result_detail")).result()
-                  .ifPresent(text -> line(text.copy().withStyle(ChatFormatting.DARK_PURPLE)));
+                  .ifPresent(text -> line(text.copy().withColor(STATUS)));
         }
         if (!details) {
             int slots = plan.groups().stream().mapToInt(g -> g.count() * g.spec().identity().weight()).sum();
-            line(Component.translatable("mcpl.plan.slots", plan.graph().name(), slots, view.getInt("device_limit")).withStyle(ChatFormatting.DARK_BLUE));
+            line(Component.translatable("mcpl.plan.slots", plan.graph().name(), slots, view.getInt("device_limit")).withColor(HEADING));
             line(Component.translatable(preview ? "mcpl.plan.empty" : "mcpl.plan.legend"));
             if (preview) {
                 // 物资来源只列清单中的物品注册域，配方能否运行已由服务端按当前数据包校验。
@@ -127,11 +128,11 @@ public final class EquipmentWindow extends GuiWindow {
                       .distinct().sorted().collect(java.util.stream.Collectors.joining(", "));
                 if (!sources.isEmpty()) line(Component.translatable("mcpl.plan.sources", sources));
             } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::incompatible)) {
-                line(Component.translatable("mcpl.plan.changed").withStyle(ChatFormatting.DARK_RED));
+                line(Component.translatable("mcpl.plan.changed").withColor(MISSING));
             } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::excess)) {
-                line(Component.translatable("mcpl.plan.excess").withStyle(ChatFormatting.DARK_RED));
+                line(Component.translatable("mcpl.plan.excess").withColor(MISSING));
             } else if (list.stages().stream().anyMatch(EquipmentChecklist.Stage::defaultMismatch)) {
-                line(Component.translatable("mcpl.plan.default_mismatch").withStyle(ChatFormatting.DARK_RED));
+                line(Component.translatable("mcpl.plan.default_mismatch").withColor(MISSING));
             }
             list.totals().forEach(this::item);
         } else {
@@ -139,9 +140,9 @@ public final class EquipmentWindow extends GuiWindow {
                 var title = GraphEditor.machineTitle(stage.machine());
                 line((preview ? Component.literal("#" + stage.node() + " ").append(title)
                       : Component.translatable("mcpl.plan.stage", stage.node(), title, stage.matched(), stage.required(), stage.installed()))
-                      .withStyle(ChatFormatting.DARK_BLUE));
-                if (stage.incompatible()) line(Component.translatable("mcpl.plan.mismatch").withStyle(ChatFormatting.DARK_RED));
-                if (stage.excess()) line(Component.translatable("mcpl.plan.excess").withStyle(ChatFormatting.DARK_RED));
+                      .withColor(HEADING));
+                if (stage.incompatible()) line(Component.translatable("mcpl.plan.mismatch").withColor(MISSING));
+                if (stage.excess()) line(Component.translatable("mcpl.plan.excess").withColor(MISSING));
                 for (var group : plan.groups()) {
                     if (group.node() != stage.node()) continue;
                     var spec = group.spec();
@@ -152,7 +153,7 @@ public final class EquipmentWindow extends GuiWindow {
                 }
                 for (var bank : plan.towers()) {
                     if (bank.node() != stage.node()) continue;
-                    if (stage.defaultMismatch()) line(Component.translatable("mcpl.plan.default_mismatch").withStyle(ChatFormatting.DARK_RED));
+                    if (stage.defaultMismatch()) line(Component.translatable("mcpl.plan.default_mismatch").withColor(MISSING));
                     if (bank.defaultPower() >= 0) line(Component.translatable("mcpl.plan.default_power", bank.defaultPower()));
                     else if (stage.defaultMismatch()) line(Component.translatable("mcpl.plan.no_default"));
                     for (var tower : bank.units()) {

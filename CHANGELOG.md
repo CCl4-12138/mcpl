@@ -4,6 +4,8 @@
 
 ### English
 
+- Darkened status messages, headings and item counts on the equipment checklist for better contrast on the light background.
+
 - Controllers now preserve their original data and freeze if a stored supply or output container cannot be loaded. Restore the missing mod and reload the world to recover the controller.
 
 - Right-click an item, device, pending upgrade or installer slot to take half (rounded up, at most one stack) or place one held item. The tower overview returns half the heaters to your inventory if they all fit.
@@ -25,6 +27,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 加深装机清单的状态提示、标题和物资数量文字，提高浅灰背景下的可读性。
 
 - 供料槽或输出容器槽内的物品无法读取时，控制器会冻结并保留原始数据。装回缺失的模组并重新加载世界后即可恢复。
 
