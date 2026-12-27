@@ -110,10 +110,11 @@ final class ProductionWindow extends GuiWindow {
         });
         stages.active = !machines.isEmpty();
         updateStageLabel();
-        save = button(189, 185, 85, "mcpl.production.save", () -> {
+        save = button(189, 185, 85, "mcpl.production.calculate", () -> {
             if (!outputs.isEmpty() && unit.perTick(amount.getText()) != null) {
-                accept.accept(new ProductionSettings(outputs.get(index).id(), amount.getText(), unit, tier, large, levels, overrides));
-                close();
+                var settings = new ProductionSettings(outputs.get(index).id(), amount.getText(), unit, tier, large, levels, overrides);
+                accept.accept(settings);
+                screen.addWindow(new ProductionResultWindow(screen, settings));
             }
         });
         save.setTooltip(Tooltip.create(Component.translatable("mcpl.production.help")));
@@ -184,7 +185,7 @@ final class ProductionWindow extends GuiWindow {
 
     @Override public void renderForeground(GuiGraphics graphics, int mouseX, int mouseY) {
         var rate = unit == null || outputs.isEmpty() ? null : unit.perTick(amount.getText());
-        save.active = rate != null;
+        save.active = rate != null && screen.getMenu().view().getLong("session") != 0;
         super.renderForeground(graphics, mouseX, mouseY);
         center(graphics, Component.translatable("mcpl.production.title"), 142, 9);
         center(graphics, Component.translatable("mcpl.production.product"), 41, 27);

@@ -39,6 +39,10 @@ public record ProductionSettings(int outlet, String amount, Unit unit, int tier,
 
         public String key() { return "mcpl.production." + key; }
 
+        NodeProductionPlan.Rate exact(String input) {
+            return NodeProductionPlan.Rate.target(new BigDecimal(input)).scale(scale, ticks);
+        }
+
         public static List<Unit> choices(Medium medium) {
             return medium == Medium.ITEM ? List.of(ITEMS, ITEMS_SECOND, ITEMS_MINUTE)
                   : List.of(MB, MB_SECOND, BUCKET_SECOND, BUCKET_MINUTE);

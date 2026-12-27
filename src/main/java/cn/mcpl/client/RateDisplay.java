@@ -42,6 +42,11 @@ public final class RateDisplay {
         return number(BigDecimal.valueOf(rate).setScale(2, RoundingMode.HALF_UP), full);
     }
 
+    /** 规划需求可能远低于百分之一，保留有效位以免把非零消耗显示成零。 */
+    public static String planned(BigDecimal value, boolean full) {
+        return number(full ? value : value.round(new MathContext(5, RoundingMode.HALF_UP)), full);
+    }
+
     private static String number(BigDecimal value, boolean full) {
         if (full || value.compareTo(BigDecimal.valueOf(1000)) < 0) return value.stripTrailingZeros().toPlainString();
         // 先舍入后分级，让 999500 进位为 1M，避免出现 1000K。

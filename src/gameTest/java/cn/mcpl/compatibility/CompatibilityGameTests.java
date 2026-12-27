@@ -13,6 +13,7 @@ import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.LineBlockEntity;
 import cn.mcpl.network.LinePackets;
+import cn.mcpl.network.ProductionPackets;
 import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
@@ -43,12 +44,13 @@ public final class CompatibilityGameTests {
     @GameTest(template = "internal_test")
     public static void editProtocolRejectsLegacyPeers(GameTestHelper helper) {
         var current = LinePackets.PROTOCOL_VERSION;
-        helper.assertTrue(current.equals("33"), "Equipment preview protocol not enabled");
+        helper.assertTrue(current.equals("34"), "Production planning protocol not enabled");
         for (var type : List.of(LinePackets.View.TYPE, LinePackets.Command.TYPE, LinePackets.UpgradePlan.TYPE,
-              LinePackets.DebugFill.TYPE, LinePackets.Edit.TYPE)) {
-            var flow = Optional.of(type.id().equals(LinePackets.View.TYPE.id()) ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND);
+              LinePackets.DebugFill.TYPE, LinePackets.Edit.TYPE, ProductionPackets.Request.TYPE, ProductionPackets.Reply.TYPE)) {
+            var flow = Optional.of(type.id().equals(LinePackets.View.TYPE.id()) || type.id().equals(ProductionPackets.Reply.TYPE.id())
+                  ? PacketFlow.CLIENTBOUND : PacketFlow.SERVERBOUND);
             var now = new NegotiableNetworkComponent(type.id(), current, flow, false);
-            for (var legacy : List.of("31", "32")) {
+            for (var legacy : List.of("31", "32", "33")) {
                 var old = new NegotiableNetworkComponent(type.id(), legacy, flow, false);
                 helper.assertTrue(NetworkComponentNegotiator.validateComponent(now, now, "client").isEmpty()
                       && NetworkComponentNegotiator.validateComponent(now, old, "client").filter(r -> !r.success()).isPresent()

@@ -5,12 +5,14 @@
 ### English
 
 - Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
-- Added target settings to the flow chart. Select an outlet, preview the rate per tick and set preferred machines and upgrades for the current menu session. This step does not calculate or install equipment.
+- Plan an outlet rate from the flow chart. The server estimates capacity, energy use, equipment additions, inputs and surplus without installing devices. Settings last for the current menu session.
+- Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
 
 - 产量规划可为每道工序单独指定设备型号、工厂等级和升级数量，修改全局设置时保留独立配置，可逐项或全部恢复跟随全局。
-- 流程图新增产量规划设置，可选择出口、预览每刻目标产量并设置设备及升级偏好。设置仅在本次打开控制器期间保留，暂不计算或安装设备。
+- 从流程图指定出口和目标产量，服务端反推产能、耗电、各工序追加设备、原料与余料。设置仅在本次打开控制器期间保留，不会实际装机。
+- 网络协议升至 34，服务端与所有客户端必须同时更新。存档和蓝图格式不变。
 
 ## 1.2.0
 

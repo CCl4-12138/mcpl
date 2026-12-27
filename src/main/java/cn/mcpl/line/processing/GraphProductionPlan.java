@@ -47,6 +47,12 @@ public final class GraphProductionPlan {
      */
     public static Result estimate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
                                   BigDecimal target, Map<Integer, Spec> candidates, int remainingSlots) {
+        return estimate(level, graph, nodes, outlet, Rate.target(target), candidates, remainingSlots);
+    }
+
+    /** 菜单传入精确分数，避免每分钟换算的舍入误差在设备数量向上取整时被放大。 */
+    static Result estimate(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
+                           Rate target, Map<Integer, Spec> candidates, int remainingSlots) {
         var first = solve(level, graph, nodes, outlet, target, candidates, remainingSlots, Map.of());
         if (!(first instanceof Estimate plan) || plan.shortfall().signum() != 0) return first;
         // 先按平均流量求解，再检查低优先级外排抢走脉冲产物的风险。补机时重新核算整线额度和耗电。
@@ -55,7 +61,7 @@ public final class GraphProductionPlan {
     }
 
     private static Result solve(Level level, GraphDefinition graph, Map<Integer, NodeState> nodes, int outlet,
-                                BigDecimal target, Map<Integer, Spec> candidates, int remainingSlots,
+                                Rate goal, Map<Integer, Spec> candidates, int remainingSlots,
                                 Map<Integer, Integer> reserve) {
         if (remainingSlots < 0) throw new IllegalArgumentException("Negative device budget");
         var end = nodes.get(outlet);
@@ -63,7 +69,6 @@ public final class GraphProductionPlan {
         var routing = new Routing(graph, outlet);
         String endPort = end.definition().externalPort().id();
         if (!routing.supply(outlet, endPort, Rate.ONE)) return new Blocked(outlet, endPort, Reason.DISCONNECTED);
-        var goal = Rate.target(target);
         var stages = new ArrayList<Stage>();
         var inputs = new HashMap<Integer, Rate>();
         Rate current = null, projected = null;

@@ -16,6 +16,8 @@ import cn.mcpl.line.device.DeviceBay;
 import cn.mcpl.line.menu.LineMenu;
 import cn.mcpl.line.tower.TowerRuntime;
 import cn.mcpl.network.LinePackets;
+import cn.mcpl.network.ProductionPackets;
+import cn.mcpl.line.processing.ProductionReport;
 import cn.mcpl.persistence.ControllerSaves;
 import cn.mcpl.persistence.PackedControllerItem;
 import cn.mcpl.storage.ChemicalDisposal;
@@ -364,6 +366,9 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         @Override public void close(LineMenu menu) { closeMenu(menu); }
         @Override public boolean frozen() { return LineBlockEntity.this.frozen(); }
         @Override public long revision() { return graphRevision(); }
+        @Override public CompoundTag production(ProductionPackets.Request request) {
+            return ProductionReport.calculate(level, graph.definition, graph.nodes, request, deviceSlotsRemaining());
+        }
 
         @Override public ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved) {
             return LineBlockEntity.this.replaceGraph(graph, forcedRemovals, player, approved);

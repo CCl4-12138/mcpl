@@ -9,6 +9,9 @@ import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.graph.LinePort;
 import cn.mcpl.machine.UpgradeTarget;
 import cn.mcpl.network.LinePackets;
+import cn.mcpl.network.ProductionPackets;
+import cn.mcpl.line.processing.ProductionSettings;
+import cn.mcpl.line.processing.ProductionReport;
 import cn.mcpl.line.recovery.ForcedNodeRemoval;
 import java.util.Set;
 import net.minecraft.nbt.CompoundTag;
@@ -85,6 +88,9 @@ public final class LineMenu extends AbstractContainerMenu {
     private CompoundTag debugReply = new CompoundTag();
     private int lastSequence;
     private int nextSequence;
+    private int productionSequence;
+    private ProductionPackets.Reply productionReply;
+    private long lastPlanTick = Long.MIN_VALUE;
     private int updateDelay;
     private boolean playerSlotsVisible = true;
     private final Player owner;
@@ -116,6 +122,7 @@ public final class LineMenu extends AbstractContainerMenu {
         void close(LineMenu menu);
         boolean frozen();
         long revision();
+        CompoundTag production(ProductionPackets.Request request);
         ForcedNodeRemoval replaceGraph(GraphDefinition graph, Set<Integer> forcedRemovals, Player player, ForcedNodeRemoval approved);
         void importBlueprint(LineBlueprint blueprint);
         String copyTarget();
@@ -130,6 +137,19 @@ public final class LineMenu extends AbstractContainerMenu {
 
     public static void registerPackets(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar(LinePackets.PROTOCOL_VERSION);
+        registrar.playToServer(ProductionPackets.Request.TYPE, ProductionPackets.Request.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()
+                  && context.player() instanceof ServerPlayer player) {
+                var reply = menu.calculate(player, data);
+                if (reply != null) PacketDistributor.sendToPlayer(player, reply);
+            }
+        });
+        registrar.playToClient(ProductionPackets.Reply.TYPE, ProductionPackets.Reply.CODEC, (data, context) -> {
+            if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()
+                  && data.session() == menu.view.getLong("session") && data.sequence() == menu.productionSequence) {
+                menu.productionReply = data;
+            }
+        });
         registrar.playToServer(LinePackets.Command.TYPE, LinePackets.Command.CODEC, (data, context) -> {
             if (context.player().containerMenu instanceof LineMenu menu && menu.containerId == data.menu()) {
                 menu.command(context.player(), data);
@@ -197,6 +217,39 @@ public final class LineMenu extends AbstractContainerMenu {
     }
     public LinePackets.Command request(int action, int target, int amount, long options) {
         return new LinePackets.Command(containerId, view.getLong("session"), ++nextSequence, action, target, amount, options, view.getLong("graph_revision"));
+    }
+
+    /** 只发送规划候选，服务端用自己的运行图、设备和额度重新计算。 */
+    public int requestProduction(ProductionSettings settings) {
+        var choices = graphDefinition().nodes().stream().filter(n -> !n.external() && n.machine().device() != null)
+              .map(n -> ProductionPackets.Choice.of(n.id(), settings.candidate(n))).toList();
+        productionReply = null;
+        productionSequence = ++nextSequence;
+        PacketDistributor.sendToServer(new ProductionPackets.Request(containerId, view.getLong("session"), productionSequence,
+              view.getLong("graph_revision"), settings.outlet(), settings.amount(), settings.unit().name(), choices));
+        return productionSequence;
+    }
+
+    public @Nullable CompoundTag productionResult(int sequence) {
+        if (productionReply == null || productionReply.sequence() != sequence) return null;
+        return productionReply.revision() == view.getLong("graph_revision") ? productionReply.data()
+              : ProductionReport.error("stale", 0);
+    }
+
+    /** 只读操作也须验证会话，限制为每个菜单每世界刻最多执行一次整图反推。 */
+    @Nullable ProductionPackets.Reply calculate(Player player, ProductionPackets.Request packet) {
+        if (server == null || !stillValid(player) || packet.menu() != containerId || packet.session() != session
+              || packet.sequence() <= lastSequence) return null;
+        lastSequence = packet.sequence();
+        long tick = player.level().getGameTime();
+        CompoundTag result;
+        if (server.frozen() || server.revision() != packet.revision()) result = ProductionReport.error("stale", 0);
+        else if (lastPlanTick == tick) result = ProductionReport.error("busy", 0);
+        else {
+            lastPlanTick = tick;
+            result = server.production(packet);
+        }
+        return new ProductionPackets.Reply(containerId, session, packet.sequence(), packet.revision(), result);
     }
 
     public LinePackets.DebugFill debugFillRequest(DebugLoadout loadout) {
