@@ -1,4 +1,11 @@
 {
+  "mcpl.production.stages": "Stages",
+  "mcpl.production.custom": "#%s · Custom",
+  "mcpl.production.global": "#%s · Global",
+  "mcpl.production.inherit": "Use global settings",
+  "mcpl.production.reset_all": "Reset all stages",
+  "mcpl.production.filter": "Filter · Auto",
+  "mcpl.production.membrane": "Membrane · Auto",
   "mcpl.production.hint": "Each machine uses the supported upgrades only.",
   "mcpl.production.title": "Plan rate",
   "mcpl.production.help": "Set an output rate and equipment preferences for this menu session. No devices are installed.",

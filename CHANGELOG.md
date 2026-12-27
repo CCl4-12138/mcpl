@@ -4,10 +4,12 @@
 
 ### English
 
+- Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
 - Added target settings to the flow chart. Select an outlet, preview the rate per tick and set preferred machines and upgrades for the current menu session. This step does not calculate or install equipment.
 
 ### 中文
 
+- 产量规划可为每道工序单独指定设备型号、工厂等级和升级数量，修改全局设置时保留独立配置，可逐项或全部恢复跟随全局。
 - 流程图新增产量规划设置，可选择出口、预览每刻目标产量并设置设备及升级偏好。设置仅在本次打开控制器期间保留，暂不计算或安装设备。
 
 ## 1.2.0

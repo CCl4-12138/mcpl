@@ -1,4 +1,11 @@
 {
+  "mcpl.production.stages": "工序配置",
+  "mcpl.production.custom": "#%s · 独立配置",
+  "mcpl.production.global": "#%s · 跟随全局",
+  "mcpl.production.inherit": "恢复全局设置",
+  "mcpl.production.reset_all": "全部恢复默认",
+  "mcpl.production.filter": "过滤 · 配方指定",
+  "mcpl.production.membrane": "离子膜 · 配方指定",
   "mcpl.production.hint": "每台机器仅采用其支持的升级",
   "mcpl.production.title": "产量规划",
   "mcpl.production.help": "设置目标产量和设备偏好，仅本次打开控制器期间保留，不会安装设备。",

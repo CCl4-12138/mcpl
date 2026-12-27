@@ -15,9 +15,11 @@ import java.util.Map;
 import mekanism.api.Upgrade;
 
 /** 一次规划的全局偏好。仅生成候选配置，不修改节点和玩家库存。 */
-public record ProductionSettings(int outlet, String amount, Unit unit, int tier, boolean large, Map<Upgrade, Integer> levels) {
+public record ProductionSettings(int outlet, String amount, Unit unit, int tier, boolean large, Map<Upgrade, Integer> levels,
+                                 Map<Integer, Spec> overrides) {
     public ProductionSettings {
         levels = Map.copyOf(levels);
+        overrides = Map.copyOf(overrides);
     }
 
     /** 以常速世界刻换算。草稿保留原始单位，避免每分钟的小数在反复打开时累积误差。 */
@@ -71,10 +73,33 @@ public record ProductionSettings(int outlet, String amount, Unit unit, int tier,
         if (count < upgrade.getMax()) levels.keySet().removeIf(u -> MekDevices.empoweredPrerequisite(u) == upgrade);
     }
 
-    /** 仅用于有设备槽的工序。按实际型号过滤不支持的升级，泵的功能升级由配方决定。 */
+    /** 离子膜工况只能使用先进泵，其余设备按运行时注册的型号与等级排列。 */
+    public static List<DeviceIdentity> models(Node node) {
+        return node.machine().device().identities().stream()
+              .filter(id -> !GraphRecipes.usesMembrane(node) || id.advancedPump()).toList();
+    }
+
+    /** 全局与单工序按同一顺序展示可调升级，过滤及离子膜由配方决定。 */
+    public static List<Upgrade> upgrades() {
+        var upgrades = new java.util.ArrayList<>(List.of(Upgrade.SPEED, Upgrade.ENERGY, Upgrade.CHEMICAL));
+        MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isStackingUpgrade).findFirst().ifPresent(upgrades::add);
+        if (MekDevices.empoweredSpeed() != null) upgrades.add(MekDevices.empoweredSpeed());
+        if (MekDevices.empoweredEnergy() != null) upgrades.add(MekDevices.empoweredEnergy());
+        return upgrades;
+    }
+
+    /** 固定整台设备的配置快照。即使某项为零，后续全局满配也不会覆盖该工序。 */
     public Spec candidate(Node node) {
+        var custom = overrides.get(node.id());
+        if (custom != null && node.machine().device().valid(custom)
+              && custom.filter() == GraphRecipes.isHeavyWaterPump(node)
+              && custom.membrane() == GraphRecipes.usesMembrane(node)) return custom;
+        return configure(node, identity(node, tier, large), levels);
+    }
+
+    /** 更换型号时去掉该型号不支持的升级，并重新按配方确定泵的功能升级。 */
+    public static Spec configure(Node node, DeviceIdentity id, Map<Upgrade, Integer> levels) {
         var type = node.machine().device();
-        var id = identity(node, tier, large);
         var spec = type.spec(0, 0, GraphRecipes.isHeavyWaterPump(node), false).withIdentity(id);
         for (var entry : levels.entrySet()) {
             var upgrade = entry.getKey();
@@ -86,6 +111,6 @@ public record ProductionSettings(int outlet, String amount, Unit unit, int tier,
             var membrane = MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isMembraneUpgrade).findFirst();
             if (membrane.isPresent()) spec = MekDevices.withUpgrade(spec, membrane.get(), 1);
         }
-        return spec;
+        return MekDevices.clearIneligibleEmpowered(spec);
     }
 }

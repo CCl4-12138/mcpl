@@ -1,6 +1,7 @@
 package cn.mcpl.client.screen;
 
 import cn.mcpl.client.graph.GraphPanel;
+import cn.mcpl.core.DeviceGroup.Spec;
 import cn.mcpl.core.DeviceIdentity;
 import cn.mcpl.graph.GraphDefinition.Node;
 import cn.mcpl.integration.mekanism.MekDevices;
@@ -9,7 +10,9 @@ import cn.mcpl.line.processing.ProductionSettings.Unit;
 import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import mekanism.api.Upgrade;
 import mekanism.client.gui.element.button.MekanismButton;
@@ -27,6 +30,8 @@ final class ProductionWindow extends GuiWindow {
     private final List<Node> outputs, machines;
     private final EnumMap<Upgrade, Integer> levels = new EnumMap<>(Upgrade.class);
     private final List<Upgrade> options = new ArrayList<>();
+    private final Map<Integer, Spec> overrides = new HashMap<>();
+    private final MekanismButton stages;
     private final List<MekanismButton> controls = new ArrayList<>();
     private final GuiTextField amount;
     private final MekanismButton product, unitButton, save;
@@ -49,6 +54,10 @@ final class ProductionWindow extends GuiWindow {
             large = hasLarge && previous.large();
             levels.putAll(previous.levels());
             unit = previous.unit();
+            for (var node : machines) {
+                var custom = previous.overrides().get(node.id());
+                if (custom != null && custom.equals(previous.candidate(node))) overrides.put(node.id(), custom);
+            }
         }
         int selected = traced >= 0 ? traced : previous == null ? -1 : previous.outlet();
         for (int i = 0; i < outputs.size(); i++) if (outputs.get(i).id() == selected) index = i;
@@ -91,13 +100,27 @@ final class ProductionWindow extends GuiWindow {
         maximum = button(189, 163, 85, "mcpl.production.max", () -> preset(true));
         refreshOptions();
         button(10, 185, 85, "gui.cancel", this::close);
-        save = button(147, 185, 127, "mcpl.production.save", () -> {
+        stages = button(99, 185, 86, "mcpl.production.stages", () -> {
+            var defaults = new ProductionSettings(-1, amount.getText(), unit, tier, large, levels, Map.of());
+            screen.addWindow(new ProductionStageWindow(screen, machines, defaults, overrides, result -> {
+                overrides.clear();
+                overrides.putAll(result);
+                updateStageLabel();
+            }));
+        });
+        stages.active = !machines.isEmpty();
+        updateStageLabel();
+        save = button(189, 185, 85, "mcpl.production.save", () -> {
             if (!outputs.isEmpty() && unit.perTick(amount.getText()) != null) {
-                accept.accept(new ProductionSettings(outputs.get(index).id(), amount.getText(), unit, tier, large, levels));
+                accept.accept(new ProductionSettings(outputs.get(index).id(), amount.getText(), unit, tier, large, levels, overrides));
                 close();
             }
         });
         save.setTooltip(Tooltip.create(Component.translatable("mcpl.production.help")));
+    }
+
+    private void updateStageLabel() {
+        stages.setMessage(Component.translatable("mcpl.production.stages").append(overrides.isEmpty() ? "" : " (" + overrides.size() + ")"));
     }
 
     private String largeKey() { return large ? "mcpl.debug.large_on" : "mcpl.debug.large_off"; }
@@ -124,12 +147,7 @@ final class ProductionWindow extends GuiWindow {
     private void refreshOptions() {
         if (largeButton != null) largeButton.setMessage(Component.translatable(largeKey()));
         options.clear();
-        offer(Upgrade.SPEED);
-        offer(Upgrade.ENERGY);
-        offer(Upgrade.CHEMICAL);
-        MekDevices.upgradeItems().keySet().stream().filter(MekDevices::isStackingUpgrade).findFirst().ifPresent(this::offer);
-        offer(MekDevices.empoweredSpeed());
-        offer(MekDevices.empoweredEnergy());
+        ProductionSettings.upgrades().forEach(this::offer);
         levels.keySet().retainAll(options);
         clear.active = maximum.active = !options.isEmpty();
         normal.active = normal.visible = options.stream().anyMatch(u ->
