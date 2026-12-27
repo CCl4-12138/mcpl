@@ -159,6 +159,25 @@ public final class DeviceBay {
         return allocated(type, upgrade) + upgrades.available(type, upgrade);
     }
 
+    /** 菜单中一种升级的即时分配情况，不跨刷新保留。 */
+    public record UpgradeCounts(int active, int free, int eligible, int qualified) {
+        public int held() { return active + free; }
+    }
+
+    /** 一次遍历兼顾型号和强化前置。已装件数按设备类型统计，可用台数仍按整个节点统计。 */
+    public UpgradeCounts upgradeCounts(Type type, Upgrade upgrade) {
+        int active = 0, eligible = 0, qualified = 0;
+        boolean empowered = MekDevices.empoweredPrerequisite(upgrade) != null;
+        for (var group : groups()) {
+            var spec = group.spec();
+            if (spec.type().equals(type.key())) active += UpgradePool.count(spec, upgrade) * group.count();
+            if (!nodeDevice.supports(spec.identity(), upgrade)) continue;
+            eligible += group.count();
+            if (empowered && MekDevices.eligibleForEmpowered(spec, upgrade)) qualified += group.count();
+        }
+        return new UpgradeCounts(active, withdrawable(type, upgrade), eligible, qualified);
+    }
+
     public UpgradeTarget allocation(Upgrade upgrade) { return allocations.get(upgrade); }
 
     public long missing(UpgradeTarget target) {

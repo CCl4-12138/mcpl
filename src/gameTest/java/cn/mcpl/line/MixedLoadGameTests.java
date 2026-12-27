@@ -4,6 +4,7 @@ import static cn.mcpl.line.menu.LineMenuTestAccess.buildView;
 
 import cn.mcpl.McplMod;
 import cn.mcpl.graph.GraphDefinition;
+import cn.mcpl.graph.GraphDraft;
 import cn.mcpl.graph.LineBlueprint;
 import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.line.menu.LineMenu;
@@ -11,6 +12,7 @@ import cn.mcpl.line.tower.TowerTestAccess;
 import cn.mcpl.network.LinePackets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Set;
 import mekanism.api.Upgrade;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -28,6 +30,37 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class MixedLoadGameTests {
     private MixedLoadGameTests() {}
+
+    @GameTest(template = "internal_test")
+    public static void menuTopologyRefreshesObservedMaterials(GameTestHelper helper) {
+        var graph = LineTestFixtures.enrichmentFixture().graph();
+        // 入口和出口均为自动换料。保留候选端口，但不锁定配方，只有本次进料才能确定整链物料。
+        var nodes = graph.nodes().stream().map(n -> n.external() ? n : n.withRecipe("")).toList();
+        var topology = new GraphDraft.MaterialTopology(nodes, graph.links());
+        var inferred = Set.of(1, 3);
+        var fed = topology.knownMaterials(inferred, (node, port) -> node.id() == 1);
+        var empty = topology.knownMaterials(inferred, (node, port) -> false);
+        helper.assertTrue(empty.values().stream().allMatch(ports -> ports.isEmpty()), "Stale inferred materials");
+        helper.assertTrue(fed.get(2).size() == 2 && fed.get(3).size() == 1, "Lost previous snapshot");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void menuUpgradeCountsMatchMixedGroups(GameTestHelper helper) {
+        var bay = create(helper, new BlockPos(1, 1, 1)).graph.nodes.get(2).devices();
+        var type = MekDevices.Type.ENRICHER;
+        var spare = new ItemStack(MekDevices.upgradeItems().get(Upgrade.SPEED), 3);
+        helper.assertTrue(bay.deposit(type, Upgrade.SPEED, spare) == 3, "Missing spare upgrades");
+        for (var upgrade : MekDevices.upgradeItems().keySet()) {
+            var counts = bay.upgradeCounts(type, upgrade);
+            helper.assertTrue(counts.active() == bay.allocated(type, upgrade) && counts.held() == bay.held(type, upgrade)
+                  && counts.eligible() == bay.eligible(upgrade), "Wrong menu totals for " + upgrade);
+            if (MekDevices.empoweredPrerequisite(upgrade) != null) {
+                helper.assertTrue(counts.qualified() == bay.qualified(upgrade), "Wrong prerequisites for " + upgrade);
+            }
+        }
+        helper.succeed();
+    }
 
     private static final int COUNT = 4;
     private static final int TICKS = 200;

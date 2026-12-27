@@ -51,6 +51,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
     final AutomaticMaterialLine automaticLine;
     final Object portLayout;
     private final List<Link> activeLinks;
+    private final GraphDraft.MaterialTopology materialTopology;
     final List<ProductionMeter> meters;
     final FlowWindow workClock = new FlowWindow();
     private final List<ItemMachineRuntime> machines;
@@ -102,6 +103,8 @@ final class GraphRuntime implements GraphDiagnostics.Source {
           CompoundTag saved, Set<Integer> removed) {
         this.definition = definition;
         activeLinks = definition.links().stream().filter(definition::linkEnabled).toList();
+        // 应用草稿和自动换料都会创建新运行图，旧模式下的连线不会进入新索引。
+        materialTopology = new GraphDraft.MaterialTopology(definition.nodes(), activeLinks);
         automaticLine = definition.automaticInputs().isEmpty() ? null : new AutomaticMaterialLine(definition, activeLinks);
         // 自动换料保留同一端口布局标识，让已取得侧面能力的管路继续使用原来的槽位顺序。
         portLayout = automaticMaterialChange ? previous.portLayout : new Object();
@@ -193,7 +196,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
 
     Map<Integer, Map<String, GraphMaterial>> knownMaterials() {
         var fed = automaticLine == null ? Set.<Integer>of() : automaticLine.fedInputs(this::hasBranchWorkOrStock);
-        return GraphDraft.knownMaterials(definition.nodes(), activeLinks, definition.inferredPorts(), (node, port) ->
+        return materialTopology.knownMaterials(definition.inferredPorts(), (node, port) ->
               fed.contains(node.id()) || hasPortStock(nodes.get(node.id()), port));
     }
 
@@ -201,14 +204,22 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         var node = nodes.get(id);
         for (var port : node.definition().ports()) {
             if (!node.definition().portEnabled(port.id())) continue;
-            if (port.input()) {
-                var links = activeLinks.stream().filter(link -> link.to() == id && link.toPort().equals(port.id())).toList();
-                if (!links.isEmpty() && links.stream().noneMatch(link -> branch.contains(link.from()))) continue;
-            }
+            if (port.input() && !belongsToBranch(id, port.id(), branch)) continue;
             if (hasPortStock(node, port)) return true;
         }
         if (node.towers() != null && node.towers().blocksRecipeChange(false)) return true;
         return node.devices() != null && node.devices().groups().stream().anyMatch(group -> group.batch() != null);
+    }
+
+    /** 未接线的输入也可能有手动存料。只有全部来源都在其他分支时才排除这个口。 */
+    private boolean belongsToBranch(int id, String port, Set<Integer> branch) {
+        boolean connected = false;
+        for (var link : materialTopology.incoming(id)) {
+            if (!link.toPort().equals(port)) continue;
+            if (branch.contains(link.from())) return true;
+            connected = true;
+        }
+        return !connected;
     }
 
     private static boolean hasPortStock(NodeState node, Port port) {
@@ -475,7 +486,7 @@ final class GraphRuntime implements GraphDiagnostics.Source {
         return GraphDiagnostics.snapshot(this, host.getLevel(), host.canRun(), host.feedProblem(), host.battery.stored());
     }
 
-    @Override public GraphDefinition definition() { return definition; }
+    @Override public List<Link> activeLinks() { return activeLinks; }
     @Override public java.util.Collection<NodeState> states() { return java.util.Collections.unmodifiableCollection(nodes.values()); }
     @Override public NodeState node(int id) { return nodes.get(id); }
 

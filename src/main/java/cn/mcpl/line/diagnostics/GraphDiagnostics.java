@@ -15,7 +15,7 @@ import net.minecraft.nbt.CompoundTag;
 public final class GraphDiagnostics {
     /** 仅提供诊断需要的图结构、端口和计量读数，避免诊断层持有控制器。 */
     public interface Source {
-        GraphDefinition definition();
+        java.util.List<GraphDefinition.Link> activeLinks();
         java.util.Collection<NodeState> states();
         NodeState node(int id);
         Tank portTank(int id);
@@ -30,15 +30,21 @@ public final class GraphDiagnostics {
         for (var node : graph.states()) {
             var diagnostics = new CompoundTag();
             var ports = new CompoundTag();
-            var estimates = GraphCapacity.estimates(level, node);
+            // 外部口只展示库存和实际流量，没有设备产能需要估算。
+            var estimates = node.definition().external() ? null : GraphCapacity.estimates(level, node);
+            boolean missing = false, full = false;
             for (var port : node.definition().ports()) {
-                var estimate = estimates.get(port.id());
+                var estimate = estimates == null ? null : estimates.get(port.id());
                 var state = new CompoundTag();
                 if (estimate != null && estimate.checked()) {
                     // 保留协议 31 的百分之一字段，另传未舍入的每次运行量，供新界面先换算再显示。
                     state.putDouble("nominal_raw", estimate.rate());
                     state.putLong("nominal", Math.round(estimate.rate() * 100));
-                    state.putBoolean("blocked", running && !estimate.fits());
+                    // 同一份检查结果同时用于端口提示和下一批诊断，缺料与满仓可同时出现。
+                    boolean blocked = running && !estimate.fits();
+                    state.putBoolean("blocked", blocked);
+                    if (port.input()) missing |= blocked;
+                    else full |= blocked;
                 }
                 ports.put(port.id(), state);
             }
@@ -46,12 +52,6 @@ public final class GraphDiagnostics {
             String reason = reason(level, running, node, graph);
             // 本批已预扣原料、预留产物空间。结算后的库存只决定下一批能否开工。
             if (!node.definition().external()) {
-                boolean missing = false, full = false;
-                for (var port : node.definition().ports()) {
-                    if (!ports.getCompound(port.id()).getBoolean("blocked")) continue;
-                    if (port.input()) missing = true;
-                    else full = true;
-                }
                 String next = "";
                 if (running && node.advanced()) {
                     next = reason.equals("recipe") ? "recipe" : missing && full ? "both" : missing ? "input" : full ? "output" : "";
@@ -74,8 +74,8 @@ public final class GraphDiagnostics {
             if (node.definition().kind() == Kind.OUTPUT) diagnostics.putLong("extracted", graph.extractionRate(node.definition().id()));
             view.put(Integer.toString(node.definition().id()), diagnostics);
         }
-        for (var link : graph.definition().links()) {
-            if (!graph.definition().linkEnabled(link) || graph.node(link.to()).definition().kind() != Kind.MACHINE) continue;
+        for (var link : graph.activeLinks()) {
+            if (graph.node(link.to()).definition().kind() != Kind.MACHINE) continue;
             var from = port(view, link.from(), link.fromPort());
             var to = port(view, link.to(), link.toPort());
             from.putDouble("demand_raw", from.getDouble("demand_raw") + to.getDouble("nominal_raw"));
@@ -128,8 +128,14 @@ public final class GraphDiagnostics {
                 if (!node.advanced() && node.devices() != null) {
                     if (graph.powerLimited(node.definition().id())) yield "power";
                     var groups = node.devices().groups();
-                    if (!groups.isEmpty() && groups.stream().allMatch(group -> node.devices().waitingForMaintenance(group)
-                          || node.installers() != null && node.installers().holds(group))) yield "maintenance";
+                    boolean allBusy = !groups.isEmpty();
+                    for (var group : groups) {
+                        if (!node.devices().waitingForMaintenance(group) && (node.installers() == null || !node.installers().holds(group))) {
+                            allBusy = false;
+                            break;
+                        }
+                    }
+                    if (allBusy) yield "maintenance";
                 }
                 yield node.machine() == null ? node.processor().reason() : node.machine().reason(level);
             }

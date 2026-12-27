@@ -174,11 +174,12 @@ final class ControllerMenuSnapshot {
             for (Upgrade upgrade : Upgrade.values()) {
                 if (!type.supports(upgrade)) continue;
                 CompoundTag counts = new CompoundTag();
-                counts.putInt("held", bay.held(type, upgrade));
-                counts.putInt("free", bay.withdrawable(type, upgrade));
-                counts.putInt("active", bay.allocated(type, upgrade));
-                counts.putInt("eligible", bay.eligible(upgrade));
-                if (MekDevices.empoweredPrerequisite(upgrade) != null) counts.putInt("qualified", bay.qualified(upgrade));
+                var summary = bay.upgradeCounts(type, upgrade);
+                counts.putInt("held", summary.held());
+                counts.putInt("free", summary.free());
+                counts.putInt("active", summary.active());
+                counts.putInt("eligible", summary.eligible());
+                if (MekDevices.empoweredPrerequisite(upgrade) != null) counts.putInt("qualified", summary.qualified());
                 var target = bay.allocation(upgrade);
                 if (target != null) {
                     hasPlan = true;

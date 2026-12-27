@@ -140,39 +140,56 @@ public final class GraphDraft {
 
     /** 标记由固定选择或已知上游物料确定的端口物料。 */
     public static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred) {
-        return knownMaterials(nodes, links, inferred, (node, port) -> false);
+        return new MaterialTopology(nodes, links).knownMaterials(inferred, (node, port) -> false);
     }
 
-    public static Map<Integer, Map<String, GraphMaterial>> knownMaterials(List<Node> nodes, List<Link> links, Set<Integer> inferred,
-          BiPredicate<Node, Port> observed) {
-        var known = new HashMap<Integer, Map<String, GraphMaterial>>();
-        for (var node : GraphDefinition.topologicalOrder(nodes, links)) {
-            var materials = new HashMap<String, GraphMaterial>();
-            known.put(node.id(), materials);
-            for (var link : links) {
-                if (link.to() != node.id()) continue;
-                var supplied = known.get(link.from()).get(link.fromPort());
-                if (supplied != null && matches(node.port(link.toPort()), supplied)) materials.put(link.toPort(), supplied);
-            }
-            for (var port : node.ports()) {
-                boolean fixed = node.external() ? !inferred.contains(node.id()) : !node.recipe().isEmpty() && node.portEnabled(port.id());
-                if (port.material().known() && (fixed || observed.test(node, port))) {
-                    materials.put(port.id(), port.material());
-                }
-            }
-            for (var port : node.ports()) {
-                if (port.material().known() && !node.external() && !port.input() && hasKnownInputs(node, port, materials)) {
-                    materials.put(port.id(), port.material());
-                }
-            }
+    /** 一张图的物料传播顺序。只保存结构，进料和库存由每次查询时的观察结果决定。 */
+    public static final class MaterialTopology {
+        private final List<Node> order;
+        private final Map<Integer, List<Link>> incoming;
+
+        public MaterialTopology(List<Node> nodes, List<Link> links) {
+            order = GraphDefinition.topologicalOrder(nodes, links);
+            incoming = new HashMap<>();
+            for (var link : links) incoming.computeIfAbsent(link.to(), ignored -> new ArrayList<>()).add(link);
+            incoming.replaceAll((id, inputs) -> List.copyOf(inputs));
         }
-        return known;
+
+        public List<Link> incoming(int id) {
+            return incoming.getOrDefault(id, List.of());
+        }
+
+        public Map<Integer, Map<String, GraphMaterial>> knownMaterials(Set<Integer> inferred, BiPredicate<Node, Port> observed) {
+            var known = HashMap.<Integer, Map<String, GraphMaterial>>newHashMap(order.size());
+            for (var node : order) {
+                var materials = HashMap.<String, GraphMaterial>newHashMap(node.ports().size());
+                known.put(node.id(), materials);
+                for (var link : incoming(node.id())) {
+                    var supplied = known.get(link.from()).get(link.fromPort());
+                    if (supplied != null && matches(node.port(link.toPort()), supplied)) materials.put(link.toPort(), supplied);
+                }
+                for (var port : node.ports()) {
+                    boolean fixed = node.external() ? !inferred.contains(node.id()) : !node.recipe().isEmpty() && node.portEnabled(port.id());
+                    if (port.material().known() && (fixed || observed.test(node, port))) {
+                        materials.put(port.id(), port.material());
+                    }
+                }
+                for (var port : node.ports()) {
+                    if (port.material().known() && !node.external() && !port.input() && hasKnownInputs(node, port, materials)) {
+                        materials.put(port.id(), port.material());
+                    }
+                }
+            }
+            return known;
+        }
     }
 
     private static boolean hasKnownInputs(Node node, Port output, Map<String, GraphMaterial> known) {
         var mode = node.rotaryMode();
         if (mode != null) return known.containsKey((mode.owns(output.id()) ? mode : mode.opposite()).input);
-        return pins(node).stream().filter(Pin::input).allMatch(pin -> known.containsKey(pin.id()));
+        // 已有实际输出口时，直接检查同一张节点卡片上的输入口，无需再构造编辑器引脚。
+        for (var port : node.ports()) if (port.input() && !known.containsKey(port.id())) return false;
+        return true;
     }
 
     public static GraphDefinition changeInput(Level level, GraphDefinition graph, int id, GraphMaterial material) {
