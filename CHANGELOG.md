@@ -4,6 +4,8 @@
 
 ### English
 
+- Controllers now preserve their original data and freeze if a stored supply or output container cannot be loaded. Restore the missing mod and reload the world to recover the controller.
+
 - Right-click an item, device, pending upgrade or installer slot to take half (rounded up, at most one stack) or place one held item. The tower overview returns half the heaters to your inventory if they all fit.
 
 - Rebalanced all eight advanced presets around Ultimate Factories and eight Speed and Energy Upgrades per supported device. The fusion preset uses five brine towers and one lithium tower. Basic equipment lists and previously installed devices are unchanged.
@@ -23,6 +25,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 供料槽或输出容器槽内的物品无法读取时，控制器会冻结并保留原始数据。装回缺失的模组并重新加载世界后即可恢复。
 
 - 物料、设备、待生效升级和安装器槽支持空手右键取半（向上取整，最多一组），手持右键放一个。蒸馏塔总览右键可退回一半加热器，背包空间不足时保留原位。
 

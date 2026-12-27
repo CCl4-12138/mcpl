@@ -474,6 +474,7 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
             throw new IllegalArgumentException("Too many installed devices");
         }
         long capacity = deviceCapacity(restored);
+        containerSlots.load(state.containers(), restored, registries);
 
         graph = restored;
         graphRevision = state.graphRevision();
@@ -486,7 +487,6 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
         paused = state.paused();
         redstoneControl = state.redstoneControl();
         ejector.load(state.autoEject());
-        containerSlots.load(state.containers(), restored, registries);
     }
 
     @Override

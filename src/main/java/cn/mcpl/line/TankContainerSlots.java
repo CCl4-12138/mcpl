@@ -12,6 +12,7 @@ import java.util.Set;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DyeColor;
@@ -133,25 +134,35 @@ final class TankContainerSlots {
         return tag;
     }
 
+    /** 所有槽位均可恢复后才替换现有容器。缺少附属时交由控制器冻结并保存原始快照。 */
     void load(CompoundTag tag, GraphRuntime graph, HolderLookup.Provider registries) {
-        installed.clear();
-        if (tag.isEmpty()) return;
+        if (tag.isEmpty()) {
+            installed.clear();
+            return;
+        }
+        var restored = new TankContainerSlots();
         for (var runtime : graph.nodes.values()) {
             var node = runtime.definition();
             for (var port : node.ports()) {
                 if (!accepts(node, port)) continue;
                 int selection = node.portSelection(port);
-                loadSlot(tag, new Slot(selection, 0), registries);
+                restored.loadSlot(tag, new Slot(selection, 0), registries);
                 if (runtime.towers() != null) {
-                    for (int tower : runtime.towers().ids()) loadSlot(tag, new Slot(selection, tower), registries);
+                    for (int tower : runtime.towers().ids()) restored.loadSlot(tag, new Slot(selection, tower), registries);
                 }
             }
         }
+        installed.clear();
+        installed.putAll(restored.installed);
     }
 
     private void loadSlot(CompoundTag tag, Slot slot, HolderLookup.Provider registries) {
         if (!tag.contains(slot.key())) return;
-        var stack = ItemStack.parseOptional(registries, tag.getCompound(slot.key()));
-        if (!stack.isEmpty()) install(slot, stack);
+        var saved = tag.getCompound(slot.key());
+        // 空复合标签表示空槽。非空记录解析失败时不能按空槽重存，否则装回附属也无法恢复。
+        if (saved.isEmpty() && tag.contains(slot.key(), Tag.TAG_COMPOUND)) return;
+        var stack = ItemStack.parseOptional(registries, saved);
+        if (stack.isEmpty()) throw new IllegalArgumentException("Unreadable tank container in slot " + slot.key());
+        install(slot, stack);
     }
 }

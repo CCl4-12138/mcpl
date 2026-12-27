@@ -53,6 +53,51 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class TankContainerGameTests {
     private TankContainerGameTests() {}
 
+    /** 模拟附属物品暂时从注册表消失，验证主界面及节点的输入、输出槽都能无损冻结和重放。 */
+    @GameTest(template = "internal_test")
+    public static void unreadableContainersPreserveController(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var registries = level.registryAccess();
+        var origin = new BlockPos(1, 1, 1);
+        placeGraph(helper, origin, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(origin);
+        installMachine(helper, line, 3);
+        line.battery.add(8_000, false);
+        var inlet = line.graph.nodes.get(1).definition();
+        var separator = line.graph.nodes.get(3).definition();
+        var outlet = line.graph.nodes.get(8).definition();
+        var water = new TankContainerSlots.Slot(inlet.portSelection(inlet.externalPort()), 0);
+        line.containerSlots.install(water, new ItemStack(Items.WATER_BUCKET));
+        var valid = line.saveWithoutMetadata(registries);
+        var pos = new BlockPos(2, 1, 1);
+        for (int selection : List.of(water.selection(), separator.portSelection(separator.port(GraphDefinition.IN)),
+              separator.portSelection(separator.port(GraphDefinition.OUT)), outlet.portSelection(outlet.externalPort()))) {
+            var missing = valid.copy();
+            var slots = missing.getCompound("mcpl_state").getCompound("feed_containers");
+            var record = slots.getCompound(water.key()).copy();
+            record.putString("id", "mcpl:missing_test_container");
+            slots.put(Integer.toString(selection), record);
+            helper.setBlock(pos, Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            LineBlockEntity copy = helper.getBlockEntity(pos);
+            copy.loadWithComponents(missing.copy(), registries);
+            LineBlockEntity.tick(level, copy.getBlockPos(), copy.getBlockState(), copy);
+            helper.assertTrue(copy.frozen() && !copy.capabilitiesAvailable() && copy.containerSlots.isEmpty()
+                  && copy.saveWithoutMetadata(registries).equals(missing), "Unreadable container lost at " + selection);
+            var packed = copy.packed(registries);
+            helper.setBlock(pos, Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            copy = helper.getBlockEntity(pos);
+            McplMod.CONTROLLER.get().setPlacedBy(level, copy.getBlockPos(), copy.getBlockState(), null, packed);
+            helper.assertTrue(copy.frozen() && copy.saveWithoutMetadata(registries).equals(missing),
+                  "Packed controller lost its frozen data");
+            copy.loadWithComponents(valid.copy(), registries);
+            helper.assertTrue(!copy.frozen() && copy.capabilitiesAvailable() && copy.containerSlots.stack(water).is(Items.WATER_BUCKET)
+                  && copy.saveWithoutMetadata(registries).equals(valid), "Valid snapshot did not restore");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test")
     public static void localTankOperationsWorkOnHeldContainers(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
