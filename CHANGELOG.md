@@ -4,6 +4,8 @@
 
 ### English
 
+- Right-click an item, device, pending upgrade or installer slot to take half (rounded up, at most one stack) or place one held item. The tower overview returns half the heaters to your inventory if they all fit.
+
 - Rebalanced all eight advanced presets around Ultimate Factories and eight Speed and Energy Upgrades per supported device. The fusion preset uses five brine towers and one lithium tower. Basic equipment lists and previously installed devices are unchanged.
 
 - Material links now fill higher priorities first. Machines and outlets share equally at the same priority. New HDPE blueprints use priority 0 for oxygen and ethene exports. Saved priorities are preserved, so lower-priority exports may wait for internal buffers to fill.
@@ -21,6 +23,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 物料、设备、待生效升级和安装器槽支持空手右键取半（向上取整，最多一组），手持右键放一个。蒸馏塔总览右键可退回一半加热器，背包空间不足时保留原位。
 
 - 重新配平八套高级方案，支持工厂的工序使用终极工厂，可升级的设备每台装 8 件速度和 8 件能量升级。聚变燃料采用五座盐水塔和一座锂塔。基础装机清单和已安装的设备不变。
 

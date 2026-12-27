@@ -180,7 +180,7 @@
   "mcpl.tower.once": "仅当前",
   "mcpl.tower.inherit": "新装继承",
   "mcpl.tower.take_all": "取回",
-  "mcpl.tower.batch_help": "手持或 Shift 点击背包加热器补齐空塔，空手点击全部退回背包。",
+  "mcpl.tower.batch_help": "左键补齐或全部退回，右键安装一个或退回一半。退回的加热器进入背包。",
   "mcpl.tower.estimate": "→%s J/次",
   "mcpl.tower.invalid": "填 0–250000",
   "mcpl.tower.each": "每塔 J/次",

@@ -6,6 +6,7 @@ import static cn.mcpl.line.menu.LineMenu.GRAPH_TARGET;
 import static cn.mcpl.line.menu.LineMenu.NODE_MOVE;
 import static cn.mcpl.line.menu.LineMenu.REMOVE_HALF;
 import static cn.mcpl.line.menu.LineMenu.REMOVE_TO_BACKPACK;
+import static cn.mcpl.line.menu.LineMenu.SLOT_RIGHT;
 import static cn.mcpl.line.menu.LineMenu.TANK_MOVE;
 import static cn.mcpl.line.menu.LineMenu.TO_BACKPACK;
 import static cn.mcpl.line.menu.LineMenu.isPlayerSlot;
@@ -85,7 +86,9 @@ final class ControllerInventory {
                 String result = switch (packet.action()) {
                     case LineMenu.HEAT_ALL -> towers.powerAll(settings, count == 1);
                     case LineMenu.HEAT_FILL -> fillHeaters(towers, -1, count);
-                    case LineMenu.HEAT_RETURN -> towers.returnAll(ItemPlan.backpack(player.getInventory()));
+                    case LineMenu.HEAT_RETURN -> settings == SLOT_RIGHT
+                          ? (menu.getCarried().isEmpty() ? towers.returnHalf(ItemPlan.backpack(player.getInventory())) : "mcpl.error.selection")
+                          : towers.returnAll(ItemPlan.backpack(player.getInventory()));
                     // 功率上限 250000，低五位留给塔高，服务端仍独立检查数量与材料。
                     default -> towers.assembleHeated(settings & 31, count, ItemPlan.backpack(player.getInventory()), settings >>> 5);
                 };
@@ -265,7 +268,7 @@ final class ControllerInventory {
     }
 
     Feedback moveGraphItem(Player player, int selection, int options) {
-        if (options != 0 && options != TO_BACKPACK) return INVALID_SLOT;
+        if (options != 0 && options != TO_BACKPACK && options != SLOT_RIGHT) return INVALID_SLOT;
         int id = selection >>> 4;
         int index = selection & 15;
         var node = line.graph.nodes.get(id);
@@ -292,7 +295,7 @@ final class ControllerInventory {
                 tank.extract(count, false);
                 plan.commit();
             } else {
-                count = tank.extract(prototype.getMaxStackSize(), false);
+                count = tank.extract(cursorAmount(prototype, count, options), false);
                 menu.setCarried(prototype.copyWithCount((int) count));
             }
             if (node.definition().kind() == Kind.OUTPUT) line.graph.recordPortMovement(line, id, tank, count);
@@ -303,7 +306,7 @@ final class ControllerInventory {
             boolean matches = ItemStack.isSameItemSameComponents(prototype, carried);
             boolean automatic = line.isAutomaticInput(id);
             if (!matches && !automatic) return "mcpl.error.container";
-            int count = insertGraphItem(node, port, carried, true);
+            int count = insertGraphItem(node, port, offered(carried, options), true);
             if (count == 0 && !matches) return "mcpl.error.automatic_item_change";
             if (count == 0) return "mcpl.error.limit";
             consume(null, carried, count);
@@ -344,10 +347,10 @@ final class ControllerInventory {
 
     private String transferInstaller(Player player, boolean deposit, FactoryInstallers bay, int options) {
         if (deposit) {
-            if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
+            if (options != -1 && options != SLOT_RIGHT && !isPlayerSlot(options)) return "mcpl.error.selection";
             Slot slot = inventorySlot(options);
             ItemStack stack = sourceStack(slot);
-            int inserted = bay.deposit(stack);
+            int inserted = bay.deposit(offered(stack, options));
             if (inserted == 0) return "mcpl.error.factory_installer";
             consume(slot, stack, inserted);
         } else {
@@ -362,8 +365,9 @@ final class ControllerInventory {
                 bay.withdraw(count);
                 plan.commit();
             } else {
+                count = cursorAmount(stack, count, options);
                 bay.withdraw(count);
-                menu.setCarried(stack);
+                menu.setCarried(stack.copyWithCount(count));
             }
         }
         return "";
@@ -380,11 +384,11 @@ final class ControllerInventory {
         if (!type.supports(upgrade)) return "mcpl.error.upgrades";
         var item = new ItemStack(MekDevices.upgradeItems().get(upgrade));
         if (deposit) {
-            if (options != -1 && !isPlayerSlot(options)) return "mcpl.error.selection";
+            if (options != -1 && options != SLOT_RIGHT && !isPlayerSlot(options)) return "mcpl.error.selection";
             Slot slot = inventorySlot(options);
             ItemStack stack = sourceStack(slot);
             if (!ItemStack.isSameItemSameComponents(item, stack)) return "mcpl.error.upgrades";
-            int inserted = bay.deposit(type, upgrade, stack);
+            int inserted = bay.deposit(type, upgrade, offered(stack, options));
             if (inserted == 0) return "mcpl.error.pool_full";
             consume(slot, stack, inserted);
         } else {
@@ -398,7 +402,7 @@ final class ControllerInventory {
                 bay.withdraw(type, upgrade, count);
                 plan.commit();
             } else {
-                count = Math.min(item.getMaxStackSize(), count);
+                count = cursorAmount(item, count, options);
                 bay.withdraw(type, upgrade, count);
                 menu.setCarried(item.copyWithCount(count));
             }
@@ -419,12 +423,22 @@ final class ControllerInventory {
         return node == null || node.devices() == null ? null : node.definition().machine().device();
     }
 
+    // 先按真实库存向上取半，再限制为光标能承载的一组。大缓存不能先截成一组再平分。
+    private static int cursorAmount(ItemStack stack, long count, int options) {
+        return (int) Math.min(stack.getMaxStackSize(), options == SLOT_RIGHT ? Math.ceilDiv(count, 2) : count);
+    }
+
+    // 仅限制本次提交给槽位的数量，实际扣减仍使用原始光标堆叠。
+    private static ItemStack offered(ItemStack stack, int options) {
+        return options == SLOT_RIGHT ? stack.copyWithCount(1) : stack;
+    }
+
     private boolean validWithdrawal(int options) {
-        return menu.getCarried().isEmpty() && (options == 0 || options == TO_BACKPACK);
+        return menu.getCarried().isEmpty() && (options == 0 || options == TO_BACKPACK || options == SLOT_RIGHT);
     }
 
     private @Nullable Slot inventorySlot(int source) {
-        return source == -1 ? null : menu.slots.get(source);
+        return source == -1 || source == SLOT_RIGHT ? null : menu.slots.get(source);
     }
 
     private ItemStack sourceStack(@Nullable Slot slot) {

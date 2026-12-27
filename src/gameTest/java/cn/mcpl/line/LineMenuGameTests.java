@@ -216,6 +216,82 @@ public final class LineMenuGameTests {
         helper.succeed();
     }
 
+    /** 从主界面取出再经节点放回，两个入口必须共享同一份库存。 */
+    @GameTest(template = "internal_test")
+    public static void rightClickSplitsStockAndDepositsOne(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "ethene");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var node = line.graph.nodes.get(4);
+        var type = node.definition().machine().device();
+        var bay = node.devices();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var menu = LineTestFixtures.openMenu(line, player);
+        acceptView(menu, buildView(menu));
+        int target = LineMenu.GRAPH_TARGET + 4;
+        int right = LineMenu.SLOT_RIGHT;
+        menu.setCarried(new ItemStack(type.item(), 5));
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 1, -1));
+        helper.assertTrue(bay.count() == 1 && menu.getCarried().getCount() == 4, "Install one machine");
+        command(menu, player, menu.request(LineMenu.NODE_INSTALL, target, 0, -1));
+        var inlet = line.graph.nodes.get(2).definition();
+        int external = inlet.portSelection(inlet.externalPort());
+        int internal = node.definition().portSelection(node.definition().port(GraphDefinition.IN));
+        node.input().insert(129, false);
+        var take = menu.request(LineMenu.GRAPH_ITEM, external, 0, right);
+        command(menu, player, take);
+        command(menu, player, take);
+        helper.assertTrue(menu.getCarried().getCount() == 64 && node.input().amount() == 65, "Limit to one stack after halving");
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, internal, 0, right));
+        helper.assertTrue(menu.getCarried().getCount() == 63 && node.input().amount() == 66, "Deposit one");
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, internal, 0, 0));
+        node.input().extract(124, false);
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, internal, 0, right));
+        helper.assertTrue(menu.getCarried().getCount() == 3 && node.input().amount() == 2, "Odd buffer");
+        command(menu, player, menu.request(LineMenu.GRAPH_ITEM, external, 0, 0));
+        for (boolean pool : new boolean[]{true, false}) {
+            int kind = pool ? Upgrade.SPEED.ordinal() : 0;
+            int put = pool ? LineMenu.POOL_DEPOSIT : LineMenu.FACTORY_DEPOSIT;
+            int get = pool ? LineMenu.POOL_WITHDRAW : LineMenu.FACTORY_WITHDRAW;
+            var item = pool ? MekDevices.upgradeItems().get(Upgrade.SPEED) : MekDevices.factoryInstaller(2);
+            menu.setCarried(new ItemStack(item, 5));
+            command(menu, player, menu.request(put, target, kind, right));
+            helper.assertTrue(menu.getCarried().getCount() == 4, "Single deposit " + item);
+            command(menu, player, menu.request(put, target, kind, -1));
+            command(menu, player, menu.request(get, target, kind, right));
+            int left = pool ? bay.withdrawable(type, Upgrade.SPEED) : node.installers().stock();
+            helper.assertTrue(menu.getCarried().is(item) && menu.getCarried().getCount() == 3 && left == 2, "Split " + item);
+            command(menu, player, menu.request(put, target, kind, -1));
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void rightClickTowerHeatersPreservesOverflow(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        placeGraph(helper, pos, "fusion_fuel");
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var towers = line.graph.nodes.get(5).towers();
+        towers.assemble(3, 3, null);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var menu = LineTestFixtures.openMenu(line, player);
+        acceptView(menu, buildView(menu));
+        int target = LineMenu.GRAPH_TARGET + 5;
+        var heater = MekDevices.Type.HEATER.item();
+        menu.setCarried(new ItemStack(heater, 3));
+        command(menu, player, menu.request(LineMenu.HEAT_FILL, target, 1, 0));
+        helper.assertTrue(menu.getCarried().getCount() == 2, "Attach one");
+        command(menu, player, menu.request(LineMenu.HEAT_FILL, target, 3, 0));
+        var bag = player.getInventory();
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) bag.setItem(i, new ItemStack(Items.DIRT, 64));
+        command(menu, player, menu.request(LineMenu.HEAT_RETURN, target, 0, LineMenu.SLOT_RIGHT));
+        helper.assertTrue(towers.ids().stream().filter(towers::hasHeater).count() == 3, "No partial removal");
+        bag.clearContent();
+        command(menu, player, menu.request(LineMenu.HEAT_RETURN, target, 0, LineMenu.SLOT_RIGHT));
+        helper.assertTrue(towers.ids().stream().filter(towers::hasHeater).count() == 1 && bag.countItem(heater) == 2, "Return two heaters");
+        helper.succeed();
+    }
+
     @GameTest(template = "internal_test")
     public static void installedStockQuickMovesOnlyWhatFits(GameTestHelper helper) {
         var pos = new BlockPos(1, 1, 1);

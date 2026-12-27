@@ -49,6 +49,8 @@ public final class LineMenu extends AbstractContainerMenu {
     public static final int REMOVE_HALF = 16;
     public static final int REMOVE_TO_BACKPACK = 32;
     public static final int TO_BACKPACK = 1;
+    // 背包来源使用非负槽号，-1 已表示整组光标物品。右键单独编码，数量由服务端计算。
+    public static final int SLOT_RIGHT = -2;
     public static final int GRAPH_ITEM = 34;
     public static final int GRAPH_DRAIN = 35;
     public static final int GRAPH_DUMP = 36;

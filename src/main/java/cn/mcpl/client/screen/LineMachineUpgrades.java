@@ -113,12 +113,12 @@ final class LineMachineUpgrades {
                 LineScreen.renderSlotItem(gui(), graphics, prototype, relativeX + 1, relativeY + 1, Integer.toString(count));
             }
         }.hover(slot -> activeTooltip(upgrade)));
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x + 6, 97) {
+        addWidget.accept(new LineItemSlot(screen, x + 6, 97, options -> movePoolItem(screen, upgrade, options)) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 int count = balance(upgrade).getInt("free");
                 LineScreen.renderSlotItem(gui(), graphics, prototype, relativeX + 1, relativeY + 1, Integer.toString(count));
             }
-        }.hover(slot -> stockTooltip(upgrade)).setRenderHover(true).click((element, mx, my) -> movePoolItem(screen, upgrade)));
+        }.hover(slot -> stockTooltip(upgrade)));
     }
 
     private void openUpgradePage(LineScreen screen, List<Upgrade> upgrades, int offset) {
@@ -139,18 +139,17 @@ final class LineMachineUpgrades {
         coverageExpanded = false;
     }
 
-    private boolean movePoolItem(LineScreen screen, Upgrade upgrade) {
+    private boolean movePoolItem(LineScreen screen, Upgrade upgrade, int take) {
         if (selectedUpgrade != upgrade) {
             chooseUpgrade(upgrade);
             screen.refreshMachinePanel();
         }
-        int take = LineScreen.slotTakeOptions();
-        if (take != 0 || node.menu().getCarried().isEmpty()) {
+        if (take == LineMenu.TO_BACKPACK || node.menu().getCarried().isEmpty()) {
             if (balance(upgrade).getInt("free") > 0) {
                 screen.send(LineMenu.POOL_WITHDRAW, node.target(), upgrade.ordinal(), take);
             }
         } else {
-            screen.send(LineMenu.POOL_DEPOSIT, node.target(), upgrade.ordinal(), -1);
+            screen.send(LineMenu.POOL_DEPOSIT, node.target(), upgrade.ordinal(), take == LineMenu.SLOT_RIGHT ? take : -1);
         }
         return true;
     }

@@ -21,8 +21,6 @@ import mekanism.client.gui.element.gauge.GuiChemicalGauge;
 import mekanism.client.gui.element.gauge.GuiFluidGauge;
 import mekanism.client.gui.element.progress.GuiProgress;
 import mekanism.client.gui.element.progress.ProgressType;
-import mekanism.client.gui.element.slot.GuiSlot;
-import mekanism.client.gui.element.slot.SlotType;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.common.capabilities.chemical.VariableCapacityChemicalTank;
 import mekanism.common.capabilities.fluid.VariableCapacityFluidTank;
@@ -41,7 +39,6 @@ import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
 
 /** 组织机器节点的物料、设备和升级页面，并把升级草稿交给升级页管理。 */
 final class LineMachinePanel {
@@ -127,25 +124,14 @@ final class LineMachinePanel {
         for (int rank = first; rank < first + visible; rank++) {
             var selected = variants.get(rank);
             int x = machineX(rank - first, visible);
-            addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, x - 9, 60) {
-                @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
-                    if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && menu.getCarried().isEmpty()
-                          && mouseX >= getX() + borderSize() && mouseY >= getY() + borderSize()
-                          && mouseX < getRight() - borderSize() && mouseY < getBottom() - borderSize()) {
-                        useMachineSlot(selected, LineMenu.REMOVE_HALF);
-                        return true;
-                    }
-                    return super.mouseClicked(mouseX, mouseY, button);
-                }
-
+            addWidget.accept(new LineItemSlot(screen, x - 9, 60, options -> useMachineSlot(selected, options)) {
                 @Override protected void drawContents(GuiGraphics graphics) {
                     int count = nodeView.stackInfo(DeviceSlot.encode(selected), null).count();
                     if (count > 0) LineScreen.renderSlotItem(gui(), graphics, new ItemStack(type().item(selected)),
                           relativeX + 1, relativeY + 1, count == 1 ? null : Integer.toString(count));
                 }
             }
-                  .hover(slot -> machineTooltip(selected)).setRenderHover(true)
-                  .click((element, mx, my) -> useMachineSlot(selected, LineScreen.slotTakeOptions() == 0 ? 0 : LineMenu.REMOVE_TO_BACKPACK)));
+                  .hover(slot -> machineTooltip(selected)));
         }
         if (type().supportsFactories()) addInstaller(screen, addWidget);
     }
@@ -236,7 +222,12 @@ final class LineMachinePanel {
     }
 
     private void addInstaller(LineScreen screen, Consumer<GuiElement> addWidget) {
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 12, 103) {
+        addWidget.accept(new LineItemSlot(screen, 12, 103, options -> {
+            boolean withdraw = options == LineMenu.TO_BACKPACK || menu.getCarried().isEmpty();
+            send(withdraw ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0,
+                  withdraw || options == LineMenu.SLOT_RIGHT ? options : -1);
+            return true;
+        }) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 CompoundTag preview = installer();
                 int stock = preview.getInt("stock");
@@ -245,14 +236,7 @@ final class LineMachinePanel {
             }
         }
               .hover(slot -> List.of(Component.translatable("mcpl.factory.installer_help"),
-                    Component.translatable("mcpl.factory.installer_stock", installer().getInt("stock"), installer().getInt("reserved"))))
-              .setRenderHover(true)
-              .click((element, mx, my) -> {
-                  int take = LineScreen.slotTakeOptions();
-                  boolean withdraw = take != 0 || menu.getCarried().isEmpty();
-                  send(withdraw ? LineMenu.FACTORY_WITHDRAW : LineMenu.FACTORY_DEPOSIT, targetNode(), 0, withdraw ? take : -1);
-                  return true;
-              }));
+                    Component.translatable("mcpl.factory.installer_stock", installer().getInt("stock"), installer().getInt("reserved")))));
         addWidget.accept(new GuiProgress(() -> {
             var view = installer();
             return (double) view.getInt("progress") / Math.max(1, view.getInt("duration"));
@@ -260,13 +244,14 @@ final class LineMachinePanel {
     }
 
     private boolean useMachineSlot(DeviceIdentity rank, int options) {
-        if (options == 0 && !menu.getCarried().isEmpty()) {
+        if (options != LineMenu.TO_BACKPACK && !menu.getCarried().isEmpty()) {
             if (!menu.getCarried().is(type().item(rank))) return false;
-            send(LineMenu.NODE_INSTALL, targetNode(), 0, -1);
+            send(LineMenu.NODE_INSTALL, targetNode(), options == LineMenu.SLOT_RIGHT ? 1 : 0, -1);
             return true;
         }
         int count = nodeView.stackInfo(DeviceSlot.encode(rank), null).count();
-        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, DeviceSlot.encode(rank) | options);
+        int flags = options == LineMenu.SLOT_RIGHT ? LineMenu.REMOVE_HALF : options == LineMenu.TO_BACKPACK ? LineMenu.REMOVE_TO_BACKPACK : 0;
+        if (count > 0) send(LineMenu.STACK_REMOVE, targetNode(), count, DeviceSlot.encode(rank) | flags);
         return true;
     }
 

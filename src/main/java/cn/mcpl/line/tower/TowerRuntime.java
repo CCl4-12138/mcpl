@@ -97,7 +97,8 @@ public final class TowerRuntime {
     public int defaultPower() { return bay.defaultPower; }
     public String assembleHeated(int height, int count, ItemPlan plan, int power) { return bay.assemble(height, count, plan, power); }
     public String powerAll(int amount, boolean inherit) { return bay.powerAll(amount, inherit); }
-    public String returnAll(ItemPlan plan) { return bay.returnAll(plan); }
+    public String returnAll(ItemPlan plan) { return bay.returnHeaters(plan, false); }
+    public String returnHalf(ItemPlan plan) { return bay.returnHeaters(plan, true); }
     public boolean hasHeater(int id) { return bay.towers.containsKey(id) && bay.towers.get(id).heater != null; }
 
     public String dismantle(int id, ItemPlan plan, boolean force) { return bay.dismantle(id, plan, force); }

@@ -218,7 +218,10 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     void addGraphSlot(Consumer<GuiElement> addWidget, GraphDefinition.Node node, GraphDefinition.Port port, int x, int y) {
         final var item = port.material().item();
         boolean automatic = node.external() && menu.graphDefinition().automaticPort(node.id());
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, this, x, y) {
+        addWidget.accept(new LineItemSlot(this, x, y, options -> {
+            send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, options);
+            return true;
+        }) {
             @Override protected void drawContents(GuiGraphics graphics) {
                 long count = graphCount(node, port.id());
                 if (item.isEmpty() || count == 0 && (automatic || GraphPanel.materialPending(menu, node, port))) return;
@@ -235,11 +238,7 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
                 return LineDashboard.withStorageSource(menu, Integer.toString(node.id()), labels);
             }
             return List.of(GraphPanel.materialLabel(menu, node, port), amount, GraphPanel.bufferFlow(menu, node, port));
-        })
-          .setRenderHover(true).click((element, mx, my) -> {
-              send(LineMenu.GRAPH_ITEM, node.portSelection(port), 0, slotTakeOptions());
-              return true;
-          }));
+        }));
     }
 
     long graphCount(GraphDefinition.Node node, String key) {
@@ -258,7 +257,13 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
     }
 
     GuiSlot tankContainerSlot(GraphDefinition.Node node, Supplier<GraphDefinition.Port> selectedPort, int tower, int x, int y) {
-        var slot = new GuiSlot(SlotType.NORMAL, this, x, y) {
+        var slot = new LineItemSlot(this, x, y, options -> {
+            var port = selectedPort.get();
+            if (port == null) return false;
+            // 容器槽只容纳一件，右键和普通点击都转移完整容器。
+            send(LineMenu.GRAPH_CONTAINER, node.portSelection(port), tower, options == LineMenu.SLOT_RIGHT ? 0 : options);
+            return true;
+        }) {
             private CompoundTag sourceTag;
             private ItemStack source = ItemStack.EMPTY;
 
@@ -288,11 +293,6 @@ public final class LineScreen extends GuiMekanism<LineMenu> {
             }
             return input ? List.of(Component.translatable("mcpl.buffer.feed"), Component.translatable("mcpl.buffer.feed_help"))
                   : List.of(Component.translatable("mcpl.buffer.output_container"), Component.translatable("mcpl.buffer.output_container_help"));
-        }).setRenderHover(true).click((element, mx, my) -> {
-            var port = selectedPort.get();
-            if (port == null) return false;
-            send(LineMenu.GRAPH_CONTAINER, node.portSelection(port), tower, slotTakeOptions());
-            return true;
         });
     }
 

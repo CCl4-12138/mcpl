@@ -180,7 +180,7 @@
   "mcpl.tower.once": "Once",
   "mcpl.tower.inherit": "Inherit",
   "mcpl.tower.take_all": "Return",
-  "mcpl.tower.batch_help": "Click with heaters or Shift-click from inventory to fill empty towers. Click empty-handed to return all.",
+  "mcpl.tower.batch_help": "Left-click to fill or return all. Right-click to install one or return half to your inventory.",
   "mcpl.tower.estimate": "→%s J/run",
   "mcpl.tower.invalid": "0–250000",
   "mcpl.tower.each": "J/run each",

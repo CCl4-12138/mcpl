@@ -204,13 +204,15 @@ final class TowerBay {
         return "mcpl.ok.power";
     }
 
-    /** 混合功率会产生不同组件的物品。全部返还只在每一组都装得下时提交。 */
-    String returnAll(ItemPlan plan) {
-        for (var tower : towers.values()) {
-            if (tower.heater != null && !plan.give(heaterStack(tower), 1)) return "mcpl.error.backpack";
+    /** 混合功率的加热器不能合并到光标。按塔顺序选取，并在整批都能退回背包时才拆除。 */
+    String returnHeaters(ItemPlan plan, boolean half) {
+        var installed = towers.values().stream().filter(tower -> tower.heater != null).toList();
+        var selected = half ? installed.subList(0, Math.ceilDiv(installed.size(), 2)) : installed;
+        for (var tower : selected) {
+            if (!plan.give(heaterStack(tower), 1)) return "mcpl.error.backpack";
         }
         plan.commit();
-        for (var tower : towers.values()) {
+        for (var tower : selected) {
             tower.heater = null;
             tower.heaterHeat = 0;
             tower.supplied = 0;

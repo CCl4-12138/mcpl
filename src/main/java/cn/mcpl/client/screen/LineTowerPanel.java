@@ -15,8 +15,6 @@ import mekanism.client.gui.element.GuiElement;
 import mekanism.client.gui.element.button.MekanismButton;
 import mekanism.client.gui.element.gauge.GaugeType;
 import mekanism.client.gui.element.gauge.GuiFluidGauge;
-import mekanism.client.gui.element.slot.GuiSlot;
-import mekanism.client.gui.element.slot.SlotType;
 import mekanism.client.gui.element.tab.GuiEnergyTab;
 import mekanism.client.gui.element.text.GuiTextField;
 import mekanism.client.gui.element.window.GuiConfirmationDialog;
@@ -103,10 +101,9 @@ final class LineTowerPanel {
             sync();
             return;
         }
-        addWidget.accept(new GuiSlot(SlotType.NORMAL, screen, 78, 62)
+        addWidget.accept(new LineItemSlot(screen, 78, 62, options -> useHeaterSlot(options == LineMenu.TO_BACKPACK ? options : 0))
               .stored(() -> current.getBoolean("heater") ? new ItemStack(Type.HEATER.item()) : ItemStack.EMPTY)
-              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), heatHint(Component.translatable("mcpl.tower.heater_help"), current.getDouble("heater_excess"))))
-              .setRenderHover(true).click((element, x, y) -> useHeaterSlot()));
+              .hover(slot -> List.of(Component.translatable("block.mekanism.resistive_heater"), heatHint(Component.translatable("mcpl.tower.heater_help"), current.getDouble("heater_excess")))));
         powerField = new GuiTextField(screen, 47, 103, 56, 15);
         powerField.setMaxLength(6);
         powerField.setInputValidator(c -> c >= '0' && c <= '9');
@@ -284,9 +281,8 @@ final class LineTowerPanel {
 
     int selectedTower() { return overview ? 0 : selectedId; }
 
-    private boolean useHeaterSlot() {
+    private boolean useHeaterSlot(int take) {
         if (selectedId == 0) return false;
-        int take = LineScreen.slotTakeOptions();
         if (take != 0 || menu.getCarried().isEmpty()) {
             if (!current.getBoolean("heater")) return false;
             send(LineMenu.DETACH, selectedId, 0, take);
@@ -401,12 +397,14 @@ final class LineTowerPanel {
     }
 
     private void addOverview(LineScreen screen, Consumer<GuiElement> add) {
-        add.accept(new GuiSlot(SlotType.NORMAL, screen, 176, 49)
+        add.accept(new LineItemSlot(screen, 176, 49, options -> {
+            boolean right = options == LineMenu.SLOT_RIGHT;
+            if (menu.getCarried().isEmpty()) send(LineMenu.HEAT_RETURN, 0, 0, right ? options : 0);
+            else send(LineMenu.HEAT_FILL, right ? 1 : TowerAssembly.MAX_PER_NODE, 0, 0);
+            return true;
+        })
               .stored(() -> installed > 0 ? new ItemStack(Type.HEATER.item(), installed) : ItemStack.EMPTY)
-              .hover(slot -> List.of(heatHint(label("batch_help"), heaterLoss()))).setRenderHover(true).click((element, x, y) -> {
-                  send(menu.getCarried().isEmpty() ? LineMenu.HEAT_RETURN : LineMenu.HEAT_FILL, TowerAssembly.MAX_PER_NODE, 0, 0);
-                  return true;
-              }));
+              .hover(slot -> List.of(heatHint(label("batch_help"), heaterLoss()))));
         takeAll = button(screen, 195, 50, 41, label("take_all"), () -> send(LineMenu.HEAT_RETURN, 0, 0, 0));
         add.accept(takeAll);
         powerField = new GuiTextField(screen, 175, 85, 61, 15);
