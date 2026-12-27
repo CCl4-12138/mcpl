@@ -11,12 +11,12 @@
   },
   "advanced": {
     "groups": [
-      {"node":2,"count":4,"spec":{"type":"electric_pump","identity":{"variant":"standard","factory_tier":0},"filter":true,"speed":8,"energy":8}},
-      {"node":3,"count":1,"spec":{"type":"electrolytic_separator","identity":{"variant":"standard","factory_tier":0},"speed":4,"energy":8}},
-      {"node":7,"count":1,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}},
-      {"node":8,"count":2,"spec":{"type":"solar_neutron_activator","identity":{"variant":"standard","factory_tier":0}}},
-      {"node":9,"count":1,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0},"speed":5,"energy":8}}
+      {"node":2,"count":50,"spec":{"type":"electric_pump","identity":{"variant":"standard","factory_tier":0},"filter":true,"speed":8,"energy":8}},
+      {"node":3,"count":1,"spec":{"type":"electrolytic_separator","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":7,"count":2,"spec":{"type":"rotary_condensentrator","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}},
+      {"node":8,"count":9,"spec":{"type":"solar_neutron_activator","identity":{"variant":"standard","factory_tier":0}}},
+      {"node":9,"count":2,"spec":{"type":"chemical_infuser","identity":{"variant":"standard","factory_tier":0},"speed":8,"energy":8}}
     ],
-    "towers": [{"node":5,"default_power":2000,"units":[{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":2000}}]},{"node":6,"default_power":300,"units":[{"height":3,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":300}}]}]
+    "towers": [{"node":5,"default_power":3500,"units":[{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}},{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}},{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}},{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}},{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}}]},{"node":6,"default_power":3500,"units":[{"height":18,"heater":{"spec":{"type":"resistive_heater","identity":{"variant":"standard","factory_tier":0}},"power":3500}}]}]
   }
 }

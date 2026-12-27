@@ -32,8 +32,8 @@ public final class BlueprintPresetGameTests {
     public static void rebuildEveryPresetFromInventory(GameTestHelper helper) {
         var basic = Map.of("ethene", 4, "hdpe_pellets", 6, "fusion_fuel", 7, "fissile_fuel", 12,
               "ore_3x", 10, "ore_4x", 17, "ore_5x", 36, "naquadah_fuel", 9);
-        var advanced = Map.of("ethene", 7, "hdpe_pellets", 20, "fusion_fuel", 9, "fissile_fuel", 18,
-              "ore_3x", 4, "ore_4x", 5, "ore_5x", 18, "naquadah_fuel", 22);
+        var advanced = Map.of("ethene", 56, "hdpe_pellets", 84, "fusion_fuel", 64, "fissile_fuel", 91,
+              "ore_3x", 10, "ore_4x", 17, "ore_5x", 77, "naquadah_fuel", 134);
         for (var example : LineBlueprint.examples()) {
             var id = example.id();
             var layout = LineBlueprint.builtin(id);
@@ -66,6 +66,8 @@ public final class BlueprintPresetGameTests {
                         var stack = new ItemStack(part.item());
                         int count = Math.min(left, stack.getMaxStackSize());
                         stack.setCount(count);
+                        // 高级方案的升级件可能占满整个背包，先交付已有物资，再继续装机。
+                        if (inventory.getFreeSlot() < 0) EquipmentLoader.load(line, player);
                         helper.assertTrue(inventory.add(stack) && stack.isEmpty(), "Inventory overflow: " + label);
                         left -= count;
                     }

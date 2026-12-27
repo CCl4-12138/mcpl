@@ -4,6 +4,8 @@
 
 ### English
 
+- Rebalanced all eight advanced presets around Ultimate Factories and eight Speed and Energy Upgrades per supported device. The fusion preset uses five brine towers and one lithium tower. Basic equipment lists and previously installed devices are unchanged.
+
 - Material links now fill higher priorities first. Machines and outlets share equally at the same priority. New HDPE blueprints use priority 0 for oxygen and ethene exports. Saved priorities are preserved, so lower-priority exports may wait for internal buffers to fill.
 
 - Breaking or packing a controller in its factory-default state returns a stackable controller. Configured controllers retain their data and remain unstackable.
@@ -19,6 +21,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 重新配平八套高级方案，支持工厂的工序使用终极工厂，可升级的设备每台装 8 件速度和 8 件能量升级。聚变燃料采用五座盐水塔和一座锂塔。基础装机清单和已安装的设备不变。
 
 - 物料先送往能接收的高优先级目标，同级机器和出口轮转均分。新 HDPE 蓝图的氧气和乙烯出口改为 0。已有连线保留原值，低优先级出口可能要等内部缓存填满才开始出料。
 
