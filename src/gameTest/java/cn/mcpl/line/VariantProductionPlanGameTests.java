@@ -9,16 +9,24 @@ import cn.mcpl.integration.mekanism.MekDevices.Type;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.line.blueprint.BalancedBlueprint;
 import cn.mcpl.line.blueprint.BlueprintPreset;
+import cn.mcpl.line.blueprint.EquipmentChecklist;
+import cn.mcpl.line.menu.LineMenu;
+import cn.mcpl.line.menu.LineMenuTestAccess;
+import cn.mcpl.network.LinePackets;
+import cn.mcpl.network.ProductionPackets;
 import cn.mcpl.line.processing.GraphProductionPlan;
 import cn.mcpl.line.processing.GraphCapacity;
 import cn.mcpl.line.processing.GraphProductionPlan.Estimate;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import mekanism.api.Upgrade;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -86,6 +94,57 @@ public final class VariantProductionPlanGameTests {
         helper.succeed();
     }
 
+    /** 从空布局重新发起规划，只按返回的清单逐组提供物资，禁止用预制蓝图的台数替代反推结果。 */
+    private static LineBlockEntity rebuild(GameTestHelper helper, BalancedBlueprint layout, int outlet, String amount,
+                                          String unit, Map<Integer, Spec> specs, Estimate reference, boolean copy) {
+        var line = create(helper, layout);
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var menu = LineTestFixtures.openMenu(line, player);
+        long session = LineMenuTestAccess.buildView(menu).getLong("session");
+        var choices = specs.entrySet().stream().map(e -> ProductionPackets.Choice.of(e.getKey(), e.getValue())).toList();
+        var request = new ProductionPackets.Request(1, session, 1, line.graphRevision(), outlet, amount, unit, choices);
+        var data = LineMenuTestAccess.calculate(menu, player, request).data();
+        helper.assertTrue(data.contains("blueprint") && data.getLong("power") == reference.projectedPower()
+              && new BigDecimal(data.getString("projected")).compareTo(reference.projectedCapacity()) == 0
+              && new BigDecimal(data.getString("average")).compareTo(reference.targetPower().orElseThrow()) == 0,
+              "Unexpected report " + data.getString("error") + " target=" + data.getString("target")
+                    + " average=" + data.getString("average") + " power=" + data.getLong("power"));
+        var text = data.getString("blueprint");
+        var plan = BalancedBlueprint.decode(text);
+        if (copy) {
+            menu.removed(player);
+            var pos = new BlockPos(1, 1, 1);
+            helper.setBlock(pos, Blocks.AIR);
+            helper.setBlock(pos, McplMod.CONTROLLER.get());
+            line = helper.getBlockEntity(pos);
+            menu = LineTestFixtures.openMenu(line, player);
+            session = LineMenuTestAccess.buildView(menu).getLong("session");
+            LineMenuTestAccess.applyGraph(menu, player, new LinePackets.Edit(1, session, 1, line.graphRevision(),
+                  LineMenu.REVIEW_TARGET, text, Set.of()));
+        }
+        LineMenuTestAccess.applyGraph(menu, player, new LinePackets.Edit(1, session, 2, line.graphRevision(),
+              copy ? LineMenu.APPLY_TARGET : LineMenu.APPLY_PRODUCTION, "1", Set.of()));
+        helper.assertTrue(line.equipmentTarget().equals(text) && line.deviceSlotsUsed() == 0, "Invalid target");
+        int sequence = 2;
+        var checklist = EquipmentChecklist.calculate(plan, LineMenuTestAccess.buildView(menu).getCompound("graph_nodes"));
+        for (var part : checklist.totals()) {
+            for (int left = part.required(); left > 0;) {
+                var stack = new ItemStack(part.item());
+                int count = Math.min(left, stack.getMaxStackSize());
+                stack.setCount(count);
+                helper.assertTrue(player.getInventory().add(stack) && stack.isEmpty(), "Inventory overflow");
+                LineMenuTestAccess.command(menu, player, new LinePackets.Command(1, session, ++sequence,
+                      LineMenu.LOAD_TARGET, 0, 0, 0, line.graphRevision()));
+                left -= count;
+            }
+        }
+        helper.assertTrue(player.getInventory().isEmpty() && line.deviceSlotsUsed() == reference.usedSlots()
+              && Set.copyOf(line.exportBalancedBlueprint().groups()).equals(Set.copyOf(plan.groups())),
+              "Installation mismatch " + line.exportBalancedBlueprint().groups() + " vs " + plan.groups());
+        menu.removed(player);
+        return line;
+    }
+
     private static void runFactoryLine(GameTestHelper helper, boolean pellets, boolean addons) {
         var plan = BalancedBlueprint.decode(BlueprintPreset.ADVANCED.encode(pellets ? "hdpe_pellets" : "ethene"));
         var line = create(helper, plan);
@@ -98,6 +157,9 @@ public final class VariantProductionPlanGameTests {
         }
         int outlet = pellets ? 8 : 6;
         var estimate = install(helper, line, outlet, pellets ? "0.45" : "45", specs);
+        // 每分钟 1200 游戏刻，540 丸/分钟与每刻 0.45 丸应得到同一套设备和耗电。
+        line = rebuild(helper, plan, outlet, pellets ? "540" : "900", pellets ? "ITEMS_MINUTE" : "MB_SECOND",
+              specs, estimate, pellets);
         // 大型冷凝机可缓存上千万 mB，预填两侧储罐使余料口在采样前进入稳态。
         if (addons) {
             var rotary = line.graph.nodes.get(6);
@@ -124,7 +186,7 @@ public final class VariantProductionPlanGameTests {
             }
         }
         double expected = estimate.targetPower().orElseThrow().doubleValue();
-        String summary = "MCPL D4 pellets=" + pellets + " addons=" + addons + " slots=" + estimate.usedSlots()
+        String summary = "MCPL D8 pellets=" + pellets + " addons=" + addons + " slots=" + estimate.usedSlots()
               + " outputs=" + totals + " J/t=" + spent / 20000.0 + " target=" + expected;
         com.mojang.logging.LogUtils.getLogger().info(summary);
         // 采样起止可能截断一批，检查所有副产物，避免靠消耗预填库存掩盖中间节点供料不足。
@@ -183,6 +245,7 @@ public final class VariantProductionPlanGameTests {
         var plan = new BalancedBlueprint(LineTestFixtures.enrichmentFixture().graph(), java.util.List.of(), java.util.List.of());
         var line = create(helper, plan);
         var estimate = install(helper, line, 3, "0.02", Map.of(2, spec));
+        line = rebuild(helper, plan, 3, "0.02", "ITEMS", Map.of(2, spec), estimate, false);
         long output = 0, energy = 0;
         for (int i = 0; i < 400; i++) {
             line.graph.portTank(1).insert(100_000, false);
@@ -190,6 +253,7 @@ public final class VariantProductionPlanGameTests {
             output += line.graph.portTank(3).extract(100_000, false);
             energy += line.battery.capacity() - line.battery.stored();
         }
+        com.mojang.logging.LogUtils.getLogger().info("MCPL D8 enrichment {} items={} J={} ticks=400", spec, output, energy);
         helper.assertTrue(output == estimate.projectedCapacity().multiply(BigDecimal.valueOf(400)).longValueExact()
               && energy == estimate.projectedPower() * 400,
               "Full-load mismatch " + spec + " actual=" + output + "/" + energy + " predicted="
