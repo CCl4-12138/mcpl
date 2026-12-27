@@ -473,6 +473,8 @@
   "mcpl.reason.ready": "Requirements available",
   "mcpl.reason.idle": "Waiting for status",
   "mcpl.reason.paused": "Controller paused or waiting for redstone",
+  "mcpl.run.reason.filter": "Filter required",
+  "mcpl.run.reason.membrane": "Membrane required",
   "mcpl.reason.filter": "Install a pump and its filter upgrade",
   "mcpl.reason.membrane": "Install an advanced pump with an ionic membrane upgrade",
   "mcpl.reason.power": "Waiting for energy",

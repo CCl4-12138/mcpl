@@ -112,7 +112,7 @@ public final class GraphEditor {
         add.accept(portButton);
         priority.addWidgets(screen, add);
         String pendingPower = powerNode == 0 ? null : powerField.getText();
-        powerField = new GuiTextField(screen, 265, 235, 46, 14);
+        powerField = new GuiTextField(screen, 270, 233, 41, 13);
         powerField.setMaxLength(5);
         if (pendingPower != null) powerField.setText(pendingPower);
         powerField.setInputValidator(c -> c == '-' || c >= '0' && c <= '9');
@@ -807,14 +807,16 @@ public final class GraphEditor {
             note = selectedWire == null ? Component.translatable("mcpl.graph.energy_selected", draft.energyFaces().size(), RelativeSide.values().length)
                   : Component.translatable("mcpl.graph.link_help");
         }
-        if (powerNode != 0) graphics.drawString(font, Component.translatable("mcpl.graph.power_title"), 209, 238, 0xff333333, false);
-        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), powerNode == 0 ? screen.getXSize() - 16 : 196), 8, 238, 0xff333333, false);
+        if (powerNode != 0) graphics.drawString(font, Component.translatable("mcpl.graph.power_title"), 209, 235, 0xff333333, false);
+        graphics.drawString(font, font.plainSubstrByWidth(note.getString(), powerNode == 0 ? screen.getXSize() - 16 : 196), 8, 235, 0xff333333, false);
     }
 
     public void tooltip(GuiGraphics graphics, int x, int y) {
         int localX = x - screen.getGuiLeft();
         int localY = y - screen.getGuiTop();
-        if (localY >= 236 && localY < HEIGHT && !status.getString().isBlank()) {
+        // 右侧供电输入框有独立提示，不能被底栏状态覆盖。
+        if (localY >= 233 && localY < 246 && localX >= 8 && localX < (powerNode == 0 ? screen.getXSize() - 8 : 204)
+              && !status.getString().isBlank()) {
             graphics.renderTooltip(screen.font(), status, x, y);
             return;
         }

@@ -4,6 +4,8 @@
 
 ### English
 
+- Show compact machine diagnostics with full details on hover, distinguish missing pumps from missing upgrades, and improve spacing around the editor's power priority field.
+
 - Copy a reachable production plan as a balanced blueprint or preview missing parts and set it as the current line's equipment target. Load parts from your inventory in batches without rebuilding the line.
 
 - Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
@@ -11,6 +13,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 机器状态栏空间不足时显示短提示，悬停查看完整诊断。区分未安装泵与缺少升级，改善编辑器供电优先级输入框间距。
 
 - 产量目标可达时，可复制配平蓝图，或预览缺件后设为当前产线的装机目标。支持从背包分批补齐，保留原产线的库存和加工进度。
 

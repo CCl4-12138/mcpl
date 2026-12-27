@@ -69,7 +69,7 @@ public final class GraphMachine {
         var operation = GraphRecipes.resolve(level, node);
         reason = !host.canRun() ? "paused" : node.waitingForMaterial() ? "input" : operation == null ? "recipe" : "ready";
         if (reason.equals("ready") && !acceptsInput(node)) {
-            reason = towerRuntime != null ? "tower" : node.machine() != Machine.PUMP ? "machine"
+            reason = towerRuntime != null ? "tower" : node.machine() != Machine.PUMP || devices.groups().isEmpty() ? "machine"
                   : GraphRecipes.usesMembrane(node) ? "membrane" : "filter";
         }
         if (towerRuntime != null) {

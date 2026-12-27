@@ -473,6 +473,8 @@
   "mcpl.reason.ready": "已满足加工条件",
   "mcpl.reason.idle": "等待状态同步",
   "mcpl.reason.paused": "控制器暂停或正在等待红石信号",
+  "mcpl.run.reason.filter": "缺过滤升级",
+  "mcpl.run.reason.membrane": "缺离子膜",
   "mcpl.reason.filter": "请安装电动泵和过滤升级",
   "mcpl.reason.membrane": "请安装带离子膜升级的先进电动泵",
   "mcpl.reason.power": "等待供电",

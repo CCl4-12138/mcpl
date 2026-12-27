@@ -357,9 +357,13 @@ final class LineMachinePanel {
         int powerX = WIDTH - 8 - font.width(power);
         graphics.drawString(font, power, powerX, 138, 0xff333333, false);
         graphics.fill(8, 140, 12, 144, stateColor());
-        Component status = status();
+        int available = statusWidth(font, power);
+        Component status = status(available, font);
         if (status != null) {
-            String message = font.plainSubstrByWidth(status.getString(), Math.max(0, powerX - 21));
+            String message = status.getString();
+            if (font.width(message) > available) {
+                message = font.plainSubstrByWidth(message, Math.max(0, available - font.width("…"))) + "…";
+            }
             graphics.drawString(font, message, 16, 138, 0xff333333, false);
         }
     }
@@ -434,7 +438,12 @@ final class LineMachinePanel {
         }
     }
 
-    private Component status() {
+    /** 状态从 16 开始，耗电右侧留 8 像素，中间间隔 5 像素。绘制与悬停共用。 */
+    private static int statusWidth(Font font, String power) {
+        return Math.max(0, WIDTH - 16 - 8 - 5 - font.width(power));
+    }
+
+    private Component status(int available, Font font) {
         var view = menu.view();
         if (view.getBoolean("frozen")) return Component.translatable("mcpl.error.frozen");
         String result = view.getString("result");
@@ -453,6 +462,12 @@ final class LineMachinePanel {
         var message = Component.translatable("mcpl.reason." + reason);
         String next = state().getString("next");
         if (!next.isEmpty()) message.append(" · ").append(Component.translatable("mcpl.next." + next));
+        // 只缩短运行诊断，保留优先级更高的操作回执和升级错误。
+        if (font.width(message) > available) {
+            String prefix = reason.equals("filter") || reason.equals("membrane") ? "mcpl.run.reason." : "mcpl.card.reason.";
+            var compact = Component.translatable(prefix + reason);
+            if (font.width(compact) < font.width(message)) return compact;
+        }
         return message;
     }
 
@@ -462,10 +477,9 @@ final class LineMachinePanel {
             return;
         }
         if (mouseX < left + 8 || mouseY < top + 137 || mouseY >= top + 148) return;
-        int powerWidth = font.width(LineDashboard.energyUsage(state().getLong("energy_used")));
-        int available = WIDTH - 21 - powerWidth;
-        if (mouseX >= left + 8 + available) return;
-        Component message = status();
+        int available = statusWidth(font, LineDashboard.energyUsage(state().getLong("energy_used")).getString());
+        if (mouseX >= left + 16 + available) return;
+        Component message = status(Integer.MAX_VALUE, font);
         var diagnostic = menu.view().getCompound("graph_diagnostics").getCompound(Integer.toString(graphNode.id()));
         var lines = new ArrayList<Component>();
         if (message != null) lines.add(message);

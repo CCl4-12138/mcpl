@@ -53,6 +53,26 @@ public final class ThermalMachineGameTests {
     private ThermalMachineGameTests() {}
 
     @GameTest(template = "internal_test")
+    public static void pumpDistinguishesMissingDeviceAndFilter(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var water = material(GraphMaterial.Medium.FLUID, "minecraft:water");
+        var heavy = material(GraphMaterial.Medium.FLUID, "mekanism:heavy_water");
+        var pump = graphMachine(2, GraphDefinition.Machine.PUMP, GraphRecipes.FILTERED_PUMP.toString(), water, heavy, 80, 40);
+        line.replaceGraph(new GraphDefinition("Pump status", List.of(external(1, true, water, "left", 10, 40), pump),
+              List.of(new GraphDefinition.Link(1, 2))));
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("machine"),
+              "An empty pump node should request a machine first");
+        line.graph.nodes.get(2).devices().installShared(new ItemStack(Type.PUMP.item()), 1, Type.PUMP);
+        line.graph.tick(line, helper.getLevel());
+        helper.assertTrue(line.graph.diagnostics(line).getCompound("2").getString("reason").equals("filter"),
+              "An installed pump should request the missing filter");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
     public static void graphTowerOutputStaysInTowerUntilDownstreamCanReceive(GameTestHelper helper) {
         var origin = new BlockPos(1, 1, 1);
         helper.setBlock(origin, McplMod.CONTROLLER.get());
