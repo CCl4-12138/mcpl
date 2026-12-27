@@ -2,53 +2,39 @@
 
 ## Unreleased
 
+## 1.2.1
+
 ### English
 
-- Darkened status messages, headings and item counts on the equipment checklist for better contrast on the light background.
+**Update the server and every client together.** MCPL 1.2.1 uses protocol 34 and cannot connect to 1.2.0 or earlier. Existing saves, packed controllers and blueprints remain compatible.
 
-- Controllers now preserve their original data and freeze if a stored supply or output container cannot be loaded. Restore the missing mod and reload the world to recover the controller.
-
-- Right-click an item, device, pending upgrade or installer slot to take half (rounded up, at most one stack) or place one held item. The tower overview returns half the heaters to your inventory if they all fit.
-
-- Rebalanced all eight advanced presets around Ultimate Factories and eight Speed and Energy Upgrades per supported device. The fusion preset uses five brine towers and one lithium tower. Basic equipment lists and previously installed devices are unchanged.
-
-- Material links now fill higher priorities first. Machines and outlets share equally at the same priority. New HDPE blueprints use priority 0 for oxygen and ethene exports. Saved priorities are preserved, so lower-priority exports may wait for internal buffers to fill.
-
-- Breaking or packing a controller in its factory-default state returns a stackable controller. Configured controllers retain their data and remain unstackable.
-
-- Pickaxes now mine production line controllers faster. Breaking one by hand still drops the packed controller.
-
-- Show compact machine diagnostics with full details on hover, distinguish missing pumps from missing upgrades, and improve spacing around the editor's power priority field.
-
-- Copy a reachable production plan as a balanced blueprint or preview missing parts and set it as the current line's equipment target. Load parts from your inventory in batches without rebuilding the line.
-
-- Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
 - Plan an outlet rate from the flow chart. The server estimates capacity, energy use, equipment additions, inputs and surplus without installing devices. Settings last for the current menu session.
-- Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
+- Override equipment models, factory tiers and upgrade counts per stage. Custom stages keep their settings when global preferences change.
+- Copy a reachable production plan as a balanced blueprint or preview missing parts and set it as the current line's equipment target. Load parts from your inventory in batches without rebuilding the line.
+- Rebalanced all eight advanced presets around Ultimate Factories and eight Speed and Energy Upgrades per supported device. The fusion preset uses five brine towers and one lithium tower. Basic equipment lists and previously installed devices are unchanged.
+- Material links now fill higher priorities first. Machines and outlets share equally at the same priority. New HDPE blueprints use priority 0 for oxygen and ethene exports. Saved priorities are preserved, so lower-priority exports may wait for internal buffers to fill.
+- Right-click an item, device, pending upgrade or installer slot to take half (rounded up, at most one stack) or place one held item. The tower overview returns half the heaters to your inventory if they all fit.
+- Show compact machine diagnostics with full details on hover, distinguish missing pumps from missing upgrades, and improve spacing around the editor's power priority field.
+- Darkened status messages, headings and item counts on the equipment checklist for better contrast on the light background.
+- Pickaxes now mine production line controllers faster. Breaking one by hand still drops the packed controller.
+- Breaking or packing a controller in its factory-default state returns a stackable controller. Configured controllers retain their data and remain unstackable.
+- Controllers now preserve their original data and freeze if a stored supply or output container cannot be loaded. Restore the missing mod and reload the world to recover the controller.
 
 ### 中文
 
-- 加深装机清单的状态提示、标题和物资数量文字，提高浅灰背景下的可读性。
+**联机时，服务端和所有客户端必须同时更新。** MCPL 1.2.1 使用网络协议 34，无法与 1.2.0 及更早版本混用。原有存档、打包控制器和蓝图仍可使用。
 
-- 供料槽或输出容器槽内的物品无法读取时，控制器会冻结并保留原始数据。装回缺失的模组并重新加载世界后即可恢复。
-
-- 物料、设备、待生效升级和安装器槽支持空手右键取半（向上取整，最多一组），手持右键放一个。蒸馏塔总览右键可退回一半加热器，背包空间不足时保留原位。
-
-- 重新配平八套高级方案，支持工厂的工序使用终极工厂，可升级的设备每台装 8 件速度和 8 件能量升级。聚变燃料采用五座盐水塔和一座锂塔。基础装机清单和已安装的设备不变。
-
-- 物料先送往能接收的高优先级目标，同级机器和出口轮转均分。新 HDPE 蓝图的氧气和乙烯出口改为 0。已有连线保留原值，低优先级出口可能要等内部缓存填满才开始出料。
-
-- 挖回或主动打包已恢复出厂状态的控制器时，可以与新制控制器堆叠。有配置或库存的控制器仍单独保存完整快照。
-
-- 使用镐可以更快地挖掘产线控制器，空手破坏仍会掉落打包后的控制器。
-
-- 机器状态栏空间不足时显示短提示，悬停查看完整诊断。区分未安装泵与缺少升级，改善编辑器供电优先级输入框间距。
-
-- 产量目标可达时，可复制配平蓝图，或预览缺件后设为当前产线的装机目标。支持从背包分批补齐，保留原产线的库存和加工进度。
-
-- 产量规划可为每道工序单独指定设备型号、工厂等级和升级数量，修改全局设置时保留独立配置，可逐项或全部恢复跟随全局。
 - 从流程图指定出口和目标产量，服务端反推产能、耗电、各工序追加设备、原料与余料。设置仅在本次打开控制器期间保留，不会实际装机。
-- 网络协议升至 34，服务端与所有客户端必须同时更新。存档和蓝图格式不变。
+- 产量规划可为每道工序单独指定设备型号、工厂等级和升级数量，修改全局设置时保留独立配置，可逐项或全部恢复跟随全局。
+- 产量目标可达时，可复制配平蓝图，或预览缺件后设为当前产线的装机目标。支持从背包分批补齐，保留原产线的库存和加工进度。
+- 重新配平八套高级方案，支持工厂的工序使用终极工厂，可升级的设备每台装 8 件速度和 8 件能量升级。聚变燃料采用五座盐水塔和一座锂塔。基础装机清单和已安装的设备不变。
+- 物料先送往能接收的高优先级目标，同级机器和出口轮转均分。新 HDPE 蓝图的氧气和乙烯出口改为 0。已有连线保留原值，低优先级出口可能要等内部缓存填满才开始出料。
+- 物料、设备、待生效升级和安装器槽支持空手右键取半（向上取整，最多一组），手持右键放一个。蒸馏塔总览右键可退回一半加热器，背包空间不足时保留原位。
+- 机器状态栏空间不足时显示短提示，悬停查看完整诊断。区分未安装泵与缺少升级，改善编辑器供电优先级输入框间距。
+- 加深装机清单的状态提示、标题和物资数量文字，提高浅灰背景下的可读性。
+- 使用镐可以更快地挖掘产线控制器，空手破坏仍会掉落打包后的控制器。
+- 挖回或主动打包已恢复出厂状态的控制器时，可以与新制控制器堆叠。有配置或库存的控制器仍单独保存完整快照。
+- 供料槽或输出容器槽内的物品无法读取时，控制器会冻结并保留原始数据。装回缺失的模组并重新加载世界后即可恢复。
 
 ## 1.2.0
 
