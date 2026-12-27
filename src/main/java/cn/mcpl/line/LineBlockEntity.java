@@ -500,14 +500,32 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
               graphRevision, ejector.save(), graph.save(), containerSlots.save(registries), equipmentTarget));
     }
 
-    /** 主动打包保留完整状态，由放置流程恢复。 */
+    /** 主动打包不释放化学品，非默认状态完整保留。 */
     ItemStack packed(HolderLookup.Provider registries) {
-        return PackedControllerItem.create(saveCustomOnly(registries), graph.definition.name());
+        return controllerItem(registries, saveCustomOnly(registries));
     }
 
     /** 掉落计算只清理快照中将释放的化学品，实际辐射由方块移除时释放。 */
     ItemStack brokenDrop(HolderLookup.Provider registries) {
-        return PackedControllerItem.create(brokenSnapshot(registries, ignored -> {}), graph.definition.name());
+        return controllerItem(registries, brokenSnapshot(registries, ignored -> {}));
+    }
+
+    /** 仅回收时比较完整快照。空图只是快速筛选，不能据此丢弃电量、配置或附加数据。 */
+    private ItemStack controllerItem(HolderLookup.Provider registries, CompoundTag snapshot) {
+        if (!frozen() && graph.definition.equals(GraphDefinition.EMPTY) && jouleRemainder.signum() == 0) {
+            var fresh = new LineBlockEntity(worldPosition, getBlockState());
+            // 只在参照物上对齐编辑次数、零电量的小数位数和已无节点可指向的调度位置。
+            // 不修改待回收的快照，新增字段默认参与比较。
+            fresh.graphRevision = graphRevision;
+            fresh.jouleRemainder = jouleRemainder;
+            var expected = fresh.saveCustomOnly(registries);
+            var emptyGraph = ControllerSaves.graphPayload(expected);
+            var savedGraph = ControllerSaves.graphPayload(snapshot);
+            emptyGraph.putLong("power_node_cursor", savedGraph.getLong("power_node_cursor"));
+            emptyGraph.putLong("power_waiting", savedGraph.getLong("power_waiting"));
+            if (snapshot.equals(expected)) return new ItemStack(McplMod.CONTROLLER_ITEM.get());
+        }
+        return PackedControllerItem.create(snapshot, graph.definition.name());
     }
 
     void releaseOnBreak() {
@@ -631,16 +649,22 @@ public final class LineBlockEntity extends BlockEntity implements MenuProvider, 
     }
 
     String pack(Player player) {
-        int slot = player.getInventory().getFreeSlot();
-        if (slot < 0 || level == null || !player.containerMenu.getCarried().isEmpty()) return "mcpl.error.return";
+        if (level == null || !player.containerMenu.getCarried().isEmpty()) return "mcpl.error.return";
         ItemStack snapshot = packed(level.registryAccess());
+        var inventory = player.getInventory();
+        // 移除方块前先确定接收槽。整机快照不可堆叠，只有新品才能并入已有物品。
+        int slot = inventory.getSlotWithRemainingSpace(snapshot);
+        if (slot < 0) slot = inventory.getFreeSlot();
+        if (slot < 0) return "mcpl.error.return";
         packing = true;
         try {
             if (!level.removeBlock(worldPosition, false)) return "mcpl.error.selection";
         } finally {
             packing = false;
         }
-        player.getInventory().setItem(slot, snapshot);
+        if (inventory.getItem(slot).isEmpty()) inventory.setItem(slot, snapshot);
+        else inventory.getItem(slot).grow(1);
+        inventory.setChanged();
         player.closeContainer();
         return "mcpl.ok.packed";
     }

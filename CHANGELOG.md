@@ -4,6 +4,8 @@
 
 ### English
 
+- Breaking or packing a controller in its factory-default state returns a stackable controller. Configured controllers retain their data and remain unstackable.
+
 - Pickaxes now mine production line controllers faster. Breaking one by hand still drops the packed controller.
 
 - Show compact machine diagnostics with full details on hover, distinguish missing pumps from missing upgrades, and improve spacing around the editor's power priority field.
@@ -15,6 +17,8 @@
 - Network protocol 34 requires updating the server and all clients together. Saves and blueprints are unchanged.
 
 ### 中文
+
+- 挖回或主动打包已恢复出厂状态的控制器时，可以与新制控制器堆叠。有配置或库存的控制器仍单独保存完整快照。
 
 - 使用镐可以更快地挖掘产线控制器，空手破坏仍会掉落打包后的控制器。
 

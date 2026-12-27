@@ -22,6 +22,7 @@ import cn.mcpl.integration.mekanism.MekDevices;
 import cn.mcpl.integration.mekanism.MekMachineItems;
 import cn.mcpl.machine.TowerAssembly;
 import cn.mcpl.network.LinePackets;
+import cn.mcpl.persistence.PackedControllerItem;
 import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
 import java.util.List;
@@ -55,6 +56,88 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class ControllerLifecycleGameTests {
     private ControllerLifecycleGameTests() {}
+
+    @GameTest(template = "internal_test")
+    public static void defaultControllerMergesOnlyWhenSafe(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var registries = helper.getLevel().registryAccess();
+        var fresh = new ItemStack(McplMod.CONTROLLER_ITEM.get());
+        helper.assertTrue(ItemStack.isSameItemSameComponents(fresh, line.brokenDrop(registries)), "New block did not stack");
+        line.replaceGraph(enrichmentFixture().graph());
+        helper.assertTrue(line.packed(registries).getMaxStackSize() == 1, "Uninstalled graph lost its layout");
+        // 模拟运行后清空产线，旧供电游标不能单独阻止空控制器堆叠。
+        var saved = line.saveCustomOnly(registries);
+        var graph = saved.getCompound("mcpl_state").getCompound("graph");
+        graph.putLong("power_node_cursor", 3);
+        graph.putLong("power_waiting", 2L << 32);
+        line.loadWithComponents(saved, registries);
+        assertPackedState(helper, line);
+        line.replaceGraph(GraphDefinition.EMPTY);
+        helper.assertTrue(line.graphRevision() > 0 && ItemStack.isSameItemSameComponents(fresh, line.packed(registries)),
+              "Editing history prevented stacking");
+
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) inventory.setItem(i, new ItemStack(Items.STONE, 64));
+        inventory.setItem(9, fresh.copyWithCount(63));
+        line.togglePause();
+        helper.assertTrue(line.pack(player).equals("mcpl.error.return") && !line.isRemoved() && inventory.getItem(9).getCount() == 63,
+              "A configured controller must not merge into a plain stack");
+        line.togglePause();
+        helper.assertTrue(line.pack(player).equals("mcpl.ok.packed") && inventory.getItem(9).getCount() == 64
+              && line.isRemoved(), "Packing should merge into an existing stack without a free slot");
+        helper.succeed();
+    }
+
+    @GameTest(template = "internal_test")
+    public static void emptyControllerKeepsNonDefaultState(GameTestHelper helper) {
+        var pos = new BlockPos(1, 1, 1);
+        helper.setBlock(pos, McplMod.CONTROLLER.get());
+        LineBlockEntity line = helper.getBlockEntity(pos);
+        var registries = helper.getLevel().registryAccess();
+        var original = line.saveCustomOnly(registries);
+        line.replaceGraph(new GraphDefinition("Named", List.of(), List.of()));
+        assertPackedState(helper, line);
+        line.replaceGraph(new GraphDefinition("", List.of(), List.of(), Set.of(mekanism.api.RelativeSide.FRONT)));
+        assertPackedState(helper, line);
+        line.replaceGraph(GraphDefinition.EMPTY);
+        line.toggleRedstone();
+        assertPackedState(helper, line);
+        line.toggleRedstone();
+        line.ejector.toggle(mekanism.common.lib.transmitter.TransmissionType.ITEM);
+        assertPackedState(helper, line);
+        line.ejector.toggle(mekanism.common.lib.transmitter.TransmissionType.ITEM);
+        line.battery.add(1, false);
+        assertPackedState(helper, line);
+
+        // 旧版物品仍按原流程加载。只有真正为零的小数余额才允许在下次回收时省略快照。
+        for (String fraction : List.of("0.01", "0.00")) {
+            var legacy = original.copy();
+            legacy.getCompound("mcpl_state").putInt("version", 12);
+            legacy.getCompound("mcpl_state").putString("energy_fraction", fraction);
+            McplMod.CONTROLLER.get().setPlacedBy(helper.getLevel(), line.getBlockPos(), line.getBlockState(), null,
+                  PackedControllerItem.create(legacy, ""));
+            helper.assertTrue(!line.frozen(), "Legacy snapshot did not load");
+            if (fraction.equals("0.01")) assertPackedState(helper, line);
+            else helper.assertTrue(PackedControllerItem.read(line.brokenDrop(registries)) == null, "Zero fraction blocked stacking");
+        }
+        original.getCompound("mcpl_state").putInt("version", 999);
+        line.loadWithComponents(original, registries);
+        helper.assertTrue(line.frozen() && original.equals(PackedControllerItem.read(line.packed(registries))), "Frozen data lost");
+        assertPackedState(helper, line);
+        helper.succeed();
+    }
+
+    private static void assertPackedState(GameTestHelper helper, LineBlockEntity line) {
+        var registries = helper.getLevel().registryAccess();
+        var expected = line.saveCustomOnly(registries);
+        for (var item : List.of(line.packed(registries), line.brokenDrop(registries))) {
+            helper.assertTrue(item.getMaxStackSize() == 1 && expected.equals(PackedControllerItem.read(item)),
+                  "Non-default controller lost state: " + expected);
+        }
+    }
 
     @GameTest(template = "internal_test")
     public static void pickaxesSpeedUpMiningWithoutChangingControllerDrops(GameTestHelper helper) {
